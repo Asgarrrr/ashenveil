@@ -32,11 +32,7 @@ pub(crate) fn choose(
         .iter()
         .map(|offer| offer.action)
         .filter(|&action| matches!(action, Action::Attack(direction) if on_a_character(direction)));
-    if attacks.clone().next().is_none() {
-        return wander::choose(rng, offers);
-    }
-    match wander::pick_evenly(rng, attacks) {
-        Some(chosen) => chosen,
-        None => ash_core::invariant!("the aggression of {creature:?} has no attack to choose"),
-    }
+    // With no attack, `pick_evenly` leaves `rng` as it was: the wander takes
+    // the same draw.
+    wander::pick_evenly(rng, attacks).unwrap_or_else(|| wander::choose(rng, offers))
 }
