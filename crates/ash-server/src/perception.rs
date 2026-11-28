@@ -182,10 +182,10 @@ pub mod tests {
         ));
     }
 
-    /// A creature dies before it is badly wounded (A7), so only a struck
-    /// character shows each condition. No WebSocket test strikes one down to
-    /// dying: on the test entry, the character the client strikes strikes
-    /// back. Here the struck character only waits.
+    /// No WebSocket test shows a client every condition of another entity: a
+    /// creature dies before it is badly wounded (A7), and a client's own
+    /// struck character shows its hit points instead (A9). Here the striker
+    /// perceives every condition of the struck character.
     #[test]
     fn a_struck_character_gets_its_hit_points_and_shows_each_condition_to_another() {
         let mut world = World::new(0, Speed::new(1));

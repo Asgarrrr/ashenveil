@@ -792,8 +792,10 @@ Choices behind the rows:
   gives the character speed 2, as the S6 behavior allows, on a seed of 22
   that serve.
 - 2026-11-28, recorded (found in S6, review and bug injection): two bugs
-  passed the S6 tests, of 60 injected. A creature's move into a hostile
-  creature became an attack: the unit test moved into a character only.
+  passed the S6 tests, of 60 injected. The move of a creature under the
+  aggression into a hostile creature became an attack: the unit test moved
+  into a character only, and a test of `hostility.rs` pins a wander mover
+  alone.
   The attack offers started at the north-east: the tests used east and
   west alone. The review found four weak pins: the cost of a miss, the hit
   points the creature keeps across a death, the replay with several
