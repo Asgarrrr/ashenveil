@@ -463,7 +463,7 @@ verify` runs it.
     hit and no condition for its own character.
   - The pull request closes issue #42.
 
-### - [ ] S6 — A hostile creature strikes
+### - [x] S6 — A hostile creature strikes
 
 - Files:
   `crates/ash-sim/src/{lib,world,action,combat,controller,death,wander,perception}.rs`,
@@ -774,3 +774,31 @@ Choices behind the rows:
   once a hostile creature strikes.
 - 2026-11-28, recorded (same brainstorm): the glossary proposals gain the
   row "Hit points", which the S5 line above found missing.
+- 2026-11-28, recorded (found in S6): `World::rng` exposes the RNG state,
+  read-only, as test evidence. Two acceptance lines need it: the two draws
+  of a turn next to one character, and the same RNG state as the wander.
+  Whole-world equality cannot replace it: the twin worlds differ in their
+  controllers.
+- 2026-11-28, recorded (found in S6): the unit test of `action::resolve`
+  lives in `crates/ash-sim/src/world.rs`, not in `action.rs`. It needs a
+  built world and an end of turn to give the creature its turn.
+- 2026-11-28, recorded (found in S6): the attack fixture changes its
+  commands, not only its bytes. A provoked creature now stays next to the
+  character and strikes it, so the second attack goes north-west instead
+  of west. `crates/ash-server/tests/walk_over_websocket.rs` gains a
+  rewritten comment: its reason for full hit points was "nothing strikes".
+- 2026-11-28, recorded (found in S6, review): the repaired
+  `crates/ash-sim/tests/hostility.rs` held on one seed of 80. Its run now
+  gives the character speed 2, as the S6 behavior allows, on a seed of 22
+  that serve.
+- 2026-11-28, recorded (found in S6, review and bug injection): two bugs
+  passed the S6 tests, of 60 injected. A creature's move into a hostile
+  creature became an attack: the unit test moved into a character only.
+  The attack offers started at the north-east: the tests used east and
+  west alone. The review found four weak pins: the cost of a miss, the hit
+  points the creature keeps across a death, the replay with several
+  targets, and the crash of a change of disposition on a character. A fix
+  batch adds a test for each, each red on its bug.
+- 2026-11-28, recorded (found in S6, review): the aggression and the
+  wander share one even pick, `wander::pick_evenly`. The first version
+  copied the draw of the wander and built a list on every turn.

@@ -140,7 +140,8 @@ fn expected_snapshot(world: &World) -> ServerMessage {
     })
 }
 
-/// A9, A13: the hit points of the character, which nothing strikes.
+/// A9: the hit points of the character, which no creature reaches during
+/// this walk.
 const FULL: PerceivedHealth = PerceivedHealth::HitPoints {
     current: 10,
     max: 10,
