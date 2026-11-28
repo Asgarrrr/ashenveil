@@ -22,7 +22,14 @@ use ash_sim::controller::{Controller, Disposition};
 use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange};
 use ash_sim::world::World;
 
-const SEED: u64 = 23;
+/// Of seeds 0 to 79, 22 serve `run`. On this one, its character ends with
+/// the most hit points, 7 of 10: the creatures land one hit on it (A13).
+const SEED: u64 = 32;
+
+/// The speed of the character of `run`, whose moves cost 50: the 100 of R5
+/// and A5, divided by this speed (R6). At speed 1, the hostile creature
+/// kills the character before it shows a hit and a miss on most seeds (A13).
+const RUN_SPEED: u64 = 2;
 
 /// Character turns after which a run that has not shown what it looks for
 /// fails.
@@ -38,22 +45,20 @@ struct Cast {
     neutral: EntityId,
 }
 
-/// The character, created first, then a hostile and a neutral wandering
-/// creature of speed 2 (R6).
-fn world_with_creatures(seed: u64, hostile: TilePosition, neutral: TilePosition) -> (World, Cast) {
-    let mut world = World::new(seed, Speed::new(1));
+/// The character of speed `speed`, created first, then a hostile and a
+/// neutral creature of speed 2 (R6), under the aggression and the wander
+/// (A13).
+fn world_with_creatures(
+    seed: u64,
+    speed: Speed,
+    hostile: TilePosition,
+    neutral: TilePosition,
+) -> (World, Cast) {
+    let mut world = World::new(seed, speed);
     let cast = Cast {
         character: world.awaited(),
-        hostile: world.create_entity(
-            Speed::new(2),
-            hostile,
-            Controller::Wander(Disposition::Hostile),
-        ),
-        neutral: world.create_entity(
-            Speed::new(2),
-            neutral,
-            Controller::Wander(Disposition::Neutral),
-        ),
+        hostile: world.create_entity(Speed::new(2), hostile, Controller::Aggression),
+        neutral: world.create_entity(Speed::new(2), neutral, Controller::Wander),
     };
     (world, cast)
 }
@@ -160,11 +165,11 @@ fn move_toward(world: &World, target: EntityId) -> Action {
         .map_or(Action::Wait, Action::Move)
 }
 
-/// The character takes `action`, a move or an attack. The change it makes is
-/// the one the rules give for what stands on the tile ahead, and it costs
-/// 100 (R5, A5): a move into the hostile creature is an attack on it (A1), a
-/// move into the neutral creature is a bump (A2), an attack strikes either
-/// (A3).
+/// The character of `run` takes `action`, a move or an attack. The change
+/// it makes is the one the rules give for what stands on the tile ahead,
+/// and it costs 50 (`RUN_SPEED`): a move into the hostile creature is an
+/// attack on it (A1), a move into the neutral creature is a bump (A2), an
+/// attack strikes either (A3).
 fn act(world: &mut World, cast: &Cast, action: Action) -> Outcome {
     let (Action::Move(direction) | Action::Attack(direction)) = action else {
         panic!("{action:?} has no tile ahead");
@@ -189,7 +194,7 @@ fn act(world: &mut World, cast: &Cast, action: Action) -> Outcome {
     assert!(expected, "{action:?} toward {ahead:?} gave {outcome:?}");
     assert_eq!(
         (world.awaited(), world.clock().units() - clock.units()),
-        (cast.character, 100),
+        (cast.character, 50),
         "after {action:?}"
     );
     outcome
@@ -204,7 +209,7 @@ fn act(world: &mut World, cast: &Cast, action: Action) -> Outcome {
 /// on it, by name. On the way to the neutral creature, a move may still
 /// strike the hostile one, and kill it.
 fn run(seed: u64) -> (World, Cast) {
-    let (mut world, cast) = world_with_creatures(seed, at(7, 4), at(1, 4));
+    let (mut world, cast) = world_with_creatures(seed, Speed::new(RUN_SPEED), at(7, 4), at(1, 4));
 
     let mut strikes = Vec::new();
     let hit_and_missed = |strikes: &[Outcome]| {
@@ -265,7 +270,7 @@ fn run(seed: u64) -> (World, Cast) {
 
 #[test]
 fn a_character_perceives_the_disposition_of_each_creature() {
-    let (mut world, cast) = world_with_creatures(SEED, at(7, 4), at(1, 4));
+    let (mut world, cast) = world_with_creatures(SEED, Speed::new(1), at(7, 4), at(1, 4));
     let other = world.create_entity(Speed::new(1), at(4, 4), Controller::Player);
 
     // A4: a kind for each creature. A character has no disposition.
@@ -292,7 +297,7 @@ fn a_move_into_the_hostile_creature_is_the_attack_on_it() {
     for seed in 0..32 {
         // The hostile creature stands east of the character, which acts
         // first (R8).
-        let (mut moved, cast) = world_with_creatures(seed, at(2, 1), at(7, 4));
+        let (mut moved, cast) = world_with_creatures(seed, Speed::new(1), at(2, 1), at(7, 4));
         let mut attacked = moved.clone();
         // R9, R14: the move is offered, at the cost of the attack it is
         // (A5).
@@ -352,7 +357,7 @@ fn a_move_into_the_hostile_creature_is_the_attack_on_it() {
 fn a_diagonal_move_into_the_hostile_creature_is_the_attack_on_it() {
     // A1 names no direction. (2, 1) and (1, 2) are floor: the move from
     // (1, 1) to (2, 2) passes no wall corner (R11).
-    let (mut world, cast) = world_with_creatures(SEED, at(2, 2), at(7, 4));
+    let (mut world, cast) = world_with_creatures(SEED, Speed::new(1), at(2, 2), at(7, 4));
 
     assert_eq!(world.submit(Action::Move(Direction::SouthEast)), Ok(()));
 
@@ -365,11 +370,7 @@ fn a_diagonal_move_into_the_hostile_creature_is_the_attack_on_it() {
 fn a_move_into_the_hostile_creature_costs_the_attack_divided_by_speed() {
     let mut world = World::new(SEED, Speed::new(2));
     let character = world.awaited();
-    let hostile = world.create_entity(
-        Speed::new(2),
-        at(2, 1),
-        Controller::Wander(Disposition::Hostile),
-    );
+    let hostile = world.create_entity(Speed::new(2), at(2, 1), Controller::Aggression);
 
     assert_eq!(world.submit(Action::Move(Direction::East)), Ok(()));
 
@@ -385,11 +386,7 @@ fn the_move_of_any_character_into_the_hostile_creature_is_the_attack_on_it() {
     // second character acts before the first turn of the creature (R8).
     let mut world = World::new(SEED, Speed::new(1));
     let second = world.create_entity(Speed::new(1), at(4, 4), Controller::Player);
-    let hostile = world.create_entity(
-        Speed::new(2),
-        at(5, 4),
-        Controller::Wander(Disposition::Hostile),
-    );
+    let hostile = world.create_entity(Speed::new(2), at(5, 4), Controller::Aggression);
     world.submit(Action::Wait).expect("a wait is never refused");
     assert_eq!(world.awaited(), second);
 
@@ -421,21 +418,13 @@ fn a_move_into_another_character_is_a_bump() {
 
 #[test]
 fn the_move_of_a_creature_into_the_hostile_creature_is_a_bump() {
-    // A13: only the character attacks. The mover stands north of the
-    // hostile creature and acts before it (R8).
+    // A13: a creature never attacks a creature. The mover stands north of
+    // the hostile creature and acts before it (R8).
     let mut bumps = 0;
     for seed in 0..32 {
         let mut world = World::new(seed, Speed::new(1));
-        let mover = world.create_entity(
-            Speed::new(2),
-            at(7, 2),
-            Controller::Wander(Disposition::Neutral),
-        );
-        let hostile = world.create_entity(
-            Speed::new(2),
-            at(7, 3),
-            Controller::Wander(Disposition::Hostile),
-        );
+        let mover = world.create_entity(Speed::new(2), at(7, 2), Controller::Wander);
+        let hostile = world.create_entity(Speed::new(2), at(7, 3), Controller::Aggression);
 
         let outcome = first_outcome_of(world, mover);
 
@@ -446,42 +435,13 @@ fn the_move_of_a_creature_into_the_hostile_creature_is_a_bump() {
 }
 
 #[test]
-fn the_move_of_the_hostile_creature_into_the_character_is_a_bump() {
-    // A13: a disposition makes the creature a target (A1), never an
-    // attacker. The hostile creature stands east of the character.
-    let mut bumps = 0;
-    for seed in 0..32 {
-        let mut world = World::new(seed, Speed::new(1));
-        let character = world.awaited();
-        let hostile = world.create_entity(
-            Speed::new(2),
-            at(2, 1),
-            Controller::Wander(Disposition::Hostile),
-        );
-
-        let outcome = first_outcome_of(world, hostile);
-
-        assert!(!is_attack(outcome), "seed {seed}: {outcome:?}");
-        bumps += usize::from(outcome == Outcome::Bumped(character));
-    }
-    assert!(
-        bumps > 0,
-        "no seed moves the hostile creature into the character"
-    );
-}
-
-#[test]
 fn a_diagonal_move_past_a_wall_corner_into_the_hostile_creature_is_refused() {
     // (5, 2) and (6, 3) are walls: R11 refuses the move from (5, 3) to
     // (6, 2), whatever stands there. A refused move is not an action (R10),
     // so it is not an attack either.
     let mut world = World::new(SEED, Speed::new(1));
     let mover = world.create_entity(Speed::new(1), at(5, 3), Controller::Player);
-    world.create_entity(
-        Speed::new(2),
-        at(6, 2),
-        Controller::Wander(Disposition::Hostile),
-    );
+    world.create_entity(Speed::new(2), at(6, 2), Controller::Aggression);
     // The mover's turn comes before the first turn of the creature (R8).
     world.submit(Action::Wait).expect("a wait is never refused");
     assert_eq!(world.awaited(), mover);
@@ -508,7 +468,7 @@ fn the_run_replays_identically() {
         .collect();
     assert_eq!(attacks, [first.command_log().len() - 1]);
 
-    let (mut replay, _) = world_with_creatures(SEED, at(7, 4), at(1, 4));
+    let (mut replay, _) = world_with_creatures(SEED, Speed::new(RUN_SPEED), at(7, 4), at(1, 4));
     for &action in first.command_log() {
         assert_eq!(replay.submit(action), Ok(()), "{action:?}");
     }

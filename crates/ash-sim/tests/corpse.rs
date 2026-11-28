@@ -22,7 +22,10 @@ use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange, PerceivedC
 use ash_sim::world::World;
 
 /// A seed where the character kills the hostile creature of the skeleton
-/// world and can then step onto its tile.
+/// world before the creature kills it, and can then step onto its tile.
+const SKELETON_SEED: u64 = 1;
+
+/// The seed of the passage worlds.
 const SEED: u64 = 0;
 
 /// Turns after which a fight that has not ended fails.
@@ -112,7 +115,7 @@ fn assert_replays(run: &World, setup: impl Fn() -> World, viewer: EntityId) {
 
 #[test]
 fn the_killed_hostile_creature_leaves_its_corpse_where_it_died_and_a_move_onto_it_is_a_step() {
-    let mut world = World::skeleton(SEED);
+    let mut world = World::skeleton(SKELETON_SEED);
     let character = world.awaited();
     let hostile = perception::snapshot(&world, character)
         .entities
@@ -170,7 +173,7 @@ fn the_killed_hostile_creature_leaves_its_corpse_where_it_died_and_a_move_onto_i
         [creature_corpse(hostile, died_at)]
     );
 
-    assert_replays(&world, || World::skeleton(SEED), character);
+    assert_replays(&world, || World::skeleton(SKELETON_SEED), character);
 }
 
 /// The narrow passage at (7, 3) holds the first creature. A wall stands on
@@ -195,18 +198,10 @@ fn passage(seed: u64) -> Passage {
     let watcher = world.awaited();
     // The second creature to die is created first: the order of the deaths
     // is not the order of creation, nor the order of the ids.
-    let second = world.create_entity(
-        Speed::new(2),
-        at(7, 4),
-        Controller::Wander(Disposition::Neutral),
-    );
+    let second = world.create_entity(Speed::new(2), at(7, 4), Controller::Wander);
     world.create_entity(Speed::new(1), at(6, 4), Controller::Player);
     let hunter = world.create_entity(Speed::new(1), at(7, 2), Controller::Player);
-    let first = world.create_entity(
-        Speed::new(2),
-        PASSAGE,
-        Controller::Wander(Disposition::Hostile),
-    );
+    let first = world.create_entity(Speed::new(2), PASSAGE, Controller::Aggression);
     Passage {
         world,
         watcher,
@@ -273,21 +268,13 @@ fn corners(seed: u64) -> Corners {
     let mut world = World::new(seed, Speed::new(1));
     let watcher = world.awaited();
     // Created first, the second creature to die has the lower id.
-    let second = world.create_entity(
-        Speed::new(2),
-        at(5, 3),
-        Controller::Wander(Disposition::Neutral),
-    );
+    let second = world.create_entity(Speed::new(2), at(5, 3), Controller::Wander);
     let second_striker = world.create_entity(Speed::new(1), at(4, 3), Controller::Player);
     world.create_entity(Speed::new(1), at(4, 4), Controller::Player);
     world.create_entity(Speed::new(1), at(5, 4), Controller::Player);
     world.create_entity(Speed::new(1), at(6, 4), Controller::Player);
     let first_striker = world.create_entity(Speed::new(1), at(7, 3), Controller::Player);
-    let first = world.create_entity(
-        Speed::new(2),
-        at(7, 4),
-        Controller::Wander(Disposition::Hostile),
-    );
+    let first = world.create_entity(Speed::new(2), at(7, 4), Controller::Aggression);
     Corners {
         world,
         watcher,

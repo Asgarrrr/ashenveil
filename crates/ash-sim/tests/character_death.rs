@@ -389,13 +389,8 @@ fn crowd(seed: u64) -> Crowd {
     let mut world = World::new(seed, Speed::new(1));
     let character =
         |world: &mut World, x, y| world.create_entity(Speed::new(1), at(x, y), Controller::Player);
-    let creature = |world: &mut World, x, y| {
-        world.create_entity(
-            Speed::new(2),
-            at(x, y),
-            Controller::Wander(Disposition::Neutral),
-        )
-    };
+    let creature =
+        |world: &mut World, x, y| world.create_entity(Speed::new(2), at(x, y), Controller::Wander);
     let victim = world.awaited();
     let striker = character(&mut world, 2, 1);
     let west_of_first = character(&mut world, 4, 1);

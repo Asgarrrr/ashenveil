@@ -17,7 +17,7 @@ use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::{Direction, TilePosition};
 use ash_core::time::Time;
 use ash_sim::action::Action;
-use ash_sim::controller::{Controller, Disposition};
+use ash_sim::controller::Controller;
 use ash_sim::perception::{ChangeKind, Outcome, PerceivedChange};
 use ash_sim::world::World;
 
@@ -32,11 +32,7 @@ fn at(x: u32, y: u32) -> TilePosition {
 fn world_with_creature(seed: u64, start: TilePosition) -> (World, EntityId, EntityId) {
     let mut world = World::new(seed, Speed::new(1));
     let character = world.awaited();
-    let creature = world.create_entity(
-        Speed::new(2),
-        start,
-        Controller::Wander(Disposition::Neutral),
-    );
+    let creature = world.create_entity(Speed::new(2), start, Controller::Wander);
     (world, character, creature)
 }
 

@@ -28,7 +28,9 @@ mod change;
 
 type Socket = WebSocket<TcpStream>;
 
-const TOKEN: ResumeToken = ResumeToken(0xdea7_4000_0000_0003);
+/// The token of a world where the character kills the hostile creature
+/// before the creature kills it (A13).
+const TOKEN: ResumeToken = ResumeToken(1);
 /// The hunt gives up after this many commands.
 const MOST_COMMANDS: usize = 300;
 /// The commands the client sends once the creature died.
@@ -86,12 +88,12 @@ fn receive_turn(socket: &mut Socket) -> (Vec<PerceivedChange>, Option<ServerMess
     }
 }
 
-/// The changes of `world` after the first `seen`, as the server must send
-/// them.
-fn changes_since(world: &World, seen: usize) -> Vec<PerceivedChange> {
-    world.perceived_changes()[seen..]
-        .iter()
-        .copied()
+/// The changes `character` perceived on `world` after the first `seen`, as
+/// the server must send them to its controller (D11).
+fn changes_since(world: &World, character: EntityId, seen: usize) -> Vec<PerceivedChange> {
+    world
+        .perceived_changes_of(character)
+        .skip(seen)
         .map(change::to_wire)
         .collect()
 }
@@ -238,10 +240,10 @@ fn command(
             action,
         },
     );
-    let seen = replay.perceived_changes().len();
+    let seen = replay.perceived_changes_of(character).count();
     assert_eq!(replay.submit(action::to_sim(action)), Ok(()));
     let (changes, then) = receive_turn(socket);
-    assert_eq!(changes, changes_since(replay, seen));
+    assert_eq!(changes, changes_since(replay, character, seen));
     (changes, then)
 }
 

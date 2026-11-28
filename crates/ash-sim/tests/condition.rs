@@ -18,7 +18,7 @@ use ash_core::tile::{Direction, TilePosition};
 use ash_core::time::Time;
 use ash_sim::action::Action;
 use ash_sim::combat::Condition;
-use ash_sim::controller::{Controller, Disposition};
+use ash_sim::controller::Controller;
 use ash_sim::perception::{
     self, ChangeKind, Outcome, PerceivedChange, PerceivedEntity, PerceivedHealth,
 };
@@ -27,22 +27,25 @@ use ash_sim::world::World;
 /// Character turns after which a hunt that has not hit its target fails.
 const HUNT_TURNS: usize = 2_000;
 
+/// The speed of the hunting character.
+const CHARACTER_SPEED: u64 = 2;
+
 fn at(x: u32, y: u32) -> TilePosition {
     TilePosition { x, y, z: 0 }
 }
 
 /// The character, created first, then a hostile creature at (7, 4) and a
-/// neutral one at (1, 4), both wandering at speed 2 (R6).
+/// neutral one at (1, 4), both at speed 2 (R6). The hostile creature strikes
+/// the character (A13): at `CHARACTER_SPEED`, every hunt ends before it
+/// kills the character.
 fn world_with_creatures(seed: u64) -> (World, EntityId, [EntityId; 2]) {
-    let mut world = World::new(seed, Speed::new(1));
+    let mut world = World::new(seed, Speed::new(CHARACTER_SPEED));
     let character = world.awaited();
     let creatures = [
-        (Disposition::Hostile, at(7, 4)),
-        (Disposition::Neutral, at(1, 4)),
+        (Controller::Aggression, at(7, 4)),
+        (Controller::Wander, at(1, 4)),
     ]
-    .map(|(disposition, start)| {
-        world.create_entity(Speed::new(2), start, Controller::Wander(disposition))
-    });
+    .map(|(controller, start)| world.create_entity(Speed::new(2), start, controller));
     (world, character, creatures)
 }
 
@@ -65,10 +68,15 @@ fn is_hit(change: PerceivedChange, attacker: EntityId, target: EntityId) -> bool
     (change.entity, change.kind) == (attacker, ChangeKind::Act(Outcome::Hit(target)))
 }
 
-/// The index of each change of condition among the perceived changes.
-fn condition_changes(world: &World) -> Vec<usize> {
-    world
-        .perceived_changes()
+/// The changes `character` perceived, in order (D5).
+fn perceived_by(world: &World, character: EntityId) -> Vec<PerceivedChange> {
+    world.perceived_changes_of(character).collect()
+}
+
+/// The index of each change of condition among the changes `character`
+/// perceived.
+fn condition_changes(world: &World, character: EntityId) -> Vec<usize> {
+    perceived_by(world, character)
         .iter()
         .enumerate()
         .filter(|(_, change)| matches!(change.kind, ChangeKind::Condition(_)))
@@ -105,14 +113,15 @@ fn strike_or_chase(world: &World, target: TilePosition) -> Action {
 }
 
 /// The character chases and strikes `target` until a strike hits. Returns
-/// the index of that hit among the perceived changes, and its time.
+/// the index of that hit among the changes the character perceived, and
+/// its time.
 fn hunt_until_hit(world: &mut World, character: EntityId, target: EntityId) -> (usize, Time) {
     for _ in 0..HUNT_TURNS {
         let action = strike_or_chase(world, perceived(world, character, target).position);
-        let seen = world.perceived_changes().len();
+        let seen = perceived_by(world, character).len();
         let time = world.clock();
         assert_eq!(world.submit(action), Ok(()), "{action:?}");
-        if is_hit(world.perceived_changes()[seen], character, target) {
+        if is_hit(perceived_by(world, character)[seen], character, target) {
             return (seen, time);
         }
     }
@@ -143,7 +152,7 @@ fn the_first_hit_moves_a_creature_from_unhurt_to_wounded_perceived_right_after_t
             // A6, A10, A11: 3 of 6 hit points is below full and not below
             // half. The change of condition is the change right after the
             // hit, at the same time.
-            let changes = world.perceived_changes();
+            let changes = perceived_by(&world, character);
             assert_eq!(
                 changes.get(hit + 1),
                 Some(&PerceivedChange {
@@ -153,10 +162,10 @@ fn the_first_hit_moves_a_creature_from_unhurt_to_wounded_perceived_right_after_t
                 }),
                 "seed {seed}, prey {prey}"
             );
-            // It is the only one: no miss and no act of a creature changes
-            // a condition.
+            // It is the only one the character perceives: no miss changes a
+            // condition, and the character never perceives its own (A9).
             assert_eq!(
-                condition_changes(&world),
+                condition_changes(&world, character),
                 [hit + 1],
                 "seed {seed}, prey {prey}"
             );
@@ -193,7 +202,7 @@ fn the_lethal_hit_adds_no_condition_change() {
 
         // A8, A11: the death follows the lethal hit, at the same time.
         assert_eq!(
-            world.perceived_changes().get(lethal + 1),
+            perceived_by(&world, character).get(lethal + 1),
             Some(&PerceivedChange {
                 time,
                 entity: hostile,
@@ -203,7 +212,11 @@ fn the_lethal_hit_adds_no_condition_change() {
         );
         // The creature changed condition once, after its first hit: a dead
         // creature has no condition.
-        assert_eq!(condition_changes(&world), [first + 1], "seed {seed}");
+        assert_eq!(
+            condition_changes(&world, character),
+            [first + 1],
+            "seed {seed}"
+        );
     }
 }
 

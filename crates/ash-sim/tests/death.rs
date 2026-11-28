@@ -19,14 +19,20 @@ use ash_core::tile::{Direction, TilePosition};
 use ash_core::time::Time;
 use ash_sim::action::Action;
 use ash_sim::combat::Condition;
-use ash_sim::controller::{Controller, Disposition};
+use ash_sim::controller::Controller;
 use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange};
 use ash_sim::world::World;
 
-const SEED: u64 = 29;
+/// A seed where the character kills the three creatures of
+/// `each_kill_in_one_world_removes_the_creature_it_names_and_is_perceived`
+/// before one of them kills it (A13).
+const SEED: u64 = 3;
 
 /// Character turns after which a hunt that has not killed its target fails.
 const HUNT_TURNS: usize = 2_000;
+
+/// The speed of the hunting character.
+const CHARACTER_SPEED: u64 = 2;
 
 fn at(x: u32, y: u32) -> TilePosition {
     TilePosition { x, y, z: 0 }
@@ -96,17 +102,17 @@ fn wounded(entity: EntityId) -> PerceivedChange {
 }
 
 /// The character, created first, then a hostile creature at (7, 4) and a
-/// neutral one at (1, 4), both wandering at speed 2 (R6).
+/// neutral one at (1, 4), both at speed 2 (R6). The hostile creature strikes
+/// the character (A13): at `CHARACTER_SPEED`, every hunt ends before it
+/// kills the character.
 fn world_with_creatures(seed: u64) -> (World, EntityId, [EntityId; 2]) {
-    let mut world = World::new(seed, Speed::new(1));
+    let mut world = World::new(seed, Speed::new(CHARACTER_SPEED));
     let character = world.awaited();
     let creatures = [
-        (Disposition::Hostile, at(7, 4)),
-        (Disposition::Neutral, at(1, 4)),
+        (Controller::Aggression, at(7, 4)),
+        (Controller::Wander, at(1, 4)),
     ]
-    .map(|(disposition, start)| {
-        world.create_entity(Speed::new(2), start, Controller::Wander(disposition))
-    });
+    .map(|(controller, start)| world.create_entity(Speed::new(2), start, controller));
     (world, character, creatures)
 }
 
@@ -180,11 +186,7 @@ fn ambush(seed: u64, lethal: Action, with_third: bool) -> (World, Ambush) {
     let cast = Ambush {
         first: world.awaited(),
         second: world.create_entity(Speed::new(1), at(3, 1), Controller::Player),
-        creature: world.create_entity(
-            Speed::new(2),
-            at(2, 1),
-            Controller::Wander(Disposition::Hostile),
-        ),
+        creature: world.create_entity(Speed::new(2), at(2, 1), Controller::Aggression),
         third: with_third.then(|| world.create_entity(Speed::new(1), at(4, 1), Controller::Player)),
     };
     assert_eq!(world.submit(Action::Move(Direction::East)), Ok(()));
@@ -299,11 +301,7 @@ fn a_creature_dies_at_its_second_hit_and_its_death_is_perceived_right_after() {
 #[test]
 fn each_kill_in_one_world_removes_the_creature_it_names_and_is_perceived() {
     let (mut world, character, [hostile, neutral]) = world_with_creatures(SEED);
-    let third = world.create_entity(
-        Speed::new(2),
-        at(7, 1),
-        Controller::Wander(Disposition::Neutral),
-    );
+    let third = world.create_entity(Speed::new(2), at(7, 1), Controller::Wander);
     // In creation order: after the first death, the id of a creature is
     // no longer its rank among the entities.
     let prey = [hostile, neutral, third];
@@ -328,8 +326,8 @@ fn the_world_runs_on_past_the_scheduler_entry_of_the_dead_creature() {
         let died_at = world.clock();
 
         // The creature acted for 25 or 50 (R6): its entry is due before the
-        // character has waited twice.
-        let waits: u64 = 40;
+        // character has waited twice, for 25 each (R6).
+        let waits: u64 = 80;
         for _ in 0..waits {
             assert_eq!(world.submit(Action::Wait), Ok(()));
             // The world never awaits the dead creature.
@@ -339,7 +337,7 @@ fn the_world_runs_on_past_the_scheduler_entry_of_the_dead_creature() {
         // R7: the clock ran at the character's cost alone.
         assert_eq!(
             world.clock().units() - died_at.units(),
-            waits * 50,
+            waits * 25,
             "seed {seed}"
         );
         let after = &world.perceived_changes()[seen..];
@@ -461,16 +459,8 @@ fn at_a_tie_with_a_living_creature_the_entry_of_the_dead_creature_draws_nothing(
         // creature they kill, a second creature, then a third character.
         let mut world = World::new(seed, Speed::new(1));
         let second = world.create_entity(Speed::new(1), at(3, 1), Controller::Player);
-        let dead = world.create_entity(
-            Speed::new(2),
-            at(2, 1),
-            Controller::Wander(Disposition::Hostile),
-        );
-        let living = world.create_entity(
-            Speed::new(2),
-            at(7, 4),
-            Controller::Wander(Disposition::Neutral),
-        );
+        let dead = world.create_entity(Speed::new(2), at(2, 1), Controller::Aggression);
+        let living = world.create_entity(Speed::new(2), at(7, 4), Controller::Wander);
         let third = world.create_entity(Speed::new(1), at(4, 1), Controller::Player);
         assert_eq!(world.submit(Action::Move(Direction::East)), Ok(()));
         assert_eq!(world.submit(Action::Attack(Direction::West)), Ok(()));
@@ -584,7 +574,7 @@ fn an_entity_created_after_a_death_gets_an_id_never_issued_before() {
         assert_eq!(embodied(&world), living);
 
         // The newcomer stands where the creature died.
-        let wander = Controller::Wander(Disposition::Neutral);
+        let wander = Controller::Wander;
         let newcomer = world.create_entity(Speed::new(2), at(2, 1), wander);
         let another = world.create_entity(Speed::new(2), at(6, 1), wander);
 

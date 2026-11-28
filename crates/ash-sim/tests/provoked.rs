@@ -52,11 +52,7 @@ fn passage(seed: u64) -> Passage {
     let mut world = World::new(seed, Speed::new(1));
     let watcher = world.awaited();
     let hunter = world.create_entity(Speed::new(1), at(7, 2), Controller::Player);
-    let creature = world.create_entity(
-        Speed::new(2),
-        at(7, 3),
-        Controller::Wander(Disposition::Neutral),
-    );
+    let creature = world.create_entity(Speed::new(2), at(7, 3), Controller::Wander);
     let blocker = world.create_entity(Speed::new(1), at(7, 4), Controller::Player);
     Passage {
         world,

@@ -1,12 +1,14 @@
 // Acceptance of spec 0001, slice S6, and of the web part of spec 0002,
-// slices S1 to S4, and of spec 0003, slices S1, S2, S4 and S5: the perceived-world
-// model of the web client, fed through the real WASM codec. `cargo xtask accept
-// web_model` builds the client, then runs this file with Node's test runner.
+// slices S1 to S4, and of spec 0003, slices S1, S2, S4, S5 and S6: the
+// perceived-world model of the web client, fed through the real WASM codec.
+// `cargo xtask accept web_model` builds the client, then runs this file with
+// Node's test runner.
 //
 // Each fixture holds the binary messages a real server sent, in hex. The
 // client said Hello, then commanded entity 0, which starts at (1, 1). The
 // hostile creature, entity 1, starts at (7, 4); the neutral creature,
-// entity 2, starts at (1, 4). Both wander.
+// entity 2, starts at (1, 4). The hostile creature strikes an adjacent
+// character (A13); the neutral one wanders.
 // `crates/ash-server/tests/web_fixtures.rs` records each session again and
 // fails when the server no longer sends these bytes.
 //
@@ -18,13 +20,15 @@
 // into the neutral creature: a bump (R13, A2).
 //
 // `fixtures/attack.json`: the same world as `bump.json`. Entity 0 moved
-// southeast twice, then attacked the neutral creature twice: northwest,
-// then west (A3). The first attack made it hostile (A4).
+// southeast twice, then attacked the neutral creature to the northwest
+// twice (A3). The first attack made it hostile (A4): it then struck
+// entity 0 (A13).
 //
 // `fixtures/death.json`: another world. Entity 0 moved east, then
 // southeast, then attacked the hostile creature to the southeast twice.
-// The first hit left it wounded (A10), the second killed it (A8). Entity 0
-// then moved southeast, onto the tile the creature left.
+// The first hit left it wounded (A10), the second killed it (A8). In
+// between, it struck entity 0 (A13). Entity 0 then moved southeast, onto
+// the tile the creature left.
 //
 // `fixtures/stranger.json`: the test entry of the server, another world
 // with no creature. Entity 1, a character east of entity 0, strikes it on
@@ -442,7 +446,7 @@ test("an attack is offered toward the adjacent creature only, and logged as a hi
   // A11: the two steps, then a hit and a miss, each naming the creature
   // and nothing more: no odds (A12).
   assert.deepEqual(
-    replay(attack).log.filter(({ entity }) => entity === 0),
+    replay(attack).log.filter(({ kind, entity }) => kind === "act" && entity === 0),
     [
       act(0, 0, { kind: "stepped", direction: "southeast" }),
       act(100, 0, { kind: "stepped", direction: "southeast" }),
@@ -480,12 +484,12 @@ test("a death removes the dead creature, and no other entity, and is logged afte
   assert.deepEqual(positions(before), [
     [0, { x: 3, y: 2, z: 0 }],
     [1, { x: 4, y: 3, z: 0 }],
-    [2, { x: 2, y: 2, z: 0 }],
+    [2, { x: 3, y: 4, z: 0 }],
   ]);
   // A8: the hostile creature, entity 1, left the world.
   assert.deepEqual(positions(after), [
     [0, { x: 3, y: 2, z: 0 }],
-    [2, { x: 2, y: 2, z: 0 }],
+    [2, { x: 3, y: 4, z: 0 }],
   ]);
   // A11: the hit that killed it, then its death, at the same time.
   assert.deepEqual(after.log.slice(-2), [
@@ -537,10 +541,10 @@ test("after the death the world goes on without the dead creature", () => {
   // The character stepped onto the tile the dead creature left (A8).
   assert.deepEqual(positions(world), [
     [0, { x: 4, y: 3, z: 0 }],
-    [2, { x: 3, y: 3, z: 0 }],
+    [2, { x: 4, y: 2, z: 0 }],
   ]);
   assert.equal(world.time, 500);
-  assert.equal(world.costOf(strike("west")), 100, "the neutral creature stands west");
+  assert.equal(world.costOf(strike("north")), 100, "the neutral creature stands north");
   assert.equal(world.log.filter(({ kind }) => kind === "death").length, 1);
   // R17: the client resumes with the count of the changes it holds, so the
   // log holds every perceived change: a death is one.
@@ -669,7 +673,7 @@ test("the page lists each entity the world holds, with its line, and no dead ent
     "entity 2: unhurt",
   ]);
   // A8: the page drawn after the death lists the hostile creature no more.
-  assert.deepEqual(listed(indexOf(death, isDeath)), ["@: 10/10 hit points", "entity 2: unhurt"]);
+  assert.deepEqual(listed(indexOf(death, isDeath)), ["@: 4/10 hit points", "entity 2: unhurt"]);
 });
 
 test("the page logs a change of condition above its hit", () => {
