@@ -18,7 +18,7 @@ use ash_core::tile::{Direction, TilePosition};
 use ash_core::time::Time;
 use ash_sim::action::Action;
 use ash_sim::combat::Condition;
-use ash_sim::controller::{Controller, Disposition};
+use ash_sim::controller::Controller;
 use ash_sim::perception::{
     self, ChangeKind, Outcome, PerceivedChange, PerceivedEntity, PerceivedHealth,
 };
@@ -37,12 +37,10 @@ fn world_with_creatures(seed: u64) -> (World, EntityId, [EntityId; 2]) {
     let mut world = World::new(seed, Speed::new(1));
     let character = world.awaited();
     let creatures = [
-        (Disposition::Hostile, at(7, 4)),
-        (Disposition::Neutral, at(1, 4)),
+        (Controller::Aggression, at(7, 4)),
+        (Controller::Wander, at(1, 4)),
     ]
-    .map(|(disposition, start)| {
-        world.create_entity(Speed::new(2), start, Controller::Wander(disposition))
-    });
+    .map(|(controller, start)| world.create_entity(Speed::new(2), start, controller));
     (world, character, creatures)
 }
 

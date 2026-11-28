@@ -293,7 +293,7 @@ pub mod tests {
         let mut world = World::new(0, Speed::new(1));
         let viewer = world.awaited();
         let at = |x, y| TilePosition { x, y, z: 0 };
-        let creature = Controller::Wander(SimDisposition::Neutral);
+        let creature = Controller::Wander;
         world.create_entity(Speed::new(2), at(5, 3), creature);
         let second_striker = world.create_entity(Speed::new(1), at(4, 3), Controller::Player);
         for (x, y) in [(4, 4), (5, 4), (6, 4)] {

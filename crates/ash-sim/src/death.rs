@@ -42,7 +42,7 @@ pub enum Died {
 pub(crate) fn effects(world: &World, entity: EntityId) -> Vec<Effect> {
     let died = match world.controller(entity) {
         Controller::Player => Died::Character,
-        Controller::Wander(_) => Died::Creature,
+        Controller::Wander | Controller::Aggression => Died::Creature,
     };
     let mut effects = alloc::vec![
         Effect::Remove { entity },
@@ -93,7 +93,6 @@ fn arrival(world: &World, dead: EntityId) -> TilePosition {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controller::Disposition;
 
     /// D8: a creature holds its tile as a character does.
     #[test]
@@ -102,11 +101,7 @@ mod tests {
         // The first character holds the start tile. Of the tiles one move
         // from it, the creature holds the first in row order.
         let mut world = World::new(0, Speed::new(1));
-        world.create_entity(
-            Speed::new(2),
-            tile(2, 1),
-            Controller::Wander(Disposition::Neutral),
-        );
+        world.create_entity(Speed::new(2), tile(2, 1), Controller::Wander);
         let victim = world.create_entity(Speed::new(1), tile(4, 4), Controller::Player);
 
         let arrivals: Vec<TilePosition> = effects(&world, victim)

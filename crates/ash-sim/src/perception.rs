@@ -8,7 +8,7 @@ use ash_core::time::Time;
 
 use crate::action::Offer;
 use crate::combat::{Condition, Health};
-use crate::controller::{Controller, Disposition};
+use crate::controller::Disposition;
 use crate::death::Died;
 use crate::map::Map;
 use crate::world::World;
@@ -96,10 +96,7 @@ impl<'w> Perception<'w> {
     /// The disposition of `entity` when it is a creature (A4, R16). `None`
     /// for a character: it has no disposition.
     pub(crate) fn disposition(&self, entity: EntityId) -> Option<Disposition> {
-        match self.world.controller(entity) {
-            Controller::Player => None,
-            Controller::Wander(disposition) => Some(disposition),
-        }
+        self.world.controller(entity).disposition()
     }
 
     /// The condition of `entity` (A10, R16): a kind, never its hit points

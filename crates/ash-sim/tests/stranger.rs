@@ -19,7 +19,7 @@ use ash_core::tile::{Direction, TilePosition};
 use ash_core::time::Time;
 use ash_sim::action::Action;
 use ash_sim::combat::Condition;
-use ash_sim::controller::{Controller, Disposition};
+use ash_sim::controller::Controller;
 use ash_sim::death::Died;
 use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange, PerceivedCorpse};
 use ash_sim::world::World;
@@ -386,13 +386,8 @@ fn cast(seed: u64) -> Cast {
     let mut world = World::new(seed, Speed::new(1));
     let character =
         |world: &mut World, x, y| world.create_entity(Speed::new(1), at(x, y), Controller::Player);
-    let creature = |world: &mut World, x, y| {
-        world.create_entity(
-            Speed::new(2),
-            at(x, y),
-            Controller::Wander(Disposition::Neutral),
-        )
-    };
+    let creature =
+        |world: &mut World, x, y| world.create_entity(Speed::new(2), at(x, y), Controller::Wander);
     let victim = world.awaited();
     let striker = character(&mut world, 2, 1);
     let early_killer = character(&mut world, 4, 1);

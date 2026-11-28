@@ -6,10 +6,35 @@ pub enum Controller {
     /// A player connection: the entity is a character. Time stops while the
     /// world awaits its command (R2).
     Player,
-    /// The simulation: the entity is a creature, with its disposition (A4).
-    /// A random wander among the actions the rules allow (R14). It chooses
-    /// at once, so time never waits for it.
-    Wander(Disposition),
+    /// The simulation, for a neutral creature (A13): a random wander among
+    /// the actions the rules allow, except attacks (R14). It chooses at
+    /// once, so time never waits for it.
+    Wander,
+    /// The simulation, for a hostile creature (A13): it attacks a character
+    /// on an adjacent tile, and otherwise chooses as the wander does. It
+    /// chooses at once, so time never waits for it.
+    Aggression,
+}
+
+impl Controller {
+    /// A4, A13: the disposition of the creature this controller drives,
+    /// derived and never stored apart from it. `None` for a character: it
+    /// has no disposition.
+    pub(crate) fn disposition(self) -> Option<Disposition> {
+        match self {
+            Self::Player => None,
+            Self::Wander => Some(Disposition::Neutral),
+            Self::Aggression => Some(Disposition::Hostile),
+        }
+    }
+
+    /// A4, A13: the controller of a creature in `disposition`.
+    pub(crate) fn of(disposition: Disposition) -> Self {
+        match disposition {
+            Disposition::Hostile => Self::Aggression,
+            Disposition::Neutral => Self::Wander,
+        }
+    }
 }
 
 /// A4: how a creature stands toward characters. A kind, never a number

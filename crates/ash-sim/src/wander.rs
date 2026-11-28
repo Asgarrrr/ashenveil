@@ -1,4 +1,5 @@
-//! The random wander of the skeleton creature (R14).
+//! The wander: the controller of a neutral creature, a random choice among
+//! the actions the rules allow (R14, A13).
 
 use ash_core::rng::Rng;
 
@@ -7,7 +8,8 @@ use crate::action::{Action, Offer};
 /// The action of one of `offers`, drawn from `rng`, each about equally
 /// likely: the modulo bias of a few choices out of 2^64 draws is negligible.
 /// Returns the RNG state after the draw and leaves `rng` as it was (F4).
-/// Attacks are set aside before the draw: only the character attacks (A13).
+/// Attacks are set aside before the draw: a neutral creature never attacks
+/// (A13).
 /// `offers` holds only actions the rules allow, so the wander is never
 /// refused (R14). Empty `offers` crash through `invariant!`: waiting is
 /// always possible.

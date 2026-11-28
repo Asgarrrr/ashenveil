@@ -195,18 +195,10 @@ fn passage(seed: u64) -> Passage {
     let watcher = world.awaited();
     // The second creature to die is created first: the order of the deaths
     // is not the order of creation, nor the order of the ids.
-    let second = world.create_entity(
-        Speed::new(2),
-        at(7, 4),
-        Controller::Wander(Disposition::Neutral),
-    );
+    let second = world.create_entity(Speed::new(2), at(7, 4), Controller::Wander);
     world.create_entity(Speed::new(1), at(6, 4), Controller::Player);
     let hunter = world.create_entity(Speed::new(1), at(7, 2), Controller::Player);
-    let first = world.create_entity(
-        Speed::new(2),
-        PASSAGE,
-        Controller::Wander(Disposition::Hostile),
-    );
+    let first = world.create_entity(Speed::new(2), PASSAGE, Controller::Aggression);
     Passage {
         world,
         watcher,
@@ -273,21 +265,13 @@ fn corners(seed: u64) -> Corners {
     let mut world = World::new(seed, Speed::new(1));
     let watcher = world.awaited();
     // Created first, the second creature to die has the lower id.
-    let second = world.create_entity(
-        Speed::new(2),
-        at(5, 3),
-        Controller::Wander(Disposition::Neutral),
-    );
+    let second = world.create_entity(Speed::new(2), at(5, 3), Controller::Wander);
     let second_striker = world.create_entity(Speed::new(1), at(4, 3), Controller::Player);
     world.create_entity(Speed::new(1), at(4, 4), Controller::Player);
     world.create_entity(Speed::new(1), at(5, 4), Controller::Player);
     world.create_entity(Speed::new(1), at(6, 4), Controller::Player);
     let first_striker = world.create_entity(Speed::new(1), at(7, 3), Controller::Player);
-    let first = world.create_entity(
-        Speed::new(2),
-        at(7, 4),
-        Controller::Wander(Disposition::Hostile),
-    );
+    let first = world.create_entity(Speed::new(2), at(7, 4), Controller::Aggression);
     Corners {
         world,
         watcher,

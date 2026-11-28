@@ -44,16 +44,8 @@ fn world_with_creatures(seed: u64, hostile: TilePosition, neutral: TilePosition)
     let mut world = World::new(seed, Speed::new(1));
     let cast = Cast {
         character: world.awaited(),
-        hostile: world.create_entity(
-            Speed::new(2),
-            hostile,
-            Controller::Wander(Disposition::Hostile),
-        ),
-        neutral: world.create_entity(
-            Speed::new(2),
-            neutral,
-            Controller::Wander(Disposition::Neutral),
-        ),
+        hostile: world.create_entity(Speed::new(2), hostile, Controller::Aggression),
+        neutral: world.create_entity(Speed::new(2), neutral, Controller::Wander),
     };
     (world, cast)
 }
@@ -365,11 +357,7 @@ fn a_diagonal_move_into_the_hostile_creature_is_the_attack_on_it() {
 fn a_move_into_the_hostile_creature_costs_the_attack_divided_by_speed() {
     let mut world = World::new(SEED, Speed::new(2));
     let character = world.awaited();
-    let hostile = world.create_entity(
-        Speed::new(2),
-        at(2, 1),
-        Controller::Wander(Disposition::Hostile),
-    );
+    let hostile = world.create_entity(Speed::new(2), at(2, 1), Controller::Aggression);
 
     assert_eq!(world.submit(Action::Move(Direction::East)), Ok(()));
 
@@ -385,11 +373,7 @@ fn the_move_of_any_character_into_the_hostile_creature_is_the_attack_on_it() {
     // second character acts before the first turn of the creature (R8).
     let mut world = World::new(SEED, Speed::new(1));
     let second = world.create_entity(Speed::new(1), at(4, 4), Controller::Player);
-    let hostile = world.create_entity(
-        Speed::new(2),
-        at(5, 4),
-        Controller::Wander(Disposition::Hostile),
-    );
+    let hostile = world.create_entity(Speed::new(2), at(5, 4), Controller::Aggression);
     world.submit(Action::Wait).expect("a wait is never refused");
     assert_eq!(world.awaited(), second);
 
@@ -426,16 +410,8 @@ fn the_move_of_a_creature_into_the_hostile_creature_is_a_bump() {
     let mut bumps = 0;
     for seed in 0..32 {
         let mut world = World::new(seed, Speed::new(1));
-        let mover = world.create_entity(
-            Speed::new(2),
-            at(7, 2),
-            Controller::Wander(Disposition::Neutral),
-        );
-        let hostile = world.create_entity(
-            Speed::new(2),
-            at(7, 3),
-            Controller::Wander(Disposition::Hostile),
-        );
+        let mover = world.create_entity(Speed::new(2), at(7, 2), Controller::Wander);
+        let hostile = world.create_entity(Speed::new(2), at(7, 3), Controller::Aggression);
 
         let outcome = first_outcome_of(world, mover);
 
@@ -453,11 +429,7 @@ fn the_move_of_the_hostile_creature_into_the_character_is_a_bump() {
     for seed in 0..32 {
         let mut world = World::new(seed, Speed::new(1));
         let character = world.awaited();
-        let hostile = world.create_entity(
-            Speed::new(2),
-            at(2, 1),
-            Controller::Wander(Disposition::Hostile),
-        );
+        let hostile = world.create_entity(Speed::new(2), at(2, 1), Controller::Aggression);
 
         let outcome = first_outcome_of(world, hostile);
 
@@ -477,11 +449,7 @@ fn a_diagonal_move_past_a_wall_corner_into_the_hostile_creature_is_refused() {
     // so it is not an attack either.
     let mut world = World::new(SEED, Speed::new(1));
     let mover = world.create_entity(Speed::new(1), at(5, 3), Controller::Player);
-    world.create_entity(
-        Speed::new(2),
-        at(6, 2),
-        Controller::Wander(Disposition::Hostile),
-    );
+    world.create_entity(Speed::new(2), at(6, 2), Controller::Aggression);
     // The mover's turn comes before the first turn of the creature (R8).
     world.submit(Action::Wait).expect("a wait is never refused");
     assert_eq!(world.awaited(), mover);

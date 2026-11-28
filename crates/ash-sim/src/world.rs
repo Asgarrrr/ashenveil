@@ -9,13 +9,13 @@ use ash_core::time::Time;
 
 use crate::action::{self, Action, Offer, Refused};
 use crate::combat::Health;
-use crate::controller::{Controller, Disposition};
+use crate::controller::Controller;
 use crate::death::Corpse;
 use crate::effect::{Effect, Effects};
 use crate::map::Map;
 use crate::perception::{ChangeKind, PerceivedChange, Perception};
 use crate::scheduler::Scheduler;
-use crate::wander;
+use crate::{aggression, wander};
 
 /// Where the character stands when the world begins: a floor tile of the
 /// fixed map. The first character of every world starts there (D8).
@@ -90,20 +90,13 @@ impl World {
     }
 
     /// The world of the skeleton, from `seed`: the character, then a
-    /// hostile and a neutral creature (A4), both wandering at speed 2 (R6,
-    /// R8). A replay of a world's accepted commands starts from it too.
+    /// hostile and a neutral creature (A4), under the aggression and the
+    /// wander, both at speed 2 (R6, R8, A13). A replay of a world's accepted
+    /// commands starts from it too.
     pub fn skeleton(seed: u64) -> Self {
         let mut world = Self::new(seed, Speed::new(1));
-        world.create_entity(
-            Speed::new(2),
-            HOSTILE_START,
-            Controller::Wander(Disposition::Hostile),
-        );
-        world.create_entity(
-            Speed::new(2),
-            NEUTRAL_START,
-            Controller::Wander(Disposition::Neutral),
-        );
+        world.create_entity(Speed::new(2), HOSTILE_START, Controller::Aggression);
+        world.create_entity(Speed::new(2), NEUTRAL_START, Controller::Wander);
         world
     }
 
@@ -280,17 +273,23 @@ impl World {
             .map(|&(dead, _)| dead)
     }
 
+    /// The state of the world's RNG: test and replay evidence. Every draw
+    /// advances it once.
+    pub fn rng(&self) -> &Rng {
+        &self.rng
+    }
+
     /// The accepted commands of player connections, in order: replaying them
     /// on a world with the same seed and entities gives the same state. The
-    /// wander needs no log: the RNG replays it.
+    /// creatures need no log: the RNG replays their controllers.
     pub fn command_log(&self) -> &[Action] {
         &self.command_log
     }
 
-    /// Runs the clock entry by entry. A wandering entity acts at once; the
-    /// clock stops at the first entity a player connection controls (R2).
-    /// The entry of an entity that died is dropped: nothing acts and
-    /// nothing draws (F3).
+    /// Runs the clock entry by entry. A creature acts at once, as its
+    /// controller chooses; the clock stops at the first entity a player
+    /// connection controls (R2). The entry of an entity that died is
+    /// dropped: nothing acts and nothing draws (F3).
     fn advance(&mut self) {
         loop {
             let entity = self.turn().1;
@@ -299,19 +298,27 @@ impl World {
                     in_order: alloc::vec![Effect::Unschedule],
                     rng_after: self.rng.clone(),
                 },
-                Lookup::Embodied(row) => match self.entities[row].controller {
-                    Controller::Player => return,
-                    Controller::Wander(_) => {
-                        let offers = self.offers_of(entity);
-                        let (action, rng) = wander::choose(&self.rng, &offers);
-                        let perception = Perception::whole_map(self);
-                        let Ok(effects) = action::resolve(self, &perception, entity, action, &rng)
-                        else {
-                            ash_core::invariant!("the wander of {entity:?} chose a refused action")
-                        };
-                        effects
-                    }
-                },
+                Lookup::Embodied(row) => {
+                    let controller = self.entities[row].controller;
+                    let perception = Perception::whole_map(self);
+                    let (action, rng) = match controller {
+                        Controller::Player => return,
+                        Controller::Wander => wander::choose(&self.rng, &self.offers_of(entity)),
+                        Controller::Aggression => aggression::choose(
+                            &perception,
+                            entity,
+                            &self.rng,
+                            &self.offers_of(entity),
+                        ),
+                    };
+                    let Ok(effects) = action::resolve(self, &perception, entity, action, &rng)
+                    else {
+                        ash_core::invariant!(
+                            "the {controller:?} of {entity:?} chose a refused action"
+                        )
+                    };
+                    effects
+                }
             };
             self.apply(effects);
         }
@@ -336,15 +343,17 @@ impl World {
                     }
                 }
                 Effect::Damage { entity, health } => self.entity_mut(entity).health = health,
+                // A4, A13: the disposition derives from the controller, so
+                // the change writes the controller it names.
                 Effect::ChangeDisposition {
                     entity,
                     disposition,
                 } => {
                     let creature = self.entity_mut(entity);
-                    let Controller::Wander(_) = creature.controller else {
-                        ash_core::invariant!("the character {entity:?} has no disposition")
-                    };
-                    creature.controller = Controller::Wander(disposition);
+                    if creature.controller == Controller::Player {
+                        ash_core::invariant!("the character {entity:?} has no disposition");
+                    }
+                    creature.controller = Controller::of(disposition);
                 }
                 Effect::Remove { entity } => {
                     let row = self.row(entity);
@@ -483,11 +492,7 @@ mod tests {
     #[should_panic(expected = "invariant violated")]
     fn an_entity_created_on_another_crashes() {
         let mut world = World::new(0, Speed::new(1));
-        world.create_entity(
-            Speed::new(2),
-            CHARACTER_START,
-            Controller::Wander(Disposition::Neutral),
-        );
+        world.create_entity(Speed::new(2), CHARACTER_START, Controller::Wander);
     }
 
     #[test]
@@ -495,11 +500,7 @@ mod tests {
     fn an_entity_created_on_a_wall_crashes() {
         let mut world = World::new(0, Speed::new(1));
         let wall = TilePosition { x: 0, y: 0, z: 0 };
-        world.create_entity(
-            Speed::new(2),
-            wall,
-            Controller::Wander(Disposition::Neutral),
-        );
+        world.create_entity(Speed::new(2), wall, Controller::Wander);
     }
 
     #[test]
@@ -510,7 +511,7 @@ mod tests {
             world.create_entity(
                 Speed::new(2),
                 TilePosition { x, y: 1, z: 0 },
-                Controller::Wander(Disposition::Hostile),
+                Controller::Aggression,
             )
         });
         let scheduled = world.scheduler.clone();
@@ -538,7 +539,7 @@ mod tests {
             world.create_entity(
                 Speed::new(2),
                 TilePosition { x, y: 1, z: 0 },
-                Controller::Wander(Disposition::Hostile),
+                Controller::Aggression,
             )
         });
         // One creature left the world, as at its death (A8). A hit wounded
@@ -745,7 +746,7 @@ mod tests {
             in_order: alloc::vec![Effect::Create {
                 speed: Speed::new(2),
                 position: east,
-                controller: Controller::Wander(Disposition::Neutral),
+                controller: Controller::Wander,
                 health: Health { current: 3, max: 6 },
             }],
             rng_after: world.rng.clone(),
@@ -784,7 +785,7 @@ mod tests {
         let creature = world.create_entity(
             Speed::new(2),
             TilePosition { x: 2, y: 1, z: 0 },
-            Controller::Wander(Disposition::Hostile),
+            Controller::Aggression,
         );
         // Not what a hit leaves of 6 hit points (A6), and below every
         // threshold (A10).
@@ -861,11 +862,7 @@ mod tests {
         // the attack aside itself (A13).
         let mut world = World::new(0, Speed::new(1));
         let east = TilePosition { x: 2, y: 1, z: 0 };
-        let creature = world.create_entity(
-            Speed::new(2),
-            east,
-            Controller::Wander(Disposition::Neutral),
-        );
+        let creature = world.create_entity(Speed::new(2), east, Controller::Wander);
         let attacks: Vec<Action> = world
             .offers_of(creature)
             .into_iter()
@@ -873,5 +870,60 @@ mod tests {
             .filter(|action| matches!(action, Action::Attack(_)))
             .collect();
         assert_eq!(attacks, [Action::Attack(Direction::West)]);
+    }
+
+    /// A13: whatever its disposition, a creature's move into a character is
+    /// a bump (R13), never the attack of A1. No controller submits it: the
+    /// aggression attacks instead.
+    #[test]
+    fn the_move_of_a_creature_into_a_character_is_a_bump_whatever_its_disposition() {
+        for controller in [Controller::Wander, Controller::Aggression] {
+            let mut world = World::new(0, Speed::new(1));
+            let character = world.awaited();
+            let east = TilePosition { x: 2, y: 1, z: 0 };
+            let creature = world.create_entity(Speed::new(2), east, controller);
+            // The character's turn ends, so the creature's comes at zero.
+            world.apply(Effects {
+                in_order: alloc::vec![Effect::EndTurn {
+                    due: Time::new(100),
+                }],
+                rng_after: world.rng.clone(),
+            });
+            assert_eq!(world.turn(), (Time::ZERO, creature));
+
+            let perception = Perception::whole_map(&world);
+            let Ok(effects) = action::resolve(
+                &world,
+                &perception,
+                creature,
+                Action::Move(Direction::West),
+                &world.rng,
+            ) else {
+                panic!("{controller:?}: the rules refuse the move");
+            };
+
+            // The mover stays, draws nothing and pays the move: 100 divided
+            // by its speed of 2 (R6).
+            assert_eq!(effects.rng_after, world.rng, "{controller:?}");
+            let mut changes = Vec::new();
+            let mut ends = Vec::new();
+            for effect in effects.in_order {
+                match effect {
+                    Effect::Perceive(change) => changes.push(change),
+                    Effect::EndTurn { due } => ends.push(due),
+                    _ => panic!("{controller:?}: an effect besides the bump"),
+                }
+            }
+            assert_eq!(
+                changes,
+                [PerceivedChange {
+                    time: Time::ZERO,
+                    entity: creature,
+                    kind: ChangeKind::Act(Outcome::Bumped(character)),
+                }],
+                "{controller:?}"
+            );
+            assert_eq!(ends, [Time::new(50)], "{controller:?}");
+        }
     }
 }

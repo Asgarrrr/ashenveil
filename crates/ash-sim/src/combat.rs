@@ -33,7 +33,7 @@ impl Health {
     pub(crate) fn full(controller: Controller) -> Self {
         let max = match controller {
             Controller::Player => 10,
-            Controller::Wander(_) => 6,
+            Controller::Wander | Controller::Aggression => 6,
         };
         Self { current: max, max }
     }
@@ -139,7 +139,7 @@ pub(crate) fn struck(world: &World, outcome: Outcome) -> Vec<Effect> {
 /// of the attack. A hostile creature stays hostile, and a character has no
 /// disposition: nothing changes. Only a character attacks a creature (A13).
 fn provoked(world: &World, target: EntityId) -> Vec<Effect> {
-    if world.controller(target) != Controller::Wander(Disposition::Neutral) {
+    if world.controller(target) != Controller::Wander {
         return Vec::new();
     }
     let disposition = Disposition::Hostile;
@@ -205,7 +205,7 @@ mod tests {
         let creature = world.create_entity(
             Speed::new(1),
             TilePosition { x: 2, y: 1, z: 0 },
-            Controller::Wander(Disposition::Hostile),
+            Controller::Aggression,
         );
 
         assert_eq!(
@@ -222,7 +222,7 @@ mod tests {
     /// misses. The character strikes first (R8), so its strike takes it.
     #[test]
     fn a_hit_removes_3_hit_points_and_a_miss_none() {
-        let creature = Controller::Wander(Disposition::Neutral);
+        let creature = Controller::Wander;
         for (seed, controller, current, max) in [
             (182, creature, 3, 6),
             (18, creature, 6, 6),
@@ -301,7 +301,7 @@ mod tests {
         let target = world.create_entity(
             Speed::new(1),
             TilePosition { x: 2, y: 1, z: 0 },
-            Controller::Wander(Disposition::Hostile),
+            Controller::Aggression,
         );
         let perception = Perception::whole_map(&world);
 
@@ -351,11 +351,7 @@ mod tests {
         let mut world = World::new(0, Speed::new(1));
         let attacker = world.awaited();
         let east = TilePosition { x: 2, y: 1, z: 0 };
-        let target = world.create_entity(
-            Speed::new(1),
-            east,
-            Controller::Wander(Disposition::Neutral),
-        );
+        let target = world.create_entity(Speed::new(1), east, Controller::Wander);
 
         for (seed, remainder, outcome) in [
             (182, 69, Outcome::Hit(target)),
