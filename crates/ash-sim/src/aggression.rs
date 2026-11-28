@@ -1,7 +1,5 @@
 //! The aggression: the controller of a hostile creature (A13, A14).
 
-use alloc::vec::Vec;
-
 use ash_core::entity::EntityId;
 use ash_core::rng::Rng;
 
@@ -30,23 +28,15 @@ pub(crate) fn choose(
             .occupant(from.step(direction))
             .is_some_and(|target| perception.disposition(target).is_none())
     };
-    let attacks: Vec<Action> = offers
+    let attacks = offers
         .iter()
         .map(|offer| offer.action)
-        .filter(|&action| matches!(action, Action::Attack(direction) if on_a_character(direction)))
-        .collect();
-    if attacks.is_empty() {
+        .filter(|&action| matches!(action, Action::Attack(direction) if on_a_character(direction)));
+    if attacks.clone().next().is_none() {
         return wander::choose(rng, offers);
     }
-    let mut after = rng.clone();
-    let draw = after.next_u64();
-    let chosen = u64::try_from(attacks.len())
-        .ok()
-        .and_then(|count| draw.checked_rem(count))
-        .and_then(|index| usize::try_from(index).ok())
-        .and_then(|index| attacks.get(index).copied());
-    match chosen {
-        Some(action) => (action, after),
+    match wander::pick_evenly(rng, attacks) {
+        Some(chosen) => chosen,
         None => ash_core::invariant!("the aggression of {creature:?} has no attack to choose"),
     }
 }
