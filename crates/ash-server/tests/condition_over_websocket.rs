@@ -18,6 +18,7 @@ use ash_protocol::message::{
     PerceivedChange, PerceivedCorpse, PerceivedEntity, PerceivedHealth, ResumeToken, ServerMessage,
     Snapshot,
 };
+use ash_sim::perception::PerceivedHealth as SimHealth;
 use ash_sim::world::World;
 use tungstenite::{Message, WebSocket};
 
@@ -84,12 +85,12 @@ fn receive_turn(socket: &mut Socket) -> (Vec<PerceivedChange>, Option<ServerMess
     }
 }
 
-/// The changes of `world` after the first `seen`, as the server must send
-/// them.
-fn changes_since(world: &World, seen: usize) -> Vec<PerceivedChange> {
-    world.perceived_changes()[seen..]
-        .iter()
-        .copied()
+/// The changes `character` perceived on `world` after the first `seen`, as
+/// the server must send them to its controller (D11).
+fn changes_since(world: &World, character: EntityId, seen: usize) -> Vec<PerceivedChange> {
+    world
+        .perceived_changes_of(character)
+        .skip(seen)
         .map(change::to_wire)
         .collect()
 }
@@ -146,6 +147,20 @@ fn turn_of<'m>(
         .collect();
     assert_eq!(parts, expected);
     offers
+}
+
+/// A9: the hit points of `character` on `replay`, as its own snapshot shows
+/// them.
+fn own_hit_points(replay: &World, character: EntityId) -> PerceivedHealth {
+    let own = ash_sim::perception::snapshot(replay, character)
+        .entities
+        .into_iter()
+        .find(|perceived| perceived.entity == character)
+        .map(|perceived| perceived.health);
+    match own {
+        Some(SimHealth::HitPoints { current, max }) => PerceivedHealth::HitPoints { current, max },
+        other => panic!("expected the hit points of {character:?}, got {other:?}"),
+    }
 }
 
 /// What a snapshot says of the hit points of each entity, in its order.
@@ -251,8 +266,8 @@ fn the_client_perceives_its_own_hit_points_and_the_condition_of_the_creature_it_
     let mut replay = World::skeleton(ash_server::world_seed(TOKEN));
     let character = replay.awaited();
     let mut socket = connect(address, TOKEN, 0);
-    // A9, A13: the hit points of the character, which nothing strikes.
-    let own = PerceivedHealth::HitPoints {
+    // A9: the hit points of the character, all of them before any hit.
+    let full = PerceivedHealth::HitPoints {
         current: 10,
         max: 10,
     };
@@ -268,7 +283,7 @@ fn the_client_perceives_its_own_hit_points_and_the_condition_of_the_creature_it_
     };
     assert_eq!(
         healths(&snapshot),
-        [(character, own), (hostile, unhurt), (neutral, unhurt)]
+        [(character, full), (hostile, unhurt), (neutral, unhurt)]
     );
     // Every message the server sends.
     let mut sent: Vec<ServerMessage> = snapshot.into_iter().collect();
@@ -290,10 +305,10 @@ fn the_client_perceives_its_own_hit_points_and_the_condition_of_the_creature_it_
                 action,
             },
         );
-        let seen = replay.perceived_changes().len();
+        let seen = replay.perceived_changes_of(character).count();
         assert_eq!(replay.submit(action::to_sim(action)), Ok(()));
         let (changes, then) = receive_turn(&mut socket);
-        assert_eq!(changes, changes_since(&replay, seen));
+        assert_eq!(changes, changes_since(&replay, character, seen));
         received.extend(changes);
         next = then;
         if (received[seen].entity, received[seen].kind)
@@ -331,8 +346,11 @@ fn the_client_perceives_its_own_hit_points_and_the_condition_of_the_creature_it_
     // R17, R19: a later connection gets each change it missed once, in
     // order, then a snapshot and the pending turn. The client left before
     // the hit, between it and the change of condition, or after the last
-    // change. Each snapshot shows the hostile creature wounded (A10).
+    // change. Each snapshot shows the hostile creature wounded (A10), and
+    // the character its own hit points, which the creature may have struck
+    // (A9, A13).
     drop(socket);
+    let own = own_hit_points(&replay, character);
     for held in [hit, hit + 1, received.len()] {
         let mut socket = connect(address, TOKEN, held);
         let (missed, snapshot) = receive_turn(&mut socket);
@@ -347,10 +365,15 @@ fn the_client_perceives_its_own_hit_points_and_the_condition_of_the_creature_it_
     }
 
     // A10, R18: no message gives hit points to another entity. Only a
-    // snapshot gives any, to the character it is for.
+    // snapshot and a change of hit points give any, to the character they
+    // are for (A9).
     for message in &sent {
         let given: &[EntityId] = match message {
-            ServerMessage::Snapshot(_) => &[character],
+            ServerMessage::Snapshot(_)
+            | ServerMessage::Perceived(PerceivedChange {
+                kind: ChangeKind::HitPoints { .. },
+                ..
+            }) => &[character],
             _ => &[],
         };
         assert_eq!(given_hit_points(message), given, "{message:?}");

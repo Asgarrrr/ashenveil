@@ -143,13 +143,13 @@ fn the_change_of_disposition_reaches_the_client_and_a_later_snapshot_shows_it() 
                 action,
             },
         );
-        let seen = replay.perceived_changes().len();
+        let seen = replay.perceived_changes_of(character).count();
         assert_eq!(replay.submit(action::to_sim(action)), Ok(()));
-        // R17: the server sends what the simulation perceived, in order.
+        // R17, D11: the server sends what the character perceived, in order.
         (reply, turn) = receive_turn(&mut socket);
-        let expected: Vec<PerceivedChange> = replay.perceived_changes()[seen..]
-            .iter()
-            .copied()
+        let expected: Vec<PerceivedChange> = replay
+            .perceived_changes_of(character)
+            .skip(seen)
             .map(change::to_wire)
             .collect();
         assert_eq!(reply, expected, "after {action:?}");

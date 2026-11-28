@@ -182,8 +182,10 @@ pub mod tests {
         ));
     }
 
-    /// No hosted world shows these: nothing strikes its character (A13),
-    /// and a creature dies before it is badly wounded (A7).
+    /// A hosted world shows the hit points: its hostile creature strikes the
+    /// character (A13). No hosted world shows each condition: a creature
+    /// dies before it is badly wounded (A7), and a client perceives no
+    /// struck character but its own.
     #[test]
     fn a_struck_character_gets_its_hit_points_and_shows_each_condition_to_another() {
         let mut world = World::new(0, Speed::new(1));
@@ -284,23 +286,20 @@ pub mod tests {
         );
     }
 
-    /// D2: the corpses reach the wire in the order of the deaths. Walls, R11
-    /// and waiting characters leave the creatures at (7, 4) and (5, 3) no
-    /// move; a striker north of the first, then one west of the second,
-    /// strikes until it dies.
+    /// D2: the corpses reach the wire in the order of the deaths. The two
+    /// victims are characters, so they never move nor strike back: a striker
+    /// north of the one at (7, 4), then one west of the one at (5, 3),
+    /// strikes until it dies. No creature acts, whatever the seed.
     #[test]
     fn the_wire_snapshot_keeps_the_corpses_in_the_order_of_the_deaths() {
         let mut world = World::new(0, Speed::new(1));
         let viewer = world.awaited();
         let at = |x, y| TilePosition { x, y, z: 0 };
-        let creature = Controller::Wander;
-        world.create_entity(Speed::new(2), at(5, 3), creature);
+        // Created first, the second victim has the lower id.
+        world.create_entity(Speed::new(1), at(5, 3), Controller::Player);
         let second_striker = world.create_entity(Speed::new(1), at(4, 3), Controller::Player);
-        for (x, y) in [(4, 4), (5, 4), (6, 4)] {
-            world.create_entity(Speed::new(1), at(x, y), Controller::Player);
-        }
         let first_striker = world.create_entity(Speed::new(1), at(7, 3), Controller::Player);
-        world.create_entity(Speed::new(2), at(7, 4), creature);
+        world.create_entity(Speed::new(1), at(7, 4), Controller::Player);
 
         let mut died = 0;
         for _ in 0..STRIKE_TURNS {

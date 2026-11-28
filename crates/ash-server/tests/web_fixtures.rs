@@ -12,7 +12,7 @@ use std::time::Duration;
 use ash_protocol::message::{Action, ClientMessage, Direction, ResumeToken, ServerMessage};
 use tungstenite::{Message, WebSocket};
 
-use Direction::{East, North, NorthWest, South, SouthEast, West};
+use Direction::{East, North, NorthWest, South, SouthEast};
 
 type Socket = WebSocket<TcpStream>;
 
@@ -163,7 +163,7 @@ fn the_attack_fixture_is_what_the_server_sends() {
             Action::Move(SouthEast),
             Action::Move(SouthEast),
             Action::Attack(NorthWest),
-            Action::Attack(West),
+            Action::Attack(NorthWest),
         ],
     );
     assert_eq!(hex(&messages), fixture("attack.json"));

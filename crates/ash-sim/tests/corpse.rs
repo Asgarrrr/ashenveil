@@ -22,7 +22,10 @@ use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange, PerceivedC
 use ash_sim::world::World;
 
 /// A seed where the character kills the hostile creature of the skeleton
-/// world and can then step onto its tile.
+/// world before the creature kills it, and can then step onto its tile.
+const SKELETON_SEED: u64 = 1;
+
+/// The seed of the passage worlds.
 const SEED: u64 = 0;
 
 /// Turns after which a fight that has not ended fails.
@@ -112,7 +115,7 @@ fn assert_replays(run: &World, setup: impl Fn() -> World, viewer: EntityId) {
 
 #[test]
 fn the_killed_hostile_creature_leaves_its_corpse_where_it_died_and_a_move_onto_it_is_a_step() {
-    let mut world = World::skeleton(SEED);
+    let mut world = World::skeleton(SKELETON_SEED);
     let character = world.awaited();
     let hostile = perception::snapshot(&world, character)
         .entities
@@ -170,7 +173,7 @@ fn the_killed_hostile_creature_leaves_its_corpse_where_it_died_and_a_move_onto_i
         [creature_corpse(hostile, died_at)]
     );
 
-    assert_replays(&world, || World::skeleton(SEED), character);
+    assert_replays(&world, || World::skeleton(SKELETON_SEED), character);
 }
 
 /// The narrow passage at (7, 3) holds the first creature. A wall stands on

@@ -23,10 +23,16 @@ use ash_sim::controller::Controller;
 use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange};
 use ash_sim::world::World;
 
-const SEED: u64 = 29;
+/// A seed where the character kills the three creatures of
+/// `each_kill_in_one_world_removes_the_creature_it_names_and_is_perceived`
+/// before one of them kills it (A13).
+const SEED: u64 = 3;
 
 /// Character turns after which a hunt that has not killed its target fails.
 const HUNT_TURNS: usize = 2_000;
+
+/// The speed of the hunting character.
+const CHARACTER_SPEED: u64 = 2;
 
 fn at(x: u32, y: u32) -> TilePosition {
     TilePosition { x, y, z: 0 }
@@ -96,9 +102,11 @@ fn wounded(entity: EntityId) -> PerceivedChange {
 }
 
 /// The character, created first, then a hostile creature at (7, 4) and a
-/// neutral one at (1, 4), both wandering at speed 2 (R6).
+/// neutral one at (1, 4), both at speed 2 (R6). The hostile creature strikes
+/// the character (A13): at `CHARACTER_SPEED`, every hunt ends before it
+/// kills the character.
 fn world_with_creatures(seed: u64) -> (World, EntityId, [EntityId; 2]) {
-    let mut world = World::new(seed, Speed::new(1));
+    let mut world = World::new(seed, Speed::new(CHARACTER_SPEED));
     let character = world.awaited();
     let creatures = [
         (Controller::Aggression, at(7, 4)),
@@ -318,8 +326,8 @@ fn the_world_runs_on_past_the_scheduler_entry_of_the_dead_creature() {
         let died_at = world.clock();
 
         // The creature acted for 25 or 50 (R6): its entry is due before the
-        // character has waited twice.
-        let waits: u64 = 40;
+        // character has waited twice, for 25 each (R6).
+        let waits: u64 = 80;
         for _ in 0..waits {
             assert_eq!(world.submit(Action::Wait), Ok(()));
             // The world never awaits the dead creature.
@@ -329,7 +337,7 @@ fn the_world_runs_on_past_the_scheduler_entry_of_the_dead_creature() {
         // R7: the clock ran at the character's cost alone.
         assert_eq!(
             world.clock().units() - died_at.units(),
-            waits * 50,
+            waits * 25,
             "seed {seed}"
         );
         let after = &world.perceived_changes()[seen..];

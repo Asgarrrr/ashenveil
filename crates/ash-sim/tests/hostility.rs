@@ -22,7 +22,9 @@ use ash_sim::controller::{Controller, Disposition};
 use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange};
 use ash_sim::world::World;
 
-const SEED: u64 = 23;
+/// A seed where `run` shows a hit and a miss on the hostile creature before
+/// the creature kills the character (A13): of seeds 0 to 79, the only one.
+const SEED: u64 = 19;
 
 /// Character turns after which a run that has not shown what it looks for
 /// fails.
@@ -38,8 +40,8 @@ struct Cast {
     neutral: EntityId,
 }
 
-/// The character, created first, then a hostile and a neutral wandering
-/// creature of speed 2 (R6).
+/// The character, created first, then a hostile and a neutral creature of
+/// speed 2 (R6), under the aggression and the wander (A13).
 fn world_with_creatures(seed: u64, hostile: TilePosition, neutral: TilePosition) -> (World, Cast) {
     let mut world = World::new(seed, Speed::new(1));
     let cast = Cast {
@@ -405,8 +407,8 @@ fn a_move_into_another_character_is_a_bump() {
 
 #[test]
 fn the_move_of_a_creature_into_the_hostile_creature_is_a_bump() {
-    // A13: only the character attacks. The mover stands north of the
-    // hostile creature and acts before it (R8).
+    // A13: a creature never attacks a creature. The mover stands north of
+    // the hostile creature and acts before it (R8).
     let mut bumps = 0;
     for seed in 0..32 {
         let mut world = World::new(seed, Speed::new(1));
@@ -419,27 +421,6 @@ fn the_move_of_a_creature_into_the_hostile_creature_is_a_bump() {
         bumps += usize::from(outcome == Outcome::Bumped(hostile));
     }
     assert!(bumps > 0, "no seed moves the creature into the hostile one");
-}
-
-#[test]
-fn the_move_of_the_hostile_creature_into_the_character_is_a_bump() {
-    // A13: a disposition makes the creature a target (A1), never an
-    // attacker. The hostile creature stands east of the character.
-    let mut bumps = 0;
-    for seed in 0..32 {
-        let mut world = World::new(seed, Speed::new(1));
-        let character = world.awaited();
-        let hostile = world.create_entity(Speed::new(2), at(2, 1), Controller::Aggression);
-
-        let outcome = first_outcome_of(world, hostile);
-
-        assert!(!is_attack(outcome), "seed {seed}: {outcome:?}");
-        bumps += usize::from(outcome == Outcome::Bumped(character));
-    }
-    assert!(
-        bumps > 0,
-        "no seed moves the hostile creature into the character"
-    );
 }
 
 #[test]

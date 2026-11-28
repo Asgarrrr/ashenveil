@@ -11,6 +11,7 @@ use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::thread;
 use std::time::Duration;
 
+use ash_core::entity::EntityId;
 use ash_core::tile::TilePosition;
 use ash_protocol::message::{
     Action, ChangeKind, ClientMessage, Disposition, Offer, Outcome, PerceivedChange,
@@ -83,12 +84,12 @@ fn receive_turn(socket: &mut Socket) -> (Vec<PerceivedChange>, Option<ServerMess
     }
 }
 
-/// The changes of `world` after the first `seen`, as the server must send
-/// them.
-fn changes_since(world: &World, seen: usize) -> Vec<PerceivedChange> {
-    world.perceived_changes()[seen..]
-        .iter()
-        .copied()
+/// The changes `character` perceived on `world` after the first `seen`, as
+/// the server must send them to its controller (D11).
+fn changes_since(world: &World, character: EntityId, seen: usize) -> Vec<PerceivedChange> {
+    world
+        .perceived_changes_of(character)
+        .skip(seen)
         .map(change::to_wire)
         .collect()
 }
@@ -201,11 +202,14 @@ fn the_client_perceives_dispositions_and_strikes_the_hostile_creature_by_moving_
                 action,
             },
         );
-        let (sent_at, seen) = (replay.clock(), replay.perceived_changes().len());
+        let (sent_at, seen) = (
+            replay.clock(),
+            replay.perceived_changes_of(character).count(),
+        );
         assert_eq!(replay.submit(action::to_sim(action)), Ok(()));
         // R17: the changes since the command, in the order they happened.
         let (changes, then) = receive_turn(&mut socket);
-        assert_eq!(changes, changes_since(&replay, seen));
+        assert_eq!(changes, changes_since(&replay, character, seen));
 
         let did = changes.first().and_then(|change| match change.kind {
             ChangeKind::Act(outcome) => Some((change.entity, outcome)),

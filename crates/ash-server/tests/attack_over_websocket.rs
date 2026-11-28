@@ -77,12 +77,12 @@ fn receive_turn(socket: &mut Socket) -> (Vec<PerceivedChange>, Option<ServerMess
     }
 }
 
-/// The changes of `world` after the first `seen`, as the server must send
-/// them.
-fn changes_since(world: &World, seen: usize) -> Vec<PerceivedChange> {
-    world.perceived_changes()[seen..]
-        .iter()
-        .copied()
+/// The changes `character` perceived on `world` after the first `seen`, as
+/// the server must send them to its controller (D11).
+fn changes_since(world: &World, character: EntityId, seen: usize) -> Vec<PerceivedChange> {
+    world
+        .perceived_changes_of(character)
+        .skip(seen)
         .map(change::to_wire)
         .collect()
 }
@@ -231,11 +231,11 @@ fn the_client_perceives_its_strikes_as_hits_and_misses() {
                 action,
             },
         );
-        let seen = replay.perceived_changes().len();
+        let seen = replay.perceived_changes_of(character).count();
         assert_eq!(replay.submit(action::to_sim(action)), Ok(()));
         // R17: the changes since the command carry their outcomes.
         let (changes, then) = receive_turn(&mut socket);
-        assert_eq!(changes, changes_since(&replay, seen));
+        assert_eq!(changes, changes_since(&replay, character, seen));
         received.extend(changes);
         next = then;
     }
