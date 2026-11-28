@@ -45,7 +45,8 @@ Constraints found in the code, with the slice that treats each:
 - No perceived change gives a struck character its new hit points: only
   its snapshot holds them (issue #42). S5.
 - A disposition sits on the wander controller (spec 0002, amendment of
-  S2). A second simulation controller arrives. S6.
+  S2). A second simulation controller arrives. S6 gives each disposition
+  its own controller.
 - `ash-server` gives its integration tests `serve` and `serve_with_fault`
   only, and no creature strikes before S6. No hosted world can strike a
   character in S4 or S5. S4 adds a test entry.
@@ -87,9 +88,11 @@ Declared gaps:
   `docs/design/action-and-time.md`.
 - Brainstorm records: `docs/plans/0005-riposte-and-death-brainstorm.md`
   (decisions, challenge passes, proposed slices),
+  `docs/plans/0006-aggression-slice-brainstorm.md` (S6 as amended, its
+  measurements and challenge passes),
   `docs/plans/0003-ecs-brainstorm.md` (F2 to F6).
 - ADRs: `docs/adr/0001-simulation-data-model.md`.
-- Issues: #42 (closed by S5), #40 and #37 (stay open).
+- Issues: #42 (closed by S5), #40, #37, #61 and #63 (stay open).
 - Perf budget share: none: cold code. Three entities act on a fixed map.
 
 ## Simplest alternative
@@ -463,36 +466,49 @@ verify` runs it.
 ### - [ ] S6 — A hostile creature strikes
 
 - Files:
-  `crates/ash-sim/src/{lib,world,combat,controller,wander,perception}.rs`,
+  `crates/ash-sim/src/{lib,world,action,combat,controller,death,wander,perception}.rs`,
   `crates/ash-sim/src/aggression.rs` (new),
   `crates/ash-sim/tests/aggression.rs` (new),
   `crates/ash-server/src/perception.rs`,
-  `crates/ash-server/tests/aggression_over_websocket.rs` (new),
-  `web/tests/web_model.test.js`.
-- Files that host the skeleton world, where the hostile creature now
-  strikes: `crates/ash-sim/tests/{condition,death,hostility,corpse,provoked}.rs`,
-  `crates/ash-server/tests/{attack,condition,creature,death,hostility,walk,corpse,provoked}_over_websocket.rs`,
-  `crates/ash-server/tests/web_fixtures.rs` and the recorded web fixtures.
+  `crates/ash-server/tests/aggression_over_websocket.rs` (new).
+- Files where only the name of a controller changes:
+  `crates/ash-sim/tests/{attack,character_death,creature,provoked,stranger}.rs`.
+- Files whose tests the riposte breaks, as measured in
+  `docs/plans/0006-aggression-slice-brainstorm.md`:
+  `crates/ash-sim/tests/{condition,corpse,death,hostility}.rs`,
+  `crates/ash-server/tests/{attack,condition,death,hostility,provoked}_over_websocket.rs`,
+  `crates/ash-server/tests/web_fixtures.rs`,
+  `web/tests/fixtures/{attack,death}.json`, `web/tests/web_model.test.js`.
 - Behavior:
-  - Migration first, with every existing test green: the disposition is
-    stored on the creature, and its controller derives from it (spec
-    0002, amendment of S2; F6). A hostile creature still wanders.
+  - Signatures first, with every existing test green: `Controller` has
+    three variants and holds no disposition: `Player`, `Wander` and
+    `Aggression`. The disposition of a creature derives from its
+    controller: neutral under the wander, hostile under the aggression. A
+    character has none. On that commit the aggression chooses as the
+    wander does.
+  - A change of disposition writes the controller that the new disposition
+    names (A4). `World::create_entity` keeps its signature.
   - The aggression is the controller of a hostile creature (A13). On its
     turn it attacks a character on an adjacent tile. One draw picks among
     the attack offers that target a character, clockwise from the north,
     even when there is one. With no such offer, it chooses as the wander
     does, with the same draw.
   - The wander is the controller of a neutral creature (A13). A provoked
-    creature passes from the wander to the aggression with its
-    disposition (A4).
+    creature passes from the wander to the aggression (A4).
   - A creature's attack is the attack of spec 0002: base cost 100 divided
     by its speed, one draw, a hit under 70, 3 hit points (A14, A5, A6).
   - A creature never attacks a creature, and its move into any entity
     stays a bump (A13).
   - The skeleton world keeps its three entities. Its hostile creature now
     strikes. Each existing fight test keeps its claim, on seeds where its
-    character lives. It compares with the changes its character
-    perceived.
+    character lives. It compares with the changes its character perceived.
+    A simulation test may give its character a higher speed instead.
+  - One claim goes: "the move of the hostile creature into the character
+    is a bump". No controller reaches it once a hostile creature strikes.
+    A unit test of `action::resolve` pins the rule instead.
+  - The unit test of the order of the corpses on the wire holds by
+    construction, not by its seed. The comment that says no hosted world
+    strikes its character is rewritten.
 - Invariants:
   - The offers stay the same for every controller (R3). The aggression
     chooses only among its offers (R14).
@@ -500,14 +516,23 @@ verify` runs it.
     (ADR 0001, point 4).
   - An attack by a creature changes no disposition: a character has none
     (A4).
+  - No creature is hostile under the wander or neutral under the
+    aggression: the disposition is never stored apart from the controller.
   - The live world and the command-log replay never diverge.
 - Perf budget: none.
 - Acceptance:
   - `cargo xtask accept aggression` — with fixed seeds, a hostile
     creature next to the character attacks on each of its turns: a hit
-    and a miss, each costing it 50. A hit removes 3 hit points. Next to
-    two characters, it strikes the one its draw designates: two seeds
-    designate different characters.
+    and a miss, each costing it 50. A hostile creature of speed 1 pays
+    100 (A14, A5). A hit removes 3 hit points. Next to two characters, it
+    strikes the one its draw designates: two seeds designate different
+    characters.
+  - The same target: next to one character, its turn makes two draws: the
+    pick, then the attack. The RNG state after the turn says so.
+  - The same target: the character it does not strike perceives the hit
+    and the change of condition of the struck character, and no hit
+    points (A10). The struck character perceives the hit and its hit
+    points, and no condition (A9).
   - The same target: with no character adjacent, a hostile creature next
     to a neutral creature never attacks it. Its turn is the wander's: the
     same action and the same RNG state. A neutral creature next to a
@@ -518,11 +543,18 @@ verify` runs it.
     hit points. Its corpse lies there, and a stranger arrives. The
     creature keeps its hit points and its disposition, and it strikes the
     stranger too (D12). The run replays identically.
+  - The same target: a neutral creature that a character provoked kills
+    that character. The stranger perceives it as hostile, and the
+    creature strikes the stranger (D12).
+  - A unit test of `action::resolve`: the move of a creature into a
+    character is a bump, whatever the disposition of the creature (A13).
   - `cargo xtask accept aggression_over_websocket` — in the skeleton
     world, the client keeps its character next to the hostile creature.
     A reply holds a hit by the creature, then the character's hit points.
-    A later reply holds the lethal hit, the death, the arrival, the
-    snapshot of the stranger and its turn. The next command moves the
+  - The same target: on a seed where the neutral creature is due at the
+    time of the death, one reply holds the lethal hit, the death, the
+    arrival, the act of the neutral creature, the snapshot of the
+    stranger and its turn, in that order (D9). The next command moves the
     stranger.
   - `cargo xtask accept web_model` — the recorded fixtures of a fight
     replay in the model.
@@ -553,6 +585,7 @@ Amended entries:
 | Death | The end of an entity's embodiment for good: the entity leaves the world and leaves a corpse. Today, at zero hit points. | D1, D2, ADR 0001 point 3 | `ChangeKind::Death`, module `death` | |
 | Perceived change | One change a character perceives, stamped with its time and ordered. A character perceives changes from its creation or arrival to its own death. | R17, D5, D11 | `PerceivedChange` | |
 | Snapshot | The whole state one character perceives. Sent when its controller connects, and when its controller starts to drive it. | D11, spec 0002 S4 | `Snapshot` | |
+| Hit points | Today's measure of health: a current and a maximum number. A hit lowers the current number; at zero the entity dies. A character perceives its own as numbers, right after each hit it survives. | A7, A9 | `Health`, `ChangeKind::HitPoints` | HP |
 
 Choices behind the rows:
 
@@ -718,3 +751,26 @@ Choices behind the rows:
   found a fourth gap: a helper of `stranger.rs` restated the rule of
   perception, so no explicit list held a struck stranger. A fix batch
   adds a test for each, each red on its bug.
+- 2026-11-28, accepted by the human (brainstorm
+  `docs/plans/0006-aggression-slice-brainstorm.md`): the S6 section is
+  replaced. S6 stays one slice. The disposition of a creature derives from
+  its controller, which holds no disposition: `Player`, `Wander`,
+  `Aggression`. This replaces the first line of the S6 behavior, "the
+  disposition is stored on the creature", and the S2 amendment of spec
+  0002 on the place of a disposition. The first behavior that separates
+  the two needs a stored disposition.
+- 2026-11-28, accepted by the human (same brainstorm): the S6 acceptance
+  gains six lines. A witness perceives the condition of a struck character
+  and no hit points (A10). A creature of speed 1 pays 100 (A14). A turn
+  next to one character makes two draws. A provoked creature strikes the
+  stranger of the character it killed (D12). A unit test of
+  `action::resolve` pins the bump of a creature into a character (A13).
+  One reply over WebSocket holds the act of the neutral creature between
+  the arrival and the snapshot (D9).
+- 2026-11-28, recorded (same brainstorm): the file list of S6 comes from a
+  measurement. A throwaway aggression broke 15 tests in 10 targets. One
+  claim goes: "the move of the hostile creature into the character is a
+  bump" (`crates/ash-sim/tests/hostility.rs`). No controller reaches it
+  once a hostile creature strikes.
+- 2026-11-28, recorded (same brainstorm): the glossary proposals gain the
+  row "Hit points", which the S5 line above found missing.
