@@ -486,6 +486,7 @@ mod tests {
 
     use super::*;
     use crate::combat::Condition;
+    use crate::controller::Disposition;
     use crate::perception::Outcome;
 
     #[test]
@@ -872,9 +873,56 @@ mod tests {
         assert_eq!(attacks, [Action::Attack(Direction::West)]);
     }
 
+    /// The move of `mover` toward `direction` into `target`, resolved on the
+    /// turn of `mover` at time zero: a bump that draws nothing and costs 50,
+    /// 100 divided by the speed of 2 of the mover (R6).
+    fn assert_bump(mut world: World, mover: EntityId, direction: Direction, target: EntityId) {
+        // The character's turn ends, so the mover's comes at zero.
+        world.apply(Effects {
+            in_order: alloc::vec![Effect::EndTurn {
+                due: Time::new(100),
+            }],
+            rng_after: world.rng.clone(),
+        });
+        assert_eq!(world.turn(), (Time::ZERO, mover));
+        let controller = world.controller(mover);
+
+        let perception = Perception::whole_map(&world);
+        let Ok(effects) = action::resolve(
+            &world,
+            &perception,
+            mover,
+            Action::Move(direction),
+            &world.rng,
+        ) else {
+            panic!("{controller:?}: the rules refuse the move");
+        };
+
+        assert_eq!(effects.rng_after, world.rng, "{controller:?}");
+        let mut changes = Vec::new();
+        let mut ends = Vec::new();
+        for effect in effects.in_order {
+            match effect {
+                Effect::Perceive(change) => changes.push(change),
+                Effect::EndTurn { due } => ends.push(due),
+                _ => panic!("{controller:?}: an effect besides the bump"),
+            }
+        }
+        assert_eq!(
+            changes,
+            [PerceivedChange {
+                time: Time::ZERO,
+                entity: mover,
+                kind: ChangeKind::Act(Outcome::Bumped(target)),
+            }],
+            "{controller:?}"
+        );
+        assert_eq!(ends, [Time::new(50)], "{controller:?}");
+    }
+
     /// A13: whatever its disposition, a creature's move into a character is
-    /// a bump (R13), never the attack of A1. No controller submits it: the
-    /// aggression attacks instead.
+    /// a bump (R13), never the attack of A1. The wander can draw that move;
+    /// the aggression never does: it attacks instead.
     #[test]
     fn the_move_of_a_creature_into_a_character_is_a_bump_whatever_its_disposition() {
         for controller in [Controller::Wander, Controller::Aggression] {
@@ -882,48 +930,35 @@ mod tests {
             let character = world.awaited();
             let east = TilePosition { x: 2, y: 1, z: 0 };
             let creature = world.create_entity(Speed::new(2), east, controller);
-            // The character's turn ends, so the creature's comes at zero.
-            world.apply(Effects {
-                in_order: alloc::vec![Effect::EndTurn {
-                    due: Time::new(100),
-                }],
-                rng_after: world.rng.clone(),
-            });
-            assert_eq!(world.turn(), (Time::ZERO, creature));
-
-            let perception = Perception::whole_map(&world);
-            let Ok(effects) = action::resolve(
-                &world,
-                &perception,
-                creature,
-                Action::Move(Direction::West),
-                &world.rng,
-            ) else {
-                panic!("{controller:?}: the rules refuse the move");
-            };
-
-            // The mover stays, draws nothing and pays the move: 100 divided
-            // by its speed of 2 (R6).
-            assert_eq!(effects.rng_after, world.rng, "{controller:?}");
-            let mut changes = Vec::new();
-            let mut ends = Vec::new();
-            for effect in effects.in_order {
-                match effect {
-                    Effect::Perceive(change) => changes.push(change),
-                    Effect::EndTurn { due } => ends.push(due),
-                    _ => panic!("{controller:?}: an effect besides the bump"),
-                }
-            }
-            assert_eq!(
-                changes,
-                [PerceivedChange {
-                    time: Time::ZERO,
-                    entity: creature,
-                    kind: ChangeKind::Act(Outcome::Bumped(character)),
-                }],
-                "{controller:?}"
-            );
-            assert_eq!(ends, [Time::new(50)], "{controller:?}");
+            assert_bump(world, creature, Direction::West, character);
         }
+    }
+
+    /// A13: a creature never attacks a creature, even a hostile one: its
+    /// move into it stays a bump, whatever its own disposition.
+    #[test]
+    fn the_move_of_a_creature_into_a_hostile_creature_is_a_bump_whatever_its_disposition() {
+        for controller in [Controller::Wander, Controller::Aggression] {
+            let mut world = World::new(0, Speed::new(1));
+            let at = |x| TilePosition { x, y: 1, z: 0 };
+            let mover = world.create_entity(Speed::new(2), at(3), controller);
+            let target = world.create_entity(Speed::new(2), at(4), Controller::Aggression);
+            assert_bump(world, mover, Direction::East, target);
+        }
+    }
+
+    /// A4: a character has no disposition, so no change can name one.
+    #[test]
+    #[should_panic(expected = "has no disposition")]
+    fn a_change_of_disposition_of_a_character_crashes() {
+        let mut world = World::new(0, Speed::new(1));
+        let character = world.awaited();
+        world.apply(Effects {
+            in_order: alloc::vec![Effect::ChangeDisposition {
+                entity: character,
+                disposition: Disposition::Hostile,
+            }],
+            rng_after: world.rng.clone(),
+        });
     }
 }

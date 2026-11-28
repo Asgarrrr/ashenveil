@@ -182,10 +182,10 @@ pub mod tests {
         ));
     }
 
-    /// A hosted world shows the hit points: its hostile creature strikes the
-    /// character (A13). No hosted world shows each condition: a creature
-    /// dies before it is badly wounded (A7), and a client perceives no
-    /// struck character but its own.
+    /// A creature dies before it is badly wounded (A7), so only a struck
+    /// character shows each condition. No WebSocket test strikes one down to
+    /// dying: on the test entry, the character the client strikes strikes
+    /// back. Here the struck character only waits.
     #[test]
     fn a_struck_character_gets_its_hit_points_and_shows_each_condition_to_another() {
         let mut world = World::new(0, Speed::new(1));

@@ -196,7 +196,31 @@ fn a_hostile_creature_next_to_the_character_strikes_on_each_of_its_turns() {
                 max: 10
             }
         );
+
+        // The miss costs as much as the hit: the next act of the creature
+        // comes `cost` after it.
+        for _ in 0..MOST_TURNS {
+            if outcomes_of(&world, creature).len() == 3 {
+                break;
+            }
+            assert_eq!(world.submit(Action::Wait), Ok(()));
+        }
+        assert_eq!(
+            times_of_the_acts_of(&world, creature),
+            [0, cost, 2 * cost],
+            "speed {speed}"
+        );
     }
+}
+
+/// The time of each act of `entity`, in order.
+fn times_of_the_acts_of(world: &World, entity: EntityId) -> Vec<u64> {
+    world
+        .perceived_changes()
+        .iter()
+        .filter(|change| change.entity == entity && matches!(change.kind, ChangeKind::Act(_)))
+        .map(|change| change.time.units())
+        .collect()
 }
 
 #[test]
@@ -214,13 +238,19 @@ fn next_to_one_character_a_turn_of_the_creature_draws_the_pick_then_the_attack()
     assert_eq!(world.rng(), &after_draws(HIT_THEN_MISS, 2));
 }
 
-/// Two characters stand west and east of a hostile creature, which acts
-/// after both (R8).
-fn between_two_characters(seed: u64) -> (World, [EntityId; 2], EntityId) {
+/// Two characters stand west and east of a hostile creature.
+fn two_characters_around_a_creature(seed: u64) -> (World, [EntityId; 2], EntityId) {
     let mut world = World::new(seed, Speed::new(1));
     let west = world.awaited();
     let east = world.create_entity(Speed::new(1), at(3, 1), Controller::Player);
     let creature = world.create_entity(Speed::new(2), at(2, 1), Controller::Aggression);
+    (world, [west, east], creature)
+}
+
+/// `two_characters_around_a_creature` once both characters waited: the
+/// creature acts after both (R8).
+fn between_two_characters(seed: u64) -> (World, [EntityId; 2], EntityId) {
+    let (mut world, [west, east], creature) = two_characters_around_a_creature(seed);
     for _ in 0..2 {
         assert_eq!(world.submit(Action::Wait), Ok(()));
     }
@@ -248,7 +278,42 @@ fn next_to_two_characters_it_strikes_the_one_its_draw_designates() {
             ],
             "seed {seed}"
         );
+
+        // The seed and the command log replay the pick.
+        let (mut replay, ..) = two_characters_around_a_creature(seed);
+        for &action in world.command_log() {
+            assert_eq!(replay.submit(action), Ok(()), "{action:?}");
+        }
+        assert_eq!(replay, world, "seed {seed}");
     }
+}
+
+#[test]
+fn its_pick_counts_the_attacks_clockwise_from_the_north() {
+    // A13: north, then east. The first draw picks the first of the two
+    // attacks, the second hits.
+    assert!(hits(HIT_THEN_MISS)[1]);
+    let mut world = World::new(HIT_THEN_MISS, Speed::new(1));
+    let first = world.awaited();
+    let north = world.create_entity(Speed::new(1), at(3, 2), Controller::Player);
+    let east = world.create_entity(Speed::new(1), at(4, 3), Controller::Player);
+    let creature = world.create_entity(Speed::new(2), at(3, 3), Controller::Aggression);
+
+    for _ in 0..3 {
+        assert_eq!(world.submit(Action::Wait), Ok(()));
+    }
+
+    assert_eq!(
+        world.perceived_changes(),
+        [
+            act(0, first, Outcome::Waited),
+            act(0, north, Outcome::Waited),
+            act(0, east, Outcome::Waited),
+            act(0, creature, Outcome::Hit(north)),
+            hit_points(0, north, 7),
+            condition(0, north, Condition::Wounded),
+        ]
+    );
 }
 
 #[test]
@@ -484,6 +549,31 @@ fn in_the_skeleton_world_the_creature_kills_the_character_and_strikes_the_strang
     // A13: it strikes the stranger too.
     to(&mut world, stranger);
     wait_for_a_strike(&mut world, creature);
+
+    // D12, A6, A8: the stranger's first hit kills it. Of its 6 hit points,
+    // the character's hit left 3.
+    let hit_by_the_stranger =
+        |world: &World| outcomes_of(world, stranger).contains(&Outcome::Hit(creature));
+    for _ in 0..MOST_TURNS {
+        if hit_by_the_stranger(&world) {
+            break;
+        }
+        let creature_at = world.position(creature);
+        let action = direction_to(&world, creature_at)
+            .map_or_else(|| move_toward(&world, creature_at), Action::Attack);
+        assert_eq!(world.submit(action), Ok(()), "{action:?}");
+    }
+    let seen: Vec<PerceivedChange> = world.perceived_changes_of(stranger).collect();
+    let hit = seen
+        .iter()
+        .position(|change| change.kind == ChangeKind::Act(Outcome::Hit(creature)));
+    assert!(hit.is_some(), "the stranger never hit the creature");
+    let hit = hit.expect("asserted above");
+    assert_eq!(
+        seen.get(hit + 1),
+        Some(&change(seen[hit].time.units(), creature, ChangeKind::Death)),
+        "{seen:?}"
+    );
 
     // The seed and the command log replay the run.
     let mut replay = World::skeleton(SKELETON_SEED);
