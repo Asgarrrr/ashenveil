@@ -1,6 +1,7 @@
 //! One simulated world: its clock, entities, schedule and history.
 
 use alloc::vec::Vec;
+use core::num::NonZeroU64;
 
 use ash_core::entity::{EntityId, EntityIds, Speed};
 use ash_core::rng::Rng;
@@ -38,7 +39,7 @@ struct Entity {
     controller: Controller,
     health: Health,
     /// H2: set at the creation, never changed after it.
-    healing_time: u64,
+    healing_time: NonZeroU64,
     /// H3, H4: the time units waited since the last hit point regained.
     waiting_time: u64,
 }
@@ -350,14 +351,14 @@ impl World {
                     }
                 }
                 Effect::Damage { entity, health } => self.entity_mut(entity).health = health,
-                Effect::Heal {
+                Effect::Wait {
                     entity,
                     health,
                     waiting_time,
                 } => {
-                    let healed = self.entity_mut(entity);
-                    healed.health = health;
-                    healed.waiting_time = waiting_time;
+                    let waiting = self.entity_mut(entity);
+                    waiting.health = health;
+                    waiting.waiting_time = waiting_time;
                 }
                 // A4, A13: the disposition derives from the controller, so
                 // the change writes the controller it names.
@@ -474,7 +475,7 @@ impl World {
 
     /// The healing time of `entity` (H2). Only its own controller may learn
     /// it (H7).
-    pub(crate) fn healing_time(&self, entity: EntityId) -> u64 {
+    pub(crate) fn healing_time(&self, entity: EntityId) -> NonZeroU64 {
         self.entity(entity).healing_time
     }
 
@@ -640,7 +641,7 @@ mod tests {
                     position: east,
                     controller: Controller::Player,
                     health: Health { current, max: 20 },
-                    healing_time: 1000,
+                    healing_time: healing::default_healing_time(Controller::Player),
                 }],
                 rng_after: world.rng.clone(),
             });
@@ -691,7 +692,7 @@ mod tests {
                     current: 17,
                     max: 20,
                 },
-                healing_time: 1000,
+                healing_time: healing::default_healing_time(Controller::Player),
             }],
             rng_after: world.rng.clone(),
         });
@@ -740,7 +741,7 @@ mod tests {
                 position: east,
                 controller: Controller::Player,
                 health: Health { current: 4, max: 4 },
-                healing_time: 1000,
+                healing_time: healing::default_healing_time(Controller::Player),
             }],
             rng_after: world.rng.clone(),
         });
@@ -786,7 +787,7 @@ mod tests {
                 position: east,
                 controller: Controller::Wander,
                 health: Health { current: 3, max: 6 },
-                healing_time: 100,
+                healing_time: healing::default_healing_time(Controller::Wander),
             }],
             rng_after: world.rng.clone(),
         });
@@ -1001,7 +1002,7 @@ mod tests {
                 position,
                 controller,
                 health,
-                healing_time,
+                healing_time: NonZeroU64::new(healing_time).expect("a healing time"),
             }],
             rng_after: world.rng.clone(),
         });
@@ -1038,7 +1039,7 @@ mod tests {
             rng_after: world.rng.clone(),
         });
         assert_eq!(world.controller(creature), Controller::Aggression);
-        assert_eq!(world.healing_time(creature), 1000);
+        assert_eq!(world.healing_time(creature).get(), 1000);
 
         let cost = Action::Wait.cost(world.speed(creature));
         let wait = |world: &mut World| {
@@ -1129,6 +1130,41 @@ mod tests {
             ]
         );
         assert_eq!(world.waiting_time(character), 10);
+    }
+
+    /// H4, H5: a wait of 50 reaches a healing time of 20 twice, but only one
+    /// hit point is lacking. Each reach takes its healing time all the same:
+    /// the waiting time keeps 10, never the 30 a later hit would turn into
+    /// two hit points at once.
+    #[test]
+    fn a_wait_that_reaches_the_maximum_keeps_less_than_the_healing_time() {
+        let mut world = World::new(0, Speed::new(1));
+        let east = TilePosition { x: 2, y: 1, z: 0 };
+        let health = Health {
+            current: 9,
+            max: 10,
+        };
+        let character = create(&mut world, 1, east, Controller::Player, health, 20);
+
+        let change = |kind| PerceivedChange {
+            time: Time::ZERO,
+            entity: character,
+            kind,
+        };
+        assert_eq!(
+            wait_of(&mut world, character),
+            [
+                change(ChangeKind::Act(Outcome::Waited)),
+                change(ChangeKind::HitPoints {
+                    current: 10,
+                    max: 10
+                }),
+                change(ChangeKind::Condition(Condition::Unhurt)),
+            ]
+        );
+        assert_eq!(world.waiting_time(character), 10);
+        // H10: at the maximum, whatever the waiting time keeps.
+        assert_eq!(healing::time_to_full_hit_points(&world, character), 0);
     }
 
     /// A4: a character has no disposition, so no change can name one.

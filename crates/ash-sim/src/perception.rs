@@ -230,7 +230,7 @@ pub struct Turn {
 pub fn turn(world: &World, character: EntityId) -> Option<Turn> {
     (world.awaited() == character).then(|| Turn {
         offers: world.offers(),
-        healing_time: world.healing_time(character),
+        healing_time: world.healing_time(character).get(),
         waiting_time: world.waiting_time(character),
         time_to_full_hit_points: healing::time_to_full_hit_points(world, character),
     })
