@@ -256,12 +256,27 @@ async function openPage(greeting) {
       page.socket.onopen();
       page.socket.receive(...messages);
     },
-    /** Presses the key at `code`, with `modifiers` held. */
+    /**
+     * Presses the key at `code`, with `modifiers` held. True when the page
+     * prevented the browser's own use of the key.
+     */
     press(code, modifiers = {}) {
-      const event = { code, metaKey: false, ctrlKey: false, altKey: false, ...modifiers, preventDefault() {} };
+      let prevented = false;
+      const event = {
+        code,
+        metaKey: false,
+        ctrlKey: false,
+        altKey: false,
+        repeat: false,
+        ...modifiers,
+        preventDefault() {
+          prevented = true;
+        },
+      };
       for (const listener of keydowns) {
         listener(event);
       }
+      return prevented;
     },
     get status() {
       return element("status").textContent;
@@ -516,6 +531,19 @@ test("the end of the world outranks the rest in the status", async () => {
   page.socket.receive({ kind: "quarantined" });
 
   assert.match(page.status, /quarantine/i);
+});
+
+test("the page keeps from the browser a key that sends, and leaves it every other", async () => {
+  const page = await openPage(greeting(7));
+  assert.equal(page.press("KeyR"), true, "the order of a rest");
+  // The key that stops a rest keeps its use in the browser: Cmd+R reloads.
+  assert.equal(page.press("KeyR", { metaKey: true }), false, "the key that stops a rest");
+  const { changes, turn } = reply(1);
+  page.socket.receive(...changes, turn);
+  assert.equal(page.press("Space"), true, "a command");
+
+  const full = await openPage(greeting(10));
+  assert.equal(full.press("KeyR"), false, "the rest key with no rest open");
 });
 
 test("the key help names the rest key, and that key orders a rest", () => {
