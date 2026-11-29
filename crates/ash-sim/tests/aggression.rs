@@ -624,29 +624,37 @@ fn a_neutral_creature_that_a_character_provoked_kills_it_and_strikes_its_strange
         perceived(&world, stranger, creature).disposition,
         Some(Disposition::Hostile)
     );
-    // The stranger arrives on the tile of the death, the start tile, 10 000
-    // after it (D18). It waits next to the creature until the creature
-    // strikes it (A13).
-    let died = world
-        .perceived_changes_of(character)
-        .last()
-        .expect("the character lived")
-        .time
-        .units();
-    let arrived = died + 10_000;
-    assert_eq!(world.clock().units(), arrived);
+    // The character dies at 150. The stranger arrives on the start tile,
+    // 10 000 after it (D18), and walks east after the creature. Next to it,
+    // the creature strikes it twice, each hit giving the stranger its hit
+    // points (A9, A13).
+    let (died, arrived) = (150, 10_150);
     assert_eq!(
-        world.perceived_changes_of(stranger).next(),
-        Some(change(arrived, stranger, ChangeKind::Arrival(at(1, 1))))
+        world.perceived_changes_of(character).last(),
+        Some(change(died, character, ChangeKind::Death))
     );
+    assert_eq!(world.clock().units(), arrived);
     wait_for_a_strike(&mut world, creature);
-    let struck = world
-        .perceived_changes_of(stranger)
-        .filter(|change| change.entity == creature)
-        .filter_map(|change| match change.kind {
-            ChangeKind::Act(outcome) if is_attack(outcome) => Some(outcome),
-            _ => None,
-        })
-        .collect::<Vec<_>>();
-    assert_eq!(struck.first(), Some(&Outcome::Hit(stranger)), "{struck:?}");
+    let east = Outcome::Stepped(Direction::East);
+    assert_eq!(
+        world.perceived_changes_of(stranger).collect::<Vec<_>>(),
+        [
+            change(arrived, stranger, ChangeKind::Arrival(at(1, 1))),
+            act(10_150, creature, east),
+            act(10_150, stranger, east),
+            act(10_200, creature, east),
+            act(10_250, stranger, east),
+            act(10_250, creature, Outcome::Waited),
+            act(10_275, creature, Outcome::Waited),
+            act(10_300, creature, east),
+            act(10_350, stranger, east),
+            act(10_350, creature, Outcome::Stepped(Direction::SouthEast)),
+            act(10_400, creature, Outcome::Stepped(Direction::NorthWest)),
+            act(10_450, stranger, east),
+            act(10_450, creature, Outcome::Hit(stranger)),
+            hit_points(10_450, stranger, 7),
+            act(10_500, creature, Outcome::Hit(stranger)),
+            hit_points(10_500, stranger, 4),
+        ]
+    );
 }
