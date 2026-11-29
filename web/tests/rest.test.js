@@ -14,6 +14,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
+import { Keyboard } from "../build/keys.js";
 import { decodeServerMessage, encodeCommand, encodeHello, loadCodec } from "../build/protocol.js";
 
 // The page loads the codec again, and finds it loaded.
@@ -376,11 +377,11 @@ test("after the connection closes, no wait is sent, and the first turn of a new 
   page.socket.close();
   assert.doesNotMatch(page.status, /rest/i);
 
-  // The page reconnects. The new greeting holds the wait the closed
-  // connection sent, then its turn, at 7 of 10.
+  // The page reconnects. The new greeting holds the reply to the wait the
+  // closed connection sent, the snapshot before its turn, at 7 of 10.
   t.mock.timers.tick(1000);
   const { changes, turn } = reply(1);
-  page.connect(snapshot(50, [character(CHARACTER, 1, 1, 7)]), ...changes, turn);
+  page.connect(...changes, snapshot(50, [character(CHARACTER, 1, 1, 7)]), turn);
 
   // H9: the rest ended with its connection.
   assert.deepEqual(
@@ -441,9 +442,88 @@ test("a rest stops at the turn of the stranger of its character", async () => {
     snapshot(arrived, [unhurt(1, 2, 1), character(2, 1, 1, 7)]),
     turn(arrived, 2, 7, 0),
   );
-  // R14: the rest sends no wait of another character. It is over: the next
-  // key waits, for the stranger.
+  // R14: the rest sends no wait of another character.
+  assert.deepEqual(page.socket.sent, [hello(0), waitOf(CHARACTER)]);
+  assert.doesNotMatch(page.status, /rest/i);
+  // It is over: the next key waits, for the stranger.
   page.press("KeyS");
-
   assert.deepEqual(page.socket.sent, [hello(0), waitOf(CHARACTER), waitOf(2)]);
+});
+
+test("a rest is open below a maximum other than 10", async () => {
+  const twelve = { ...character(CHARACTER, 1, 1, 10), health: { kind: "hit_points", current: 10, max: 12 } };
+  const page = await openPage([snapshot(0, [twelve]), { ...turn(0, CHARACTER, 10, 0), time_to_full_hit_points: 2000 }]);
+  page.press("KeyR");
+
+  assert.deepEqual(page.socket.sent, [hello(0), waitOf(CHARACTER)]);
+});
+
+test("a rest reads the hit points of the controlled character, whichever entity it is", async () => {
+  // Character 3 is controlled, listed after character 1.
+  const page = await openPage([snapshot(0, [unhurt(1, 2, 1), character(3, 1, 1, 7)]), turn(0, 3, 7, 0)]);
+  page.press("KeyR");
+
+  assert.deepEqual(page.socket.sent, [hello(0), waitOf(3)]);
+});
+
+test("the rest line shows the time to full hit points of the turn", async () => {
+  // H10: the page shows the number the server sent, and computes none.
+  const page = await openPage([
+    snapshot(0, [character(CHARACTER, 1, 1, 7)]),
+    { ...turn(0, CHARACTER, 7, 0), time_to_full_hit_points: 1234 },
+  ]);
+
+  assert.deepEqual(page.actions, ["wait: 50", "move east: 100", "rest: 1234 to full hit points"]);
+});
+
+test("the attack key, then the rest key, cancels the attack and orders no rest", async () => {
+  const page = await openPage(greeting(7));
+  page.press("KeyF");
+  page.press("KeyR");
+
+  assert.doesNotMatch(page.status, /attack|rest/i);
+  assert.deepEqual(page.socket.sent, [hello(0)]);
+});
+
+test("the rest key during a rest stops it", async () => {
+  const page = await openPage(greeting(7));
+  page.press("KeyR");
+  page.press("KeyR");
+  assert.doesNotMatch(page.status, /rest/i);
+  const { changes, turn } = reply(1);
+  page.socket.receive(...changes, turn);
+
+  assert.deepEqual(page.socket.sent, [hello(0), waitOf(CHARACTER)]);
+});
+
+test("a rest ends at the close, so the first key after it is a key again", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const page = await openPage(greeting(7));
+  page.press("KeyR");
+  page.socket.close();
+  // The attack key stops no rest: it arms the attack.
+  page.press("KeyF");
+  t.mock.timers.tick(1000);
+  const { changes, turn } = reply(1);
+  page.connect(...changes, snapshot(50, [character(CHARACTER, 1, 1, 7)]), turn);
+
+  assert.match(page.status, /attack/i);
+});
+
+test("the end of the world outranks the rest in the status", async () => {
+  const page = await openPage(greeting(7));
+  page.press("KeyR");
+  page.socket.receive({ kind: "quarantined" });
+
+  assert.match(page.status, /quarantine/i);
+});
+
+test("the key help names the rest key, and that key orders a rest", () => {
+  const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  const help = html.match(/<p>.*?<\/p>/gs).find((paragraph) => /rest/i.test(paragraph));
+  assert.ok(help, "the key help says nothing of the rest");
+  const [, letter] = /<kbd>(\w)<\/kbd>/.exec(help) ?? [];
+  assert.ok(letter, `the key help names no rest key: ${help}`);
+  const key = { code: `Key${letter}`, metaKey: false, ctrlKey: false, altKey: false };
+  assert.equal(new Keyboard().press(key), "rest");
 });
