@@ -1,10 +1,11 @@
 // The page: connects to the server, feeds every message to the model, sends
-// the command of each key, and redraws.
+// the command of each key and each wait of a rest, and redraws.
 
 import { draw, type View } from "./draw.js";
 import { Keyboard } from "./keys.js";
 import { PerceivedWorld } from "./model.js";
-import { decodeServerMessage, encodeCommand, encodeHello, loadCodec } from "./protocol.js";
+import { type Action, decodeServerMessage, encodeCommand, encodeHello, loadCodec } from "./protocol.js";
+import { goesOn, order, type Rest } from "./rest.js";
 
 /** `cargo xtask play` starts the server here (`xtask/src/play.rs`). */
 const SERVER = "ws://127.0.0.1:8001";
@@ -25,11 +26,28 @@ const view: View = {
 const token = resumeToken();
 const keyboard = new Keyboard();
 let socket: WebSocket | undefined;
+let rest: Rest | undefined;
 
 connect();
 document.addEventListener("keydown", (event) => {
+  if (rest !== undefined) {
+    // H9: any key stops the rest, and does nothing else.
+    rest = undefined;
+    redraw();
+    return;
+  }
   const attacking = keyboard.attacking;
   const action = keyboard.press(event);
+  if (action === "rest") {
+    // H9: a rest ends with its connection, so none starts without one.
+    rest = socket === undefined ? undefined : order(world);
+    if (rest !== undefined) {
+      event.preventDefault();
+      restAtTurn();
+      redraw();
+    }
+    return;
+  }
   // R14: only an offered action is sent, so none is refused.
   if (action === undefined || world.controlled === undefined || world.costOf(action) === undefined) {
     // The status shows the armed attack. A redraw rebuilds the lists and
@@ -40,11 +58,27 @@ document.addEventListener("keydown", (event) => {
     return;
   }
   event.preventDefault();
-  socket?.send(encodeCommand(world.controlled, action));
-  // A second key before the next turn must not send a command for this one.
-  world.offers = [];
+  send(world.controlled, action);
   redraw();
 });
+
+function send(entity: number, action: Action): void {
+  socket?.send(encodeCommand(entity, action));
+  // A second key before the next turn must not send a command for this one.
+  world.offers = [];
+}
+
+/** H8, H9: at a turn, the rest sends one more wait, or stops. */
+function restAtTurn(): void {
+  if (rest === undefined) {
+    return;
+  }
+  if (goesOn(world, rest)) {
+    send(rest.character, { kind: "wait" });
+  } else {
+    rest = undefined;
+  }
+}
 
 function connect(): void {
   const opened = new WebSocket(SERVER);
@@ -62,10 +96,14 @@ function connect(): void {
       return;
     }
     world.apply(message);
+    if (message.kind === "awaited") {
+      restAtTurn();
+    }
     redraw();
   };
   opened.onclose = () => {
     socket = undefined;
+    rest = undefined;
     redraw();
     // The server answers a quarantined world, or a taken character, the
     // same way on every reconnect.
@@ -77,7 +115,7 @@ function connect(): void {
 }
 
 function redraw(): void {
-  draw(view, world, socket !== undefined, keyboard.attacking);
+  draw(view, world, socket !== undefined, keyboard.attacking, rest !== undefined);
 }
 
 /** The token of this browser's world, chosen once and kept. */

@@ -3,6 +3,7 @@
 
 import type { PerceivedWorld } from "./model.js";
 import type { Action, Condition, Outcome, PerceivedChange, PerceivedEntity } from "./protocol.js";
+import { isOpen } from "./rest.js";
 
 const TILE = 32;
 
@@ -16,21 +17,26 @@ export interface View {
   log: HTMLElement;
 }
 
-/** `attacking`: the attack key is armed, and the next direction key strikes. */
+/**
+ * `attacking`: the attack key is armed, and the next direction key strikes.
+ * `resting`: a rest repeats the wait (H8).
+ */
 export function draw(
   view: View,
   world: PerceivedWorld,
   connected: boolean,
   attacking: boolean,
+  resting: boolean,
 ): void {
   drawMap(view.map, world);
-  view.status.textContent = status(world, connected, attacking);
+  view.status.textContent = status(world, connected, attacking, resting);
   view.clock.textContent = String(world.time);
   view.entities.replaceChildren(
     ...[...world.entities.values()].map((perceived) => item(entityLine(world, perceived))),
   );
   view.actions.replaceChildren(
     ...world.offers.map(({ action, cost }) => item(`${describe(action)}: ${cost}`)),
+    ...restLine(world).map(item),
   );
   view.log.replaceChildren(
     ...world.log
@@ -122,7 +128,18 @@ export function drawMap(canvas: HTMLCanvasElement, world: PerceivedWorld): void 
   }
 }
 
-function status(world: PerceivedWorld, connected: boolean, attacking: boolean): string {
+/**
+ * H10: an open rest, with the time to full hit points of the turn the
+ * player orders it at.
+ */
+function restLine(world: PerceivedWorld): string[] {
+  const numbers = world.healingNumbers;
+  return isOpen(world) && numbers !== undefined
+    ? [`rest: ${numbers.timeToFullHitPoints} to full hit points`]
+    : [];
+}
+
+function status(world: PerceivedWorld, connected: boolean, attacking: boolean, resting: boolean): string {
   switch (world.ended) {
     case "quarantined":
       return "This world broke a rule of the simulation and is in quarantine.";
@@ -134,6 +151,9 @@ function status(world: PerceivedWorld, connected: boolean, attacking: boolean): 
       }
       if (attacking) {
         return "Attack: press a direction. Escape cancels.";
+      }
+      if (resting) {
+        return "Resting: any key stops.";
       }
       return world.refused ? "Refused: nothing happened." : "";
   }

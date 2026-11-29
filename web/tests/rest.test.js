@@ -75,7 +75,6 @@ const hex = (bytes) => Buffer.from(bytes).toString("hex");
 const hello = (received) => hex(encodeHello(TOKEN, received));
 const waitOf = (entity) => hex(encodeCommand(entity, { kind: "wait" }));
 const moveEast = hex(encodeCommand(CHARACTER, { kind: "move", direction: "east" }));
-const attackEast = hex(encodeCommand(CHARACTER, { kind: "attack", direction: "east" }));
 
 /** A socket of the page, which the test opens, feeds and closes. */
 class FakeSocket {
@@ -232,7 +231,6 @@ test("a key stops the rest, and does nothing else", async () => {
 
   // The next turn sends nothing; the direction key then moves.
   assert.deepEqual(page.socket.sent, [hello(0), waitOf(CHARACTER), moveEast]);
-  assert.notEqual(moveEast, attackEast);
 });
 
 test("a key that stops a rest sends no command for the turn the rest answered", async () => {
@@ -289,13 +287,14 @@ test("no rest is ordered while the page has no connection", async (t) => {
   page.press("KeyR");
   t.mock.timers.tick(1000);
   page.connect(...greeting(7));
+  assert.deepEqual(
+    page.sockets.map(({ sent }) => sent),
+    [[hello(0)], [hello(0)]],
+  );
 
   // No rest took the next key: it waits.
   page.press("KeyS");
-  assert.deepEqual(
-    page.sockets.map(({ sent }) => sent),
-    [[hello(0)], [hello(0), waitOf(CHARACTER)]],
-  );
+  assert.deepEqual(page.socket.sent, [hello(0), waitOf(CHARACTER)]);
 });
 
 test("a rest stops at a turn with no wait offered", async () => {
