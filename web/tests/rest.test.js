@@ -764,3 +764,40 @@ test("the page reads the reach from the offers, never from adjacency", async () 
 
   assert.deepEqual(page.socket.sent, [hello(0), waitOf(RESTER)]);
 });
+
+test("the reach starts from the controlled character, whichever entity the snapshot lists first", async () => {
+  // Creature 6, hostile, east, listed before the character.
+  const page = await openPage([
+    snapshot(0, [creature(6, 3, 2, "hostile"), character(RESTER, 2, 2, 7)]),
+    restTurn(0, [WAIT, attack("east")]),
+  ]);
+  assert.deepEqual(page.actions, ["wait: 50", "attack east: 100", "no rest: a hostile creature within reach"]);
+});
+
+test("a hostile creature off the tile of an offered attack leaves the rest open", async () => {
+  // The attack east points at character 5 on (3, 2). Hostile creatures share
+  // one of its coordinates and differ in another: creature 4 on (0, 2),
+  // creature 6 on (3, 0), creature 7 on (3, 2) one level up. The world has
+  // one level today.
+  const above = { ...creature(7, 3, 2, "hostile"), position: { x: 3, y: 2, z: 1 } };
+  const page = await openPage(
+    restGreeting([unhurt(5, 3, 2), creature(4, 0, 2, "hostile"), creature(6, 3, 0, "hostile"), above], [
+      WAIT,
+      attack("east"),
+    ]),
+  );
+  assert.deepEqual(page.actions, ["wait: 50", "attack east: 100", "rest: 3000 to full hit points"]);
+});
+
+test("a hostile creature on the first of two offered attacks closes the rest", async () => {
+  // Creature 6, hostile, east; creature 4, neutral, west.
+  const page = await openPage(
+    restGreeting([creature(6, 3, 2, "hostile"), creature(4, 1, 2, "neutral")], [WAIT, attack("east"), attack("west")]),
+  );
+  assert.deepEqual(page.actions, [
+    "wait: 50",
+    "attack east: 100",
+    "attack west: 100",
+    "no rest: a hostile creature within reach",
+  ]);
+});
