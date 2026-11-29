@@ -2,37 +2,87 @@
 // (H9). It decides from the model alone and sends nothing: `main.ts` sends
 // each wait as an ordinary command, and ends the rest with its connection.
 
-import type { PerceivedWorld } from "./model.js";
+import { type PerceivedWorld, STEPS } from "./model.js";
+import type { PerceivedEntity } from "./protocol.js";
+
+/** Why no rest is open at a turn (H10). */
+type Closed = "full_hit_points" | "within_reach";
+
+/** Why a rest stopped before a wait (H9). */
+export type Stop = Closed | "attacked" | "disposition";
 
 /** A rest the player ordered: the character whose wait it repeats. */
 export interface Rest {
   readonly character: number;
+  /** The length of the log at the order: "since the order" reads from here (H9). */
+  readonly since: number;
 }
 
 /**
- * H10: true when the awaited character is below its maximum hit points,
- * with the wait offered. It reads the hit points the model holds, never a
- * rule of healing.
+ * H10: at a turn of the awaited character, `"open"`, or why no rest is
+ * open. `undefined` with no such turn: no wait offered (R14), or no hit
+ * points of its own in the model. It reads the hit points the model holds,
+ * never a rule of healing.
  */
-export function isOpen(world: PerceivedWorld): boolean {
-  const health = world.controlled === undefined ? undefined : world.entities.get(world.controlled)?.health;
-  return (
-    world.costOf({ kind: "wait" }) !== undefined &&
-    health?.kind === "hit_points" &&
-    health.current < health.max
-  );
+export function openness(world: PerceivedWorld): "open" | Closed | undefined {
+  const perceived = world.controlled === undefined ? undefined : world.entities.get(world.controlled);
+  if (world.costOf({ kind: "wait" }) === undefined || perceived?.health.kind !== "hit_points") {
+    return undefined;
+  }
+  const { health } = perceived;
+  if (health.current >= health.max) {
+    return "full_hit_points";
+  }
+  return withinReach(world, perceived) ? "within_reach" : "open";
 }
 
 /** H8: the rest of the awaited character, or `undefined` when none is open. */
 export function order(world: PerceivedWorld): Rest | undefined {
   const character = world.controlled;
-  return character !== undefined && isOpen(world) ? { character } : undefined;
+  return character !== undefined && openness(world) === "open"
+    ? { character, since: world.log.length }
+    : undefined;
 }
 
 /**
- * H9, R14: at a turn, true when `rest` sends one more wait, false when it
- * stops. A turn of another character, its stranger, stops it.
+ * H9, R14: at a turn, `"wait"` when `rest` sends one more, or why it stops.
+ * `undefined` when it ends with no reason to show: the turn is another
+ * character's, such as the stranger of its dead character, which knows
+ * nothing of the past (D11), or it offers no wait.
  */
-export function goesOn(world: PerceivedWorld, rest: Rest): boolean {
-  return world.controlled === rest.character && isOpen(world);
+export function next(world: PerceivedWorld, rest: Rest): "wait" | Stop | undefined {
+  if (world.controlled !== rest.character) {
+    return undefined;
+  }
+  const since = world.log.slice(rest.since);
+  const attacked = since.some(
+    (change) =>
+      change.kind === "act" &&
+      (change.outcome.kind === "hit" || change.outcome.kind === "missed") &&
+      change.outcome.target === rest.character,
+  );
+  if (attacked) {
+    return "attacked";
+  }
+  if (since.some((change) => change.kind === "disposition")) {
+    return "disposition";
+  }
+  const open = openness(world);
+  return open === "open" ? "wait" : open;
+}
+
+/**
+ * A3, H9: an offered attack points at a tile where the model shows a
+ * hostile creature. The offers hold every attack the rules allow, across
+ * wall corners too, so the page applies no rule of adjacency.
+ */
+function withinReach(world: PerceivedWorld, { position: { x, y, z } }: PerceivedEntity): boolean {
+  const hostile = [...world.entities.values()].filter(({ disposition }) => disposition === "hostile");
+  return world.offers.some(({ action }) => {
+    if (action.kind !== "attack") {
+      return false;
+    }
+    const [east, south] = STEPS[action.direction];
+    return hostile.some(({ position }) => position.x === x + east && position.y === y + south && position.z === z);
+  });
 }

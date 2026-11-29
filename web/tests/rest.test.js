@@ -1,4 +1,5 @@
-// Acceptance of spec 0004, slice S3: a rest repeats the wait (H8 to H10).
+// Acceptance of spec 0004, slices S3 and S4: a rest repeats the wait, and a
+// threat stops it (H8 to H10).
 // `cargo xtask accept rest` builds the client, then runs this file with
 // Node's test runner.
 //
@@ -320,7 +321,7 @@ test("a rest from 7 of 10 sends one wait per turn, and none once the model holds
     page.socket.receive(turn);
   }
   assert.deepEqual(page.socket.sent, [hello(0), ...Array(60).fill(waitOf(CHARACTER))]);
-  assert.doesNotMatch(page.status, /rest/i);
+  assert.equal(page.status, "Rest stopped: full hit points.");
 
   // The rest is over: the next key is a command again.
   page.press("KeyS");
@@ -366,8 +367,8 @@ test("a key that stops a rest sends no command for the turn the rest answered", 
 
 test("no rest is open at the maximum hit points", async () => {
   const page = await openPage(greeting(10));
-  // H10: the actions show no rest.
-  assert.deepEqual(page.actions, ["wait: 50", "move east: 100"]);
+  // H10: the actions show why no rest is open.
+  assert.deepEqual(page.actions, ["wait: 50", "move east: 100", "no rest: full hit points"]);
   page.press("KeyR");
   assert.doesNotMatch(page.status, /rest/i);
   // No rest took the next key: it waits.
@@ -458,9 +459,10 @@ test("a rest stops at the turn of the stranger of its character", async () => {
   const page = await openPage(beforeTheDeath);
   page.press("KeyR");
   page.socket.receive(...theDeathAndTheStranger);
-  // R14: the rest sends no wait of another character.
+  // R14: the rest sends no wait of another character. D11: the stranger
+  // knows nothing of the past, so no reason shows.
   assert.deepEqual(page.socket.sent, [hello(0), waitOf(CHARACTER)]);
-  assert.doesNotMatch(page.status, /rest/i);
+  assert.equal(page.status, "");
   // It is over: the next key waits, for the stranger.
   page.press("KeyS");
   assert.deepEqual(page.socket.sent, [hello(0), waitOf(CHARACTER), waitOf(2)]);
@@ -530,7 +532,7 @@ test("a held rest key orders no rest after its rest stops", async () => {
   page.socket.receive(...theDeathAndTheStranger);
   page.press("KeyR", { repeat: true });
 
-  assert.doesNotMatch(page.status, /rest/i);
+  assert.equal(page.status, "");
   assert.deepEqual(page.socket.sent, [hello(0), waitOf(CHARACTER)]);
 });
 
@@ -587,4 +589,329 @@ test("the key help names the rest key, and that key orders a rest", () => {
   assert.ok(letter, `the key help names no rest key: ${help}`);
   const key = { code: `Key${letter}`, metaKey: false, ctrlKey: false, altKey: false };
   assert.equal(new Keyboard().press(key), "rest");
+});
+
+// Slice S4: a threat stops a rest (H9, H10). The client controls character 3
+// on (2, 2), at 7 of 10. Creatures 4 and 6 and character 5 share the floor.
+
+const RESTER = 3;
+const missed = (time, entity, target) =>
+  perceived({ kind: "act", time, entity, outcome: { kind: "missed", target } });
+const bumped = (time, entity, target) =>
+  perceived({ kind: "act", time, entity, outcome: { kind: "bumped", target } });
+const stepped = (time, entity, direction) =>
+  perceived({ kind: "act", time, entity, outcome: { kind: "stepped", direction } });
+const turned = (time, entity, disposition) => perceived({ kind: "disposition", time, entity, disposition });
+/** A creature on (`x`, `y`), unhurt, as the character perceives it. */
+const creature = (entity, x, y, disposition) => ({ ...unhurt(entity, x, y), disposition });
+const attack = (direction) => ({ action: { kind: "attack", direction }, cost: 100 });
+/** The turn of the resting character after `waits` waits since time 0, at 7 of 10. */
+const restTurn = (waits, actions) => turn(waits * 50, RESTER, 7, waits * 50, actions);
+/** The greeting of the resting character on (2, 2) among `others`, with `actions` offered. */
+const restGreeting = (others, actions, terrain = Array(25).fill("floor")) => [
+  { ...snapshot(0, [character(RESTER, 2, 2, 7), ...others]), terrain },
+  restTurn(0, actions),
+];
+/** Walls on (3, 2) and (2, 3): (3, 3) lies across their corner from (2, 2). */
+const CORNER = Array.from({ length: 25 }, (_, tile) => ([13, 17].includes(tile) ? "wall" : "floor"));
+const RESTING = "Resting: any key stops.";
+
+for (const { across, terrain, step, direction } of [
+  { across: "on the open floor", terrain: undefined, step: "west", direction: "east" },
+  { across: "across a wall corner", terrain: CORNER, step: "southwest", direction: "southeast" },
+]) {
+  test(`a rest stops before the wait that follows a hostile creature's step within reach, ${across}`, async () => {
+    // Creature 6, hostile, two tiles off on (4, 1), and creature 4, neutral.
+    const page = await openPage(restGreeting([creature(4, 0, 0, "neutral"), creature(6, 4, 1, "hostile")], [WAIT], terrain));
+    page.press("KeyR");
+    // Its first step keeps it two tiles off: the rest goes on.
+    page.socket.receive(waited(0, RESTER), stepped(25, 6, "south"), restTurn(1, [WAIT]));
+    // Its second step brings it within reach, and the turn offers the attack.
+    page.socket.receive(waited(50, RESTER), stepped(75, 6, step), restTurn(2, [WAIT, attack(direction)]));
+
+    assert.deepEqual(page.socket.sent, [hello(0), waitOf(RESTER), waitOf(RESTER)]);
+    assert.equal(page.status, "Rest stopped: a hostile creature within reach.");
+    assert.deepEqual(page.actions, ["wait: 50", `attack ${direction}: 100`, "no rest: a hostile creature within reach"]);
+  });
+}
+
+for (const [outcome, attacked] of [
+  ["miss", [missed(60, 5, RESTER)]],
+  ["hit", [hit(60, 5, RESTER), hitPoints(60, RESTER, 4)]],
+]) {
+  test(`a rest stops after the ${outcome} of an attack on the character`, async () => {
+    // Character 5 east and creature 6 north-west, neutral, both within
+    // reach; creature 4, hostile, two tiles off on (4, 1).
+    const offers = [WAIT, attack("east"), attack("northwest")];
+    const page = await openPage(
+      restGreeting([creature(4, 4, 1, "hostile"), unhurt(5, 3, 2), creature(6, 1, 1, "neutral")], offers),
+    );
+    assert.deepEqual(page.actions, [
+      "wait: 50",
+      "attack east: 100",
+      "attack northwest: 100",
+      "rest: 3000 to full hit points",
+    ]);
+    page.press("KeyR");
+    // An attack on another entity, and a bump into the character, stop nothing.
+    page.socket.receive(waited(0, RESTER), missed(10, 5, 4), hit(20, 4, 5), bumped(30, 6, RESTER), restTurn(1, offers));
+    page.socket.receive(waited(50, RESTER), ...attacked, restTurn(2, offers));
+
+    assert.deepEqual(page.socket.sent, [hello(0), waitOf(RESTER), waitOf(RESTER)]);
+    assert.equal(page.status, "Rest stopped: an attack on the character.");
+    // The next key, even one that sends nothing, clears the stop.
+    page.press("KeyP");
+    assert.equal(page.status, "");
+    page.press("KeyS");
+    assert.deepEqual(page.socket.sent.slice(3), [waitOf(RESTER)]);
+  });
+}
+
+test("an attack and a change of disposition perceived before the order stop nothing", async () => {
+  // The character missed creature 4, which turned hostile, struck it, then
+  // wandered two tiles off.
+  const page = await openPage([
+    missed(0, RESTER, 4),
+    turned(0, 4, "hostile"),
+    hit(100, 4, RESTER),
+    hitPoints(100, RESTER, 7),
+    snapshot(100, [character(RESTER, 2, 2, 7), creature(4, 4, 4, "hostile"), creature(6, 0, 0, "neutral")]),
+    turn(100, RESTER, 7, 0, [WAIT]),
+  ]);
+  page.press("KeyR");
+  page.socket.receive(waited(100, RESTER), turn(150, RESTER, 7, 50, [WAIT]));
+
+  assert.deepEqual(page.socket.sent, [hello(0), waitOf(RESTER), waitOf(RESTER)]);
+  assert.equal(page.status, RESTING);
+});
+
+for (const [entity, disposition] of [
+  [6, "neutral"],
+  [4, "hostile"],
+]) {
+  test(`a rest stops after creature ${entity} turns ${disposition}, and a new order goes on`, async () => {
+    // Both creatures far off: creature 4 neutral, creature 6 hostile.
+    const page = await openPage(restGreeting([creature(4, 0, 0, "neutral"), creature(6, 4, 4, "hostile")], [WAIT]));
+    page.press("KeyR");
+    page.socket.receive(waited(0, RESTER), turned(25, entity, disposition), restTurn(1, [WAIT]));
+    assert.deepEqual(page.socket.sent, [hello(0), waitOf(RESTER)]);
+    assert.equal(page.status, "Rest stopped: a change of disposition.");
+    // A held rest key is no new press: the reason stays on show.
+    page.press("KeyR", { repeat: true });
+    assert.equal(page.status, "Rest stopped: a change of disposition.");
+
+    // H9: the change came before the new order, so it stops nothing.
+    page.press("KeyR");
+    assert.equal(page.status, RESTING);
+    page.socket.receive(waited(50, RESTER), restTurn(2, [WAIT]));
+    assert.deepEqual(page.socket.sent, [hello(0), waitOf(RESTER), waitOf(RESTER), waitOf(RESTER)]);
+    assert.equal(page.status, RESTING);
+    // A key stops the new rest: no stop of the last one shows.
+    page.press("KeyS");
+    assert.equal(page.status, "");
+  });
+}
+
+test("a new connection shows no stop of the rest before it", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const page = await openPage(restGreeting([creature(4, 4, 4, "neutral")], [WAIT]));
+  page.press("KeyR");
+  page.socket.receive(waited(0, RESTER), turned(25, 4, "hostile"), restTurn(1, [WAIT]));
+  page.socket.close();
+  t.mock.timers.tick(1000);
+  page.connect(snapshot(50, [character(RESTER, 2, 2, 7), creature(4, 4, 4, "hostile")]), restTurn(1, [WAIT]));
+
+  assert.equal(page.status, "");
+});
+
+test("no rest is open with a hostile creature within reach across a wall corner", async () => {
+  // Creature 6, hostile, across the corner on (3, 3); creature 4, neutral,
+  // on (1, 1). No move reaches (3, 3); the attack does (A3, #37).
+  const offers = [WAIT, attack("northwest"), attack("southeast")];
+  const page = await openPage(
+    restGreeting([creature(4, 1, 1, "neutral"), creature(6, 3, 3, "hostile")], offers, CORNER),
+  );
+  assert.deepEqual(page.actions, [
+    "wait: 50",
+    "attack northwest: 100",
+    "attack southeast: 100",
+    "no rest: a hostile creature within reach",
+  ]);
+  page.press("KeyR");
+  assert.equal(page.status, "");
+  // No rest took the next key: it waits.
+  page.press("KeyS");
+  assert.deepEqual(page.socket.sent, [hello(0), waitOf(RESTER)]);
+});
+
+test("a neutral creature within reach, and a hostile creature out of it, leave the rest open", async () => {
+  // Creature 4, neutral, west; creature 6, hostile, two tiles east.
+  const page = await openPage(
+    restGreeting([creature(4, 1, 2, "neutral"), creature(6, 4, 2, "hostile")], [WAIT, attack("west")]),
+  );
+  assert.deepEqual(page.actions, ["wait: 50", "attack west: 100", "rest: 3000 to full hit points"]);
+  page.press("KeyR");
+
+  assert.equal(page.status, RESTING);
+  assert.deepEqual(page.socket.sent, [hello(0), waitOf(RESTER)]);
+});
+
+test("the page reads the reach from the offers, never from adjacency", async () => {
+  // No server sends this turn: A3 offers an attack toward each adjacent
+  // entity. Creature 6, hostile, stands west with no attack offered toward
+  // it; the attack offered points east, at creature 4, neutral.
+  const page = await openPage(
+    restGreeting([creature(4, 3, 2, "neutral"), creature(6, 1, 2, "hostile")], [WAIT, attack("east")]),
+  );
+  assert.deepEqual(page.actions, ["wait: 50", "attack east: 100", "rest: 3000 to full hit points"]);
+  page.press("KeyR");
+
+  assert.equal(page.status, RESTING);
+  assert.deepEqual(page.socket.sent, [hello(0), waitOf(RESTER)]);
+});
+
+test("the reach starts from the controlled character, whichever entity the snapshot lists first", async () => {
+  // Creature 6, hostile, east, listed before the character.
+  const page = await openPage([
+    snapshot(0, [creature(6, 3, 2, "hostile"), character(RESTER, 2, 2, 7)]),
+    restTurn(0, [WAIT, attack("east")]),
+  ]);
+  assert.deepEqual(page.actions, ["wait: 50", "attack east: 100", "no rest: a hostile creature within reach"]);
+});
+
+test("a hostile creature off the tile of an offered attack leaves the rest open", async () => {
+  // The attack east points at character 5 on (3, 2). Hostile creatures share
+  // one of its coordinates and differ in another: creature 4 on (0, 2),
+  // creature 6 on (3, 0), creature 7 on (3, 2) one level up. The world has
+  // one level today.
+  const above = { ...creature(7, 3, 2, "hostile"), position: { x: 3, y: 2, z: 1 } };
+  const page = await openPage(
+    restGreeting([unhurt(5, 3, 2), creature(4, 0, 2, "hostile"), creature(6, 3, 0, "hostile"), above], [
+      WAIT,
+      attack("east"),
+    ]),
+  );
+  assert.deepEqual(page.actions, ["wait: 50", "attack east: 100", "rest: 3000 to full hit points"]);
+});
+
+test("a hostile creature on the first of two offered attacks closes the rest", async () => {
+  // Creature 6, hostile, east; creature 4, neutral, west.
+  const page = await openPage(
+    restGreeting([creature(6, 3, 2, "hostile"), creature(4, 1, 2, "neutral")], [WAIT, attack("east"), attack("west")]),
+  );
+  assert.deepEqual(page.actions, [
+    "wait: 50",
+    "attack east: 100",
+    "attack west: 100",
+    "no rest: a hostile creature within reach",
+  ]);
+});
+
+test("at full hit points, no rest line shows with no turn open", async (t) => {
+  // The reason belongs to a turn: once the wait is sent, and after a close.
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const full = [snapshot(0, [character(RESTER, 2, 2, 10)]), turn(0, RESTER, 10, 0, [WAIT])];
+  const page = await openPage(full);
+  assert.deepEqual(page.actions, ["wait: 50", "no rest: full hit points"]);
+  page.press("KeyS");
+  assert.deepEqual(page.actions, []);
+  const closed = await openPage(full);
+  closed.socket.close();
+  assert.deepEqual(closed.actions, []);
+});
+
+test("a stranger that arrives at full hit points shows no reason for the stop", async () => {
+  // D6: the stranger arrives with all of its hit points. D11: it knows
+  // nothing of the rest of the dead character.
+  const page = await openPage(beforeTheDeath);
+  page.press("KeyR");
+  page.socket.receive(
+    waited(0, CHARACTER),
+    hit(50, 1, CHARACTER),
+    death(50, CHARACTER),
+    arrival(ARRIVED, 2, 1, 1),
+    snapshot(ARRIVED, [unhurt(1, 2, 1), character(2, 1, 1, 10)]),
+    turn(ARRIVED, 2, 10, 0),
+  );
+
+  assert.deepEqual(page.socket.sent, [hello(0), waitOf(CHARACTER)]);
+  assert.equal(page.status, "");
+  assert.deepEqual(page.actions, ["wait: 50", "move east: 100", "no rest: full hit points"]);
+});
+
+for (const [cause, change, reason] of [
+  ["a miss on the character", missed(10, 5, RESTER), "an attack on the character"],
+  ["a change of disposition", turned(10, 4, "hostile"), "a change of disposition"],
+]) {
+  test(`${cause}, then steps of other creatures in the same reply, stops the rest`, async () => {
+    // Character 5 east; creatures 4 and 6 far off, and they stay so.
+    const offers = [WAIT, attack("east")];
+    const page = await openPage(
+      restGreeting([unhurt(5, 3, 2), creature(4, 0, 0, "neutral"), creature(6, 4, 4, "neutral")], offers),
+    );
+    page.press("KeyR");
+    page.socket.receive(
+      waited(0, RESTER),
+      change,
+      stepped(20, 6, "north"),
+      stepped(30, 4, "east"),
+      stepped(40, 6, "north"),
+      restTurn(1, offers),
+    );
+
+    assert.deepEqual(page.socket.sent, [hello(0), waitOf(RESTER)]);
+    assert.equal(page.status, `Rest stopped: ${reason}.`);
+  });
+}
+
+// When two reasons hold at once, the page shows the first of: an attack on
+// the character, a change of disposition, full hit points, a hostile
+// creature within reach. Events come before states.
+
+test("a hostile creature that steps within reach and strikes stops the rest for the attack", async () => {
+  const page = await openPage(restGreeting([creature(4, 0, 0, "neutral"), creature(6, 4, 2, "hostile")], [WAIT]));
+  page.press("KeyR");
+  page.socket.receive(
+    waited(0, RESTER),
+    stepped(25, 6, "west"),
+    hit(40, 6, RESTER),
+    hitPoints(40, RESTER, 4),
+    turn(50, RESTER, 4, 50, [WAIT, attack("east")]),
+  );
+
+  assert.deepEqual(page.socket.sent, [hello(0), waitOf(RESTER)]);
+  assert.equal(page.status, "Rest stopped: an attack on the character.");
+});
+
+test("an attack and a change of disposition in one reply stop the rest for the attack", async () => {
+  // Character 5 misses the character, then provokes creature 6 (A4).
+  const offers = [WAIT, attack("east")];
+  const page = await openPage(restGreeting([unhurt(5, 3, 2), creature(6, 4, 2, "neutral")], offers));
+  page.press("KeyR");
+  page.socket.receive(waited(0, RESTER), missed(10, 5, RESTER), missed(20, 5, 6), turned(20, 6, "hostile"), restTurn(1, offers));
+
+  assert.deepEqual(page.socket.sent, [hello(0), waitOf(RESTER)]);
+  assert.equal(page.status, "Rest stopped: an attack on the character.");
+});
+
+test("a change of disposition and the last hit point in one reply stop the rest for the change", async () => {
+  // At 9 of 10 with 950 time units of waiting: the next wait gives 10.
+  const page = await openPage([
+    snapshot(0, [character(RESTER, 2, 2, 9), creature(4, 0, 0, "neutral")]),
+    turn(0, RESTER, 9, 950, [WAIT]),
+  ]);
+  page.press("KeyR");
+  page.socket.receive(waited(0, RESTER), hitPoints(0, RESTER, 10), turned(25, 4, "hostile"), turn(50, RESTER, 10, 0, [WAIT]));
+
+  assert.deepEqual(page.socket.sent, [hello(0), waitOf(RESTER)]);
+  assert.equal(page.status, "Rest stopped: a change of disposition.");
+});
+
+test("at full hit points beside a hostile creature, the rest line names the full hit points", async () => {
+  const page = await openPage([
+    snapshot(0, [character(RESTER, 2, 2, 10), creature(6, 3, 2, "hostile")]),
+    turn(0, RESTER, 10, 0, [WAIT, attack("east")]),
+  ]);
+
+  assert.deepEqual(page.actions, ["wait: 50", "attack east: 100", "no rest: full hit points"]);
 });

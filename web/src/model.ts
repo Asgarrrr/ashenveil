@@ -21,7 +21,7 @@ export type End = "quarantined" | "controller_taken";
  * A bump leaves the mover in place (R13). A test in `crates/ash-wasm/src/lib.rs`
  * holds this table to the server's offsets.
  */
-const STEPS: Record<Direction, [number, number]> = {
+export const STEPS: Record<Direction, [number, number]> = {
   north: [0, -1],
   northeast: [1, -1],
   east: [1, 0],

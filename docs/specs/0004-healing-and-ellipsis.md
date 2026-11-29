@@ -586,3 +586,43 @@ Choices behind the rows:
   hard-coded to 10, the hit points of the wrong entity, a rest that
   follows the stranger, a computed rest line and an attack key that let R
   order a rest. A fix batch adds a test for each, each red on its bug.
+- 2026-11-29, recorded (found in S4): `web/src/main.ts` and
+  `web/src/model.ts` join the S4 files. The page holds the reason of a
+  stopped rest, and `model.ts` exports `STEPS`, so the page turns an
+  offered direction into its tile with no second table.
+- 2026-11-29, recorded (found in S4): the page shows why no rest is open in
+  the actions, `no rest: <reason>` where `rest: N to full hit points` would
+  stand, at a turn only. It shows why a rest stopped in the status, `Rest
+  stopped: <reason>.`, until the next new press or the close; a repeat of
+  the rest key keeps it. The S3 claim "no rest line at full hit points" now
+  reads `no rest: full hit points`.
+- 2026-11-29, recorded (found in S4, challenge): a turn of another
+  character, such as the stranger, or a turn with no wait, ends a rest with
+  no reason shown. The stranger knows nothing of the past (D11), so the
+  page does not report the old character's lethal hit to it.
+- 2026-11-29, recorded (found in S4, bug injection): H9 does not rank the
+  reasons, and several can hold at one turn. The page shows the first of:
+  an attack on the character, a change of disposition, full hit points, a
+  hostile creature within reach. Events that happened come before states,
+  and a full character's rest has no purpose whatever stands near it. The
+  human may reorder this at the milestone.
+- 2026-11-29, recorded (found in S4): on today's server an attack is offered
+  toward every entity on the eight neighbouring tiles, so the offers and
+  that adjacency never disagree. Only a reach that leaves out corners
+  differs from the offers, at a wall corner. The test of the "reads the
+  offers" invariant feeds a turn no server sends, and says so. No
+  disposition turns neutral in play (A4); the stop counts any change, and
+  a fed message tests the change to neutral.
+- 2026-11-29, recorded (found in S4, review and bug injection): 13 of 49
+  bugs from an independent pass passed the tests after the implementer's
+  own 25 all failed them: among them the reach read from the first listed
+  entity, a y or z coordinate ignored, only the last attack offer read,
+  only the last changes scanned, a held rest key that cleared the reason,
+  and the unranked reasons. A fix batch adds a test for each, each red on
+  its bug.
+- 2026-11-29, recorded (found in S4, browser play): once provoked, the
+  hostile creature of the hosted world strikes at each of its turns and
+  never leaves reach. It killed the character before any rest could open,
+  so a rest stopped by a threat was not seen in play; the `rest` target
+  covers it. Whether a rest has room against that creature is a question
+  for the human, not a defect of S4.
