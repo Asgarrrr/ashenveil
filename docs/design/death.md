@@ -1,15 +1,18 @@
 # Death
 
 Status: approved by the human on 2026-11-27. Brainstorm:
-`docs/plans/0005-riposte-and-death-brainstorm.md`.
+`docs/plans/0005-riposte-and-death-brainstorm.md`. Amended on 2026-11-29:
+a death opens an ellipsis, and what passes, passes through the world
+(rules 6 to 10, 12, 15 to 20). Brainstorm:
+`docs/plans/0007-cost-of-death-brainstorm.md`.
 
 ## Pillars served
 
 - **1. Death costs time, never the world.** In part. No death can be
-  undone, and the world outlives the character: the creatures, their
-  wounds, their dispositions and the corpses stay. In this version a death
-  costs no time, and it is the only way to regain hit points. The lineage
-  design brings the cost.
+  undone. A death opens an ellipsis: the world runs on without the player,
+  and its creatures heal. What passes, passes through the world. A death
+  costs what a rest to full hit points costs; the heir and the systems
+  that worsen with time bring the rest of the cost.
 - **4. Every consequence leaves a trace.** A death leaves a corpse where it
   happened. A later character finds it.
 - **2. The simulation never cheats.** A character dies under the same rule
@@ -21,8 +24,8 @@ Status: approved by the human on 2026-11-27. Brainstorm:
 The character fights a wolf and loses. The player sees the last hit, then
 the death of their character. A stranger now stands where the first
 character started. Across the room lies a corpse: a character died there.
-The wolf still wanders, still wounded, still hostile. The stranger knows
-none of what happened; the player does.
+Time has passed: the wolf still wanders, still hostile, and unhurt again.
+The stranger knows none of what happened; the player does.
 
 ## Rules
 
@@ -40,27 +43,55 @@ none of what happened; the player does.
 5. The hit and its own death are the last changes a dying character
    perceives.
 6. When a character dies, the controller that drove it drives a stranger
-   from then on: a new character with a new identity, full hit points and
-   the speed of a character. No other controller changes.
-7. The stranger arrives at the time of the death.
+   from its arrival on (rule 7): a new character with a new identity, full
+   hit points and the speed of a character. No other controller changes.
+7. The stranger arrives at the end of the ellipsis.
 8. The stranger arrives on the floor tile where the world's first character
    started. If an entity holds that tile, it arrives on the free floor tile
    the fewest moves away, counted as if no entity stood on the map (action
    and time, rules 4 and 11). Among equals, it takes the first in row order
-   from the north, each row from the west.
-9. The stranger is due at the time of its arrival, after every entity
-   already due then (action and time, rule 8). It waits for its turn like
-   any entity.
+   from the north, each row from the west. The tile is chosen at the
+   arrival, not at the death.
+9. At the death, the arrival takes its place in the order of action and
+   time rule 8, due at the end of the ellipsis. It comes after the entities
+   that became due at that time before the death, and before those that
+   became due at that time after it. When the arrival comes, the stranger
+   is due at once, after every entity still due at that time. It waits for
+   its turn like any entity.
 10. An arrival is a perceived change, stamped with its time. The changes of
-    a character's death come in this order: the hit, the death, the
-    arrival.
+    a character's death come in this order: the hit, the death and, at the
+    end of the ellipsis, the arrival.
 11. The stranger knows nothing of the past. It perceives the world as it is
     when it arrives. Its perceived changes begin with its own arrival.
-12. The world keeps everything: the clock, the creatures, their hit points,
-    their dispositions and the corpses. A creature that the dead character
-    made hostile is hostile to the stranger.
+12. A death removes nothing else. The clock runs on, the creatures keep
+    their dispositions and the corpses stay. During the ellipsis the
+    creatures act and heal under the same rules as in play (healing
+    design). A creature that the dead character made hostile is hostile to
+    the stranger.
 13. A stranger dies like any character. Rule 6 then applies again.
 14. No death can be undone.
+
+### The cost of a death
+
+15. No rule of the game passes anything through a death. What passes,
+    passes through the world: a body, a place, a witness, a law the world
+    holds. Today, the corpse and the dispositions the character left on
+    creatures.
+16. The hit points, the place and the perceived changes of a character end
+    with it.
+17. A character's death opens an ellipsis for the controller that drove
+    it. During the ellipsis, that controller drives no character and
+    perceives nothing.
+18. The ellipsis lasts the time the arriving character would need,
+    waiting, to regain all its hit points from zero: its maximum hit points
+    times its healing time (healing, rule 2). Today, for a stranger,
+    10 000 time units.
+19. During the ellipsis the world runs: every entity acts when it is due.
+    Time still stops while another character waits for its controller
+    (action and time, rule 2).
+20. An heir stays in the world during the ellipsis, with no protection. If
+    no heir can carry on when the ellipsis ends, the controller drives a
+    stranger. The lineage design owns who can carry on, and when.
 
 ## Interactions
 
@@ -71,25 +102,30 @@ none of what happened; the player does.
   character has its own first perceived change. Rule 20 still holds: one
   controller at a time, now across two characters in a row.
 - **Perception.** A corpse is a new thing a character perceives.
+- **Healing.** Rule 18 reads the healing time. The creatures heal during
+  the ellipsis.
 - **Lineage (future).** An heir replaces the stranger when one exists. The
-  ellipsis and the cost of a death come with it.
+  lineage design sets when it arrives (rule 20). It holds only what passed
+  through the world (rule 15).
 
 ## Out of scope
 
-- The heir, the lineage and the ellipsis.
+- The heir and the lineage.
 - Decay, moving a corpse, and anything taken from a corpse.
-- Healing.
 - A cause of death other than a hit.
+- The pace of an ellipsis in a shared world.
 
 ## Open questions
 
-- **The cost of a death.** A death costs no time and loses nothing, and no
-  healing exists. A character at 1 hit point that dies comes back as a
-  stranger at full hit points. Decide in the lineage design or in the
-  healing design, whichever comes first.
+- **What a death costs beyond a rest.** A death costs what a rest to full
+  hit points costs, and the ellipsis is safe where a rest is exposed. A
+  character holds nothing else to lose. The next cost must be something
+  that worsens with time. Decide in the lineage design, or in the first
+  design that makes time costly.
 - **Corpses and items.** Once a character carries things, a corpse that
-  keeps them makes a deliberate death a transfer. Decide in the items
-  design.
+  keeps them makes a deliberate death a transfer. A corpse passes on what
+  it holds, but a death is no decision taken in life (rule 15). Decide in
+  the items design.
 - **Corpses without bound.** A corpse never decays, so a world keeps every
   corpse. Decide with decay.
 - **What a corpse tells.** A corpse shows what died, not how or when. A
@@ -97,5 +133,10 @@ none of what happened; the player does.
 - **A map with no free floor tile.** Rule 8 then has no tile to give. It
   cannot happen today: the map has 26 floor tiles and a world holds three
   entities. Decide in the first design that lets entities multiply.
+- **An ellipsis in a shared world.** Here the ellipsis takes no real time
+  when no other character is awaited. Decide in the shared-world design
+  how it runs when other players keep their pace, how the arrival reaches
+  a controller that sent no command, and what a reconnection during an
+  ellipsis shows.
 
 None blocks the first slice.
