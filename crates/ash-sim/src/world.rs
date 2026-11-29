@@ -1463,13 +1463,31 @@ mod tests {
         assert_eq!(world.submit(Action::Wait), Ok(()));
         assert_eq!(world.clock(), Time::new(50));
 
-        world.create_entity(
+        let creature = world.create_entity(
             Speed::new(2),
             TilePosition { x: 3, y: 1, z: 0 },
             Controller::Wander,
         );
 
         assert_eq!(world.clock(), Time::new(50));
+        assert_eq!(world.awaited(), character);
+        // The creature takes its turn at 50, right after the character's
+        // wait then.
+        assert_eq!(world.submit(Action::Wait), Ok(()));
+        let act = |time, entity, outcome| PerceivedChange {
+            time: Time::new(time),
+            entity,
+            kind: ChangeKind::Act(outcome),
+        };
+        assert_eq!(
+            world.perceived_changes(),
+            [
+                act(0, character, Outcome::Waited),
+                act(50, character, Outcome::Waited),
+                act(50, creature, Outcome::Stepped(Direction::East)),
+            ]
+        );
+        assert_eq!(world.clock(), Time::new(100));
         assert_eq!(world.awaited(), character);
     }
 
