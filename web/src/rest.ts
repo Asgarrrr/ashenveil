@@ -5,8 +5,11 @@
 import { type PerceivedWorld, STEPS } from "./model.js";
 import type { PerceivedEntity } from "./protocol.js";
 
-/** Why a rest stopped before a wait, or why none is open (H9, H10). */
-export type Stop = "full_hit_points" | "within_reach" | "attacked" | "disposition";
+/** Why no rest is open at a turn (H10). */
+type Closed = "full_hit_points" | "within_reach";
+
+/** Why a rest stopped before a wait (H9). */
+export type Stop = Closed | "attacked" | "disposition";
 
 /** A rest the player ordered: the character whose wait it repeats. */
 export interface Rest {
@@ -21,7 +24,7 @@ export interface Rest {
  * points of its own in the model. It reads the hit points the model holds,
  * never a rule of healing.
  */
-export function openness(world: PerceivedWorld): "open" | Stop | undefined {
+export function openness(world: PerceivedWorld): "open" | Closed | undefined {
   const perceived = world.controlled === undefined ? undefined : world.entities.get(world.controlled);
   if (world.costOf({ kind: "wait" }) === undefined || perceived?.health.kind !== "hit_points") {
     return undefined;
