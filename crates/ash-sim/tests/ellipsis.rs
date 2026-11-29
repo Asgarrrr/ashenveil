@@ -254,7 +254,10 @@ fn in_the_skeleton_world_the_controller_perceives_the_hit_the_death_then_the_arr
         let times = inside(entity);
         let longest = times
             .windows(2)
-            .filter_map(|pair| pair[1].checked_sub(pair[0]))
+            .map(|pair| match pair[1].checked_sub(pair[0]) {
+                Some(gap) => gap,
+                None => panic!("the time went back: {pair:?}"),
+            })
             .max();
         (times.first().copied(), times.last().copied(), longest)
     };

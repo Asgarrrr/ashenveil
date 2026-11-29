@@ -331,7 +331,10 @@ fn the_lethal_reply_holds_the_hit_the_death_the_arrival_10_000_later_and_the_str
             .collect();
         let longest = times
             .windows(2)
-            .filter_map(|pair| pair[1].checked_sub(pair[0]))
+            .map(|pair| match pair[1].checked_sub(pair[0]) {
+                Some(gap) => gap,
+                None => panic!("the time went back: {pair:?}"),
+            })
             .max();
         (times.first().copied(), times.last().copied(), longest)
     };
