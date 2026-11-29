@@ -203,6 +203,7 @@ fn the_client_perceives_its_strikes_as_hits_and_misses() {
                 time,
                 entity,
                 offers,
+                ..
             }) => {
                 assert_eq!((time, entity), (replay.clock(), character));
                 offers

@@ -49,18 +49,23 @@ pub fn snapshot(world: &World, character: EntityId) -> ServerMessage {
     })
 }
 
-/// R9: the turn of `character`, for its controller only (R18).
+/// R9, H7, H10: the turn of `character`, with its healing numbers, for its
+/// controller only (R18).
 pub fn awaited(world: &World, character: EntityId) -> Option<ServerMessage> {
-    perception::turn(world, character).map(|offers| ServerMessage::Awaited {
+    perception::turn(world, character).map(|turn| ServerMessage::Awaited {
         time: world.clock(),
         entity: character,
-        offers: offers
+        offers: turn
+            .offers
             .into_iter()
             .map(|offer| Offer {
                 action: action::to_wire(offer.action),
                 cost: offer.cost,
             })
             .collect(),
+        healing_time: turn.healing_time,
+        waiting_time: turn.waiting_time,
+        time_to_full_hit_points: turn.time_to_full_hit_points,
     })
 }
 

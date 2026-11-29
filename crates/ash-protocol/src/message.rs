@@ -1,8 +1,9 @@
 //! What the server and a client say to each other.
 //!
 //! Nothing here can carry another entity's speed, cost or next turn (R18):
-//! only the awaited entity's own costs, sent to its controller (R9). A
-//! disposition and a condition are kinds, never numbers. The server sends
+//! only the awaited entity's own costs and healing numbers, sent to its
+//! controller (R9, H7). A disposition and a condition are kinds, never
+//! numbers. The server sends
 //! hit points to their own character alone, in its snapshot and in a
 //! perceived change (A9); these types do not enforce it.
 
@@ -173,11 +174,18 @@ pub enum ClientMessage {
 pub enum ServerMessage {
     Snapshot(Snapshot),
     /// The world waits for the controller of `entity` at `time` (R2). Sent
-    /// only to that controller.
+    /// only to that controller. The healing numbers of `entity` count time
+    /// units of waiting (H7, H10).
     Awaited {
         time: Time,
         entity: EntityId,
         offers: Vec<Offer>,
+        /// The waiting that gives `entity` one hit point (H2).
+        healing_time: u64,
+        /// The waiting since its last hit point regained (H4).
+        waiting_time: u64,
+        /// The waiting that brings it to its maximum hit points (H10).
+        time_to_full_hit_points: u64,
     },
     Perceived(PerceivedChange),
     /// The last command was refused. Nothing advanced (R10).
@@ -582,11 +590,17 @@ impl Wire for ServerMessage {
                 time,
                 entity,
                 offers,
+                healing_time,
+                waiting_time,
+                time_to_full_hit_points,
             } => {
                 1_u8.write(out);
                 time.write(out);
                 entity.write(out);
                 offers.write(out);
+                healing_time.write(out);
+                waiting_time.write(out);
+                time_to_full_hit_points.write(out);
             }
             Self::Perceived(change) => {
                 2_u8.write(out);
@@ -605,6 +619,9 @@ impl Wire for ServerMessage {
                 time: Time::read(input)?,
                 entity: EntityId::read(input)?,
                 offers: Vec::read(input)?,
+                healing_time: u64::read(input)?,
+                waiting_time: u64::read(input)?,
+                time_to_full_hit_points: u64::read(input)?,
             }),
             2 => PerceivedChange::read(input).map(Self::Perceived),
             3 => Ok(Self::Refused),

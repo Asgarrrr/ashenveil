@@ -12,6 +12,7 @@ use crate::combat::Health;
 use crate::controller::Controller;
 use crate::death::Corpse;
 use crate::effect::{Effect, Effects};
+use crate::healing;
 use crate::map::Map;
 use crate::perception::{ChangeKind, PerceivedChange, Perception};
 use crate::scheduler::Scheduler;
@@ -36,6 +37,10 @@ struct Entity {
     position: TilePosition,
     controller: Controller,
     health: Health,
+    /// H2: set at the creation, never changed after it.
+    healing_time: u64,
+    /// H3, H4: the time units waited since the last hit point regained.
+    waiting_time: u64,
 }
 
 /// F3: what a total lookup finds under an id the world issued. Never a bare
@@ -101,8 +106,9 @@ impl World {
     }
 
     /// Creates an entity at `position`, due now: after every entity created
-    /// before it (R8). A position off the floor, or already occupied,
-    /// crashes through `invariant!`.
+    /// before it (R8), with the healing time of what it creates (H2). A
+    /// position off the floor, or already occupied, crashes through
+    /// `invariant!`.
     pub fn create_entity(
         &mut self,
         speed: Speed,
@@ -118,6 +124,7 @@ impl World {
                 position,
                 controller,
                 health: Health::full(controller),
+                healing_time: healing::default_healing_time(controller),
             }],
             rng_after: self.rng.clone(),
         });
@@ -343,6 +350,15 @@ impl World {
                     }
                 }
                 Effect::Damage { entity, health } => self.entity_mut(entity).health = health,
+                Effect::Heal {
+                    entity,
+                    health,
+                    waiting_time,
+                } => {
+                    let healed = self.entity_mut(entity);
+                    healed.health = health;
+                    healed.waiting_time = waiting_time;
+                }
                 // A4, A13: the disposition derives from the controller, so
                 // the change writes the controller it names.
                 Effect::ChangeDisposition {
@@ -370,6 +386,7 @@ impl World {
                     position,
                     controller,
                     health,
+                    healing_time,
                 } => {
                     let id = self.ids.issue();
                     self.embody(Entity {
@@ -378,6 +395,8 @@ impl World {
                         position,
                         controller,
                         health,
+                        healing_time,
+                        waiting_time: 0,
                     });
                 }
                 Effect::CreateStranger {
@@ -386,6 +405,7 @@ impl World {
                     speed,
                     position,
                     health,
+                    healing_time,
                 } => {
                     let id = self.ids.issue();
                     self.embody(Entity {
@@ -394,6 +414,8 @@ impl World {
                         position,
                         controller: Controller::Player,
                         health,
+                        healing_time,
+                        waiting_time: 0,
                     });
                     self.strangers.push((dead, id));
                     // The arrival names the id issued here: no rule can.
@@ -448,6 +470,18 @@ impl World {
     /// them (R18).
     pub(crate) fn health(&self, entity: EntityId) -> Health {
         self.entity(entity).health
+    }
+
+    /// The healing time of `entity` (H2). Only its own controller may learn
+    /// it (H7).
+    pub(crate) fn healing_time(&self, entity: EntityId) -> u64 {
+        self.entity(entity).healing_time
+    }
+
+    /// The waiting time of `entity` (H4). Only its own controller may learn
+    /// it (H7).
+    pub(crate) fn waiting_time(&self, entity: EntityId) -> u64 {
+        self.entity(entity).waiting_time
     }
 
     /// F3: the total lookup. An id this world never issued crashes through
@@ -606,6 +640,7 @@ mod tests {
                     position: east,
                     controller: Controller::Player,
                     health: Health { current, max: 20 },
+                    healing_time: 1000,
                 }],
                 rng_after: world.rng.clone(),
             });
@@ -656,6 +691,7 @@ mod tests {
                     current: 17,
                     max: 20,
                 },
+                healing_time: 1000,
             }],
             rng_after: world.rng.clone(),
         });
@@ -704,6 +740,7 @@ mod tests {
                 position: east,
                 controller: Controller::Player,
                 health: Health { current: 4, max: 4 },
+                healing_time: 1000,
             }],
             rng_after: world.rng.clone(),
         });
@@ -749,6 +786,7 @@ mod tests {
                 position: east,
                 controller: Controller::Wander,
                 health: Health { current: 3, max: 6 },
+                healing_time: 100,
             }],
             rng_after: world.rng.clone(),
         });
@@ -945,6 +983,152 @@ mod tests {
             let target = world.create_entity(Speed::new(2), at(4), Controller::Aggression);
             assert_bump(world, mover, Direction::East, target);
         }
+    }
+
+    /// A new entity at `position`, at speed `speed`, with `health` and
+    /// `healing_time`, as a creation writes it.
+    fn create(
+        world: &mut World,
+        speed: u64,
+        position: TilePosition,
+        controller: Controller,
+        health: Health,
+        healing_time: u64,
+    ) -> EntityId {
+        world.apply(Effects {
+            in_order: alloc::vec![Effect::Create {
+                speed: Speed::new(speed),
+                position,
+                controller,
+                health,
+                healing_time,
+            }],
+            rng_after: world.rng.clone(),
+        });
+        world.occupant(position).expect("the entity stands there")
+    }
+
+    /// The character `character` waits on its next turn, every other
+    /// character waiting up to it. Returns the changes of its wait, and
+    /// asserts it drew nothing.
+    fn wait_of(world: &mut World, character: EntityId) -> Vec<PerceivedChange> {
+        while world.awaited() != character {
+            assert_eq!(world.submit(Action::Wait), Ok(()));
+        }
+        let (seen, rng) = (world.perceived_changes.len(), world.rng.clone());
+        assert_eq!(world.submit(Action::Wait), Ok(()));
+        assert_eq!(world.rng, rng, "the wait drew");
+        world.perceived_changes[seen..].to_vec()
+    }
+
+    /// H2: the healing time a creation names stays through a change of
+    /// disposition, which writes the controller alone. The creature waits
+    /// at speed 2, 25 each (R6), so 40 waits make 1000 (H4).
+    #[test]
+    fn a_creature_keeps_the_healing_time_of_its_creation_through_a_change_of_disposition() {
+        let mut world = World::new(0, Speed::new(1));
+        let east = TilePosition { x: 2, y: 1, z: 0 };
+        let wounded = Health { current: 5, max: 6 };
+        let creature = create(&mut world, 2, east, Controller::Wander, wounded, 1000);
+        world.apply(Effects {
+            in_order: alloc::vec![Effect::ChangeDisposition {
+                entity: creature,
+                disposition: Disposition::Hostile,
+            }],
+            rng_after: world.rng.clone(),
+        });
+        assert_eq!(world.controller(creature), Controller::Aggression);
+        assert_eq!(world.healing_time(creature), 1000);
+
+        let cost = Action::Wait.cost(world.speed(creature));
+        let wait = |world: &mut World| {
+            let effects = healing::waited(world, creature, cost);
+            world.apply(Effects {
+                in_order: effects,
+                rng_after: world.rng.clone(),
+            });
+        };
+        for count in 1..40 {
+            wait(&mut world);
+            assert_eq!(world.health(creature), wounded, "wait {count}");
+        }
+        wait(&mut world);
+        assert_eq!(world.health(creature), Health { current: 6, max: 6 });
+        assert_eq!(world.waiting_time(creature), 0);
+    }
+
+    /// H2, H4: a character created with a healing time of 100 regains its
+    /// hit point on its 2nd wait of 50, which keeps no remainder. It is then
+    /// unhurt to the others (A10).
+    #[test]
+    fn a_character_created_with_a_healing_time_of_100_regains_a_hit_point_on_its_2nd_wait() {
+        let mut world = World::new(0, Speed::new(1));
+        let east = TilePosition { x: 2, y: 1, z: 0 };
+        let health = Health {
+            current: 9,
+            max: 10,
+        };
+        let character = create(&mut world, 1, east, Controller::Player, health, 100);
+        let change = |time, kind| PerceivedChange {
+            time: Time::new(time),
+            entity: character,
+            kind,
+        };
+        let waited = ChangeKind::Act(Outcome::Waited);
+
+        assert_eq!(wait_of(&mut world, character), [change(0, waited)]);
+        assert_eq!(world.waiting_time(character), 50);
+        assert_eq!(
+            wait_of(&mut world, character),
+            [
+                change(50, waited),
+                change(
+                    50,
+                    ChangeKind::HitPoints {
+                        current: 10,
+                        max: 10
+                    }
+                ),
+                change(50, ChangeKind::Condition(Condition::Unhurt)),
+            ]
+        );
+        assert_eq!(world.waiting_time(character), 0);
+        // H5: at the maximum, the waiting time does not move.
+        assert_eq!(wait_of(&mut world, character), [change(100, waited)]);
+        assert_eq!(world.waiting_time(character), 0);
+    }
+
+    /// H4: a wait that reaches a healing time of 20 twice gives two hit
+    /// points, perceived as one change. 9 of 10 is as wounded as 7 (A10).
+    #[test]
+    fn a_wait_that_reaches_the_healing_time_twice_gives_two_hit_points_as_one_change() {
+        let mut world = World::new(0, Speed::new(1));
+        let east = TilePosition { x: 2, y: 1, z: 0 };
+        let health = Health {
+            current: 7,
+            max: 10,
+        };
+        let character = create(&mut world, 1, east, Controller::Player, health, 20);
+
+        assert_eq!(
+            wait_of(&mut world, character),
+            [
+                PerceivedChange {
+                    time: Time::ZERO,
+                    entity: character,
+                    kind: ChangeKind::Act(Outcome::Waited),
+                },
+                PerceivedChange {
+                    time: Time::ZERO,
+                    entity: character,
+                    kind: ChangeKind::HitPoints {
+                        current: 9,
+                        max: 10
+                    },
+                },
+            ]
+        );
+        assert_eq!(world.waiting_time(character), 10);
     }
 
     /// A4: a character has no disposition, so no change can name one.

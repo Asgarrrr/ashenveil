@@ -17,6 +17,7 @@ pub mod combat;
 pub mod controller;
 pub mod death;
 mod effect;
+mod healing;
 mod map;
 pub mod perception;
 pub mod scheduler;

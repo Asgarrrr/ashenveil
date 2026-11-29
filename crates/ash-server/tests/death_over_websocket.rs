@@ -181,6 +181,10 @@ fn names(message: &ServerMessage, entity: EntityId) -> bool {
             time: _,
             entity: awaited,
             offers,
+            // H7: its own healing numbers, never another entity's.
+            healing_time: _,
+            waiting_time: _,
+            time_to_full_hit_points: _,
         } => {
             // An offer names no entity: an action and its cost.
             for offer in offers {
@@ -206,6 +210,7 @@ fn turn_of<'m>(
         time,
         entity,
         offers,
+        ..
     }) = message
     else {
         panic!("expected the character's turn, got {message:?}");

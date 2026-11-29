@@ -10,6 +10,7 @@ use crate::action::Offer;
 use crate::combat::{Condition, Health};
 use crate::controller::Disposition;
 use crate::death::Died;
+use crate::healing;
 use crate::map::Map;
 use crate::world::World;
 
@@ -209,10 +210,29 @@ fn perceived_corpses(world: &World, character: EntityId) -> Vec<PerceivedCorpse>
         .collect()
 }
 
-/// R9: the offers of `character`. `None` when the world awaits another
-/// entity: its costs go only to its own controller (R18).
-pub fn turn(world: &World, character: EntityId) -> Option<Vec<Offer>> {
-    (world.awaited() == character).then(|| world.offers())
+/// The turn of the awaited character, for its own controller alone (R9,
+/// R18, H7): its offers and its healing numbers, in time units.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Turn {
+    pub offers: Vec<Offer>,
+    /// H2: the waiting that gives the character one hit point.
+    pub healing_time: u64,
+    /// H4: the waiting since its last hit point regained.
+    pub waiting_time: u64,
+    /// H10: the waiting that brings it to its maximum hit points.
+    pub time_to_full_hit_points: u64,
+}
+
+/// R9, H7, H10: the turn of `character`. `None` when the world awaits
+/// another entity: its costs and its healing numbers go only to its own
+/// controller (R18).
+pub fn turn(world: &World, character: EntityId) -> Option<Turn> {
+    (world.awaited() == character).then(|| Turn {
+        offers: world.offers(),
+        healing_time: world.healing_time(character),
+        waiting_time: world.waiting_time(character),
+        time_to_full_hit_points: healing::time_to_full_hit_points(world, character),
+    })
 }
 
 #[cfg(test)]
@@ -236,7 +256,10 @@ mod tests {
         assert_eq!(world.awaited(), other);
 
         assert_eq!(turn(&world, character), None);
-        assert_eq!(turn(&world, other), Some(world.offers()));
+        assert_eq!(
+            turn(&world, other).map(|turn| turn.offers),
+            Some(world.offers())
+        );
     }
 
     /// F3: a snapshot for an id the world never issued crashes as such. It

@@ -245,18 +245,21 @@ impl Session {
     fn awaited(&self) -> ServerMessage {
         let character = self.driven();
         assert_eq!(self.world.awaited(), character);
+        let turn = perception::turn(&self.world, character).expect("the world awaits it");
         ServerMessage::Awaited {
             time: self.world.clock(),
             entity: character,
-            offers: self
-                .world
-                .offers()
+            offers: turn
+                .offers
                 .into_iter()
                 .map(|offer| Offer {
                     action: action::to_wire(offer.action),
                     cost: offer.cost,
                 })
                 .collect(),
+            healing_time: turn.healing_time,
+            waiting_time: turn.waiting_time,
+            time_to_full_hit_points: turn.time_to_full_hit_points,
         }
     }
 }

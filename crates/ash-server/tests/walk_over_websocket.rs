@@ -24,6 +24,7 @@ use ash_protocol::message::{
     Action, ChangeKind, ClientMessage, Offer, Outcome, PerceivedChange, PerceivedEntity,
     PerceivedHealth, ResumeToken, ServerMessage, Snapshot,
 };
+use ash_sim::perception;
 use ash_sim::world::World;
 use tungstenite::{Message, WebSocket};
 
@@ -148,17 +149,21 @@ const FULL: PerceivedHealth = PerceivedHealth::HitPoints {
 };
 
 fn expected_awaited(world: &World) -> ServerMessage {
+    let turn = perception::turn(world, world.awaited()).expect("the world awaits it");
     ServerMessage::Awaited {
         time: world.clock(),
         entity: world.awaited(),
-        offers: world
-            .offers()
+        offers: turn
+            .offers
             .into_iter()
             .map(|offer| Offer {
                 action: action::to_wire(offer.action),
                 cost: offer.cost,
             })
             .collect(),
+        healing_time: turn.healing_time,
+        waiting_time: turn.waiting_time,
+        time_to_full_hit_points: turn.time_to_full_hit_points,
     }
 }
 
@@ -217,6 +222,10 @@ fn a_client_walks_disconnects_and_finds_its_world_unchanged() {
                 offer(Action::Move(SouthEast), 100),
                 offer(Action::Move(South), 100),
             ],
+            // H2, H5: the healing time of a character, at full hit points.
+            healing_time: 1000,
+            waiting_time: 0,
+            time_to_full_hit_points: 0,
         })
     );
 
