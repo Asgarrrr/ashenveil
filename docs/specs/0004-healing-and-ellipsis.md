@@ -2,8 +2,9 @@
 
 ## Status
 
-Approved (2026-11-29), with its slicing, the readings of the sources and
-the declared gaps, as proposed. S3 and S4 stay two slices.
+Delivered (2026-11-29). The human approved S1 to S4 and the glossary
+batch. Approved on 2026-11-29, with its slicing, the readings of the
+sources and the declared gaps, as proposed. S3 and S4 stay two slices.
 
 ## Context
 
@@ -193,7 +194,7 @@ together.
 A unit test named below is no `cargo xtask accept` target: `cargo xtask
 verify` runs it.
 
-### - [ ] S1 — Waiting heals
+### - [x] S1 — Waiting heals
 
 - Files: `crates/ash-sim/src/{lib,world,action,combat,death,effect,perception}.rs`,
   `crates/ash-sim/src/healing.rs` (new),
@@ -283,7 +284,7 @@ verify` runs it.
     waiting time and the time to full hit points of the last turn. A
     change of condition to unhurt shows a healed creature unhurt.
 
-### - [ ] S2 — A death opens an ellipsis
+### - [x] S2 — A death opens an ellipsis
 
 - Files: `crates/ash-sim/src/{world,scheduler,death,effect,perception}.rs`,
   `crates/ash-sim/tests/ellipsis.rs` (new),
@@ -393,7 +394,7 @@ verify` runs it.
   - `cargo xtask accept web_model` — the recorded fixture of a death
     replays in the model, the clock moved on at the arrival.
 
-### - [ ] S3 — A rest repeats the wait
+### - [x] S3 — A rest repeats the wait
 
 - Files: `web/src/rest.ts` (new), `web/src/{main,keys,draw}.ts`,
   `web/tests/rest.test.js` (new).
@@ -425,7 +426,7 @@ verify` runs it.
   - Exit: the human kills the hostile creature, then rests to full hit
     points.
 
-### - [ ] S4 — A threat stops a rest
+### - [x] S4 — A threat stops a rest
 
 - Files: `web/src/rest.ts`, `web/src/draw.ts`, `web/tests/rest.test.js`.
 - Behavior:
