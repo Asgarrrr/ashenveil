@@ -5,7 +5,7 @@ import { draw, type View } from "./draw.js";
 import { Keyboard, REST } from "./keys.js";
 import { PerceivedWorld } from "./model.js";
 import { type Action, decodeServerMessage, encodeCommand, encodeHello, loadCodec } from "./protocol.js";
-import { order, type Rest, stopOf } from "./rest.js";
+import { order, type Rest, type Stop, stopOf } from "./rest.js";
 
 /** `cargo xtask play` starts the server here (`xtask/src/play.rs`). */
 const SERVER = "ws://127.0.0.1:8001";
@@ -27,6 +27,7 @@ const token = resumeToken();
 const keyboard = new Keyboard();
 let socket: WebSocket | undefined;
 let rest: Rest | undefined;
+let stopped: Stop | undefined;
 
 connect();
 document.addEventListener("keydown", (event) => {
@@ -37,12 +38,15 @@ document.addEventListener("keydown", (event) => {
     // repeats, so no other key repeats during a rest.
     return;
   }
+  // H9: the page shows why the last rest stopped until the next key.
+  const shown = stopped;
+  stopped = undefined;
   if (rest !== undefined) {
     // H9: any key stops the rest, and does nothing else.
     rest = undefined;
   } else if (answers(keyboard.press(event))) {
     event.preventDefault();
-  } else if (keyboard.attacking === attacking) {
+  } else if (keyboard.attacking === attacking && shown === undefined) {
     // The status shows the armed attack. A redraw rebuilds the lists and
     // drops a text selection, so a key that changes nothing redraws nothing.
     return;
@@ -79,7 +83,8 @@ function restAtTurn(): void {
   if (rest === undefined) {
     return;
   }
-  if (stopOf(world, rest) === undefined) {
+  stopped = stopOf(world, rest);
+  if (stopped === undefined) {
     answerTurn(rest.character, { kind: "wait" });
   } else {
     rest = undefined;
@@ -112,6 +117,7 @@ function connect(): void {
     // H9: a rest ends with its connection. No turn is open without one: the
     // greeting of the next connection sends the open turn again.
     rest = undefined;
+    stopped = undefined;
     world.offers = [];
     redraw();
     // The server answers a quarantined world, or a taken character, the
@@ -124,7 +130,7 @@ function connect(): void {
 }
 
 function redraw(): void {
-  draw(view, world, socket !== undefined, keyboard.attacking, rest !== undefined);
+  draw(view, world, socket !== undefined, keyboard.attacking, rest !== undefined, stopped);
 }
 
 /** The token of this browser's world, chosen once and kept. */

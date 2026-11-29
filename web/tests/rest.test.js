@@ -321,7 +321,7 @@ test("a rest from 7 of 10 sends one wait per turn, and none once the model holds
     page.socket.receive(turn);
   }
   assert.deepEqual(page.socket.sent, [hello(0), ...Array(60).fill(waitOf(CHARACTER))]);
-  assert.doesNotMatch(page.status, /rest/i);
+  assert.equal(page.status, "Rest stopped: full hit points.");
 
   // The rest is over: the next key is a command again.
   page.press("KeyS");
@@ -367,8 +367,8 @@ test("a key that stops a rest sends no command for the turn the rest answered", 
 
 test("no rest is open at the maximum hit points", async () => {
   const page = await openPage(greeting(10));
-  // H10: the actions show no rest.
-  assert.deepEqual(page.actions, ["wait: 50", "move east: 100"]);
+  // H10: the actions show why no rest is open.
+  assert.deepEqual(page.actions, ["wait: 50", "move east: 100", "no rest: full hit points"]);
   page.press("KeyR");
   assert.doesNotMatch(page.status, /rest/i);
   // No rest took the next key: it waits.
@@ -459,9 +459,9 @@ test("a rest stops at the turn of the stranger of its character", async () => {
   const page = await openPage(beforeTheDeath);
   page.press("KeyR");
   page.socket.receive(...theDeathAndTheStranger);
-  // R14: the rest sends no wait of another character.
+  // R14: the rest sends no wait of another character. The lethal hit stopped it.
   assert.deepEqual(page.socket.sent, [hello(0), waitOf(CHARACTER)]);
-  assert.doesNotMatch(page.status, /rest/i);
+  assert.equal(page.status, "Rest stopped: an attack on the character.");
   // It is over: the next key waits, for the stranger.
   page.press("KeyS");
   assert.deepEqual(page.socket.sent, [hello(0), waitOf(CHARACTER), waitOf(2)]);
@@ -531,7 +531,7 @@ test("a held rest key orders no rest after its rest stops", async () => {
   page.socket.receive(...theDeathAndTheStranger);
   page.press("KeyR", { repeat: true });
 
-  assert.doesNotMatch(page.status, /rest/i);
+  assert.equal(page.status, "Rest stopped: an attack on the character.");
   assert.deepEqual(page.socket.sent, [hello(0), waitOf(CHARACTER)]);
 });
 

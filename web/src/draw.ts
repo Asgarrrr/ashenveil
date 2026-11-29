@@ -3,7 +3,7 @@
 
 import type { PerceivedWorld } from "./model.js";
 import type { Action, Condition, Outcome, PerceivedChange, PerceivedEntity } from "./protocol.js";
-import { closedBy } from "./rest.js";
+import { closedBy, type Stop } from "./rest.js";
 
 const TILE = 32;
 
@@ -20,6 +20,7 @@ export interface View {
 /**
  * `attacking`: the attack key is armed, and the next direction key strikes.
  * `resting`: a rest repeats the wait (H8).
+ * `stopped`: why the last rest stopped at a turn, until the next key (H9).
  */
 export function draw(
   view: View,
@@ -27,9 +28,10 @@ export function draw(
   connected: boolean,
   attacking: boolean,
   resting: boolean,
+  stopped: Stop | undefined,
 ): void {
   drawMap(view.map, world);
-  view.status.textContent = status(world, connected, attacking, resting);
+  view.status.textContent = status(world, connected, attacking, resting, stopped);
   view.clock.textContent = String(world.time);
   view.entities.replaceChildren(
     ...[...world.entities.values()].map((perceived) => item(entityLine(world, perceived))),
@@ -128,18 +130,35 @@ export function drawMap(canvas: HTMLCanvasElement, world: PerceivedWorld): void 
   }
 }
 
+/** Why a rest stopped, or why none is open (H9, H10). */
+const STOPS: Record<Stop, string> = {
+  turn: "no wait offered",
+  full_hit_points: "full hit points",
+  within_reach: "a hostile creature within reach",
+  attacked: "an attack on the character",
+  disposition: "a change of disposition",
+};
+
 /**
- * H10: an open rest, with the time to full hit points of the turn the
- * player orders it at.
+ * H10: at a turn, an open rest with the time to full hit points of the
+ * turn the player orders it at, or why none is open.
  */
 function restLine(world: PerceivedWorld): string[] {
   const numbers = world.healingNumbers;
-  return closedBy(world) === undefined && numbers !== undefined
-    ? [`rest: ${numbers.timeToFullHitPoints} to full hit points`]
-    : [];
+  const closed = closedBy(world);
+  if (closed === "turn" || numbers === undefined) {
+    return [];
+  }
+  return [closed === undefined ? `rest: ${numbers.timeToFullHitPoints} to full hit points` : `no rest: ${STOPS[closed]}`];
 }
 
-function status(world: PerceivedWorld, connected: boolean, attacking: boolean, resting: boolean): string {
+function status(
+  world: PerceivedWorld,
+  connected: boolean,
+  attacking: boolean,
+  resting: boolean,
+  stopped: Stop | undefined,
+): string {
   switch (world.ended) {
     case "quarantined":
       return "This world broke a rule of the simulation and is in quarantine.";
@@ -154,6 +173,9 @@ function status(world: PerceivedWorld, connected: boolean, attacking: boolean, r
       }
       if (resting) {
         return "Resting: any key stops.";
+      }
+      if (stopped !== undefined) {
+        return `Rest stopped: ${STOPS[stopped]}.`;
       }
       return world.refused ? "Refused: nothing happened." : "";
   }
