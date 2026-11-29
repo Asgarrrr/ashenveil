@@ -7,6 +7,7 @@ use alloc::vec::Vec;
 use ash_core::entity::EntityId;
 use ash_core::time::ActionCost;
 
+use crate::combat::{self, Health};
 use crate::controller::Controller;
 use crate::effect::Effect;
 use crate::world::World;
@@ -28,18 +29,41 @@ pub(crate) fn default_healing_time(controller: Controller) -> u64 {
 /// perceives its new hit points, and the others its new condition, as
 /// after a hit. At the maximum, nothing changes.
 pub(crate) fn waited(world: &World, entity: EntityId, cost: ActionCost) -> Vec<Effect> {
-    let _ = cost;
-    alloc::vec![Effect::Heal {
+    let before = world.health(entity);
+    if before.current >= before.max {
+        return Vec::new();
+    }
+    let healing_time = world.healing_time(entity);
+    let Some(mut waiting_time) = world.waiting_time(entity).checked_add(cost.units()) else {
+        ash_core::invariant!("the waiting time of {entity:?} overflows")
+    };
+    let mut health = before;
+    // Each turn of the loop gains one hit point, so it ends at the maximum.
+    while health.current < health.max && waiting_time >= healing_time {
+        waiting_time = waiting_time.saturating_sub(healing_time);
+        health.current = health.current.saturating_add(1);
+    }
+    let mut effects = alloc::vec![Effect::Heal {
         entity,
-        health: world.health(entity),
-        waiting_time: world.waiting_time(entity),
-    }]
+        health,
+        waiting_time,
+    }];
+    if health != before {
+        effects.extend(combat::perceived_health(world, entity, before, health));
+    }
+    effects
 }
 
 /// H10: the time units of waiting that bring `entity` to its maximum hit
 /// points: the hit points it lacks times its healing time, less its waiting
 /// time. Zero at the maximum.
 pub(crate) fn time_to_full_hit_points(world: &World, entity: EntityId) -> u64 {
-    let _ = (world, entity);
-    0
+    let Health { current, max } = world.health(entity);
+    let lacking = u64::from(max.saturating_sub(current));
+    let Some(full) = lacking.checked_mul(world.healing_time(entity)) else {
+        ash_core::invariant!("the time to full hit points of {entity:?} overflows")
+    };
+    // The remainder a wait keeps at the maximum can pass what a later hit
+    // takes (H4, H5): the next wait then gives every hit point lacking.
+    full.saturating_sub(world.waiting_time(entity))
 }

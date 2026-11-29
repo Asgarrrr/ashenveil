@@ -3,9 +3,9 @@
 //! Nothing here can carry another entity's speed, cost or next turn (R18):
 //! only the awaited entity's own costs and healing numbers, sent to its
 //! controller (R9, H7). A disposition and a condition are kinds, never
-//! numbers. The server sends
-//! hit points to their own character alone, in its snapshot and in a
-//! perceived change (A9); these types do not enforce it.
+//! numbers. The server sends hit points to their own character alone, in
+//! its snapshot and in a perceived change (A9); these types do not enforce
+//! it.
 
 use alloc::vec::Vec;
 
@@ -97,8 +97,9 @@ pub enum ChangeKind {
     /// The entity died and left the world (A8). Its lethal hit is the change
     /// before, at the same time.
     Death,
-    /// A hit left the entity in another condition (A10). That hit is the
-    /// change before, at the same time.
+    /// A hit or a wait left the entity in another condition (A10, H6). That
+    /// hit, or that wait and the hit points it gave, are the changes before,
+    /// at the same time.
     Condition(Condition),
     /// A character's attack left the creature in this disposition (A4): the
     /// last change of that attack, at the same time (A11).
@@ -107,8 +108,8 @@ pub enum ChangeKind {
     /// follows: the change after that death (D10). It is the first change
     /// the stranger perceives (D11).
     Arrival(TilePosition),
-    /// A hit left the character with these hit points (A9): the change
-    /// after that hit, at the same time, before any change of condition
+    /// A hit or a wait left the character with these hit points (A9, H6):
+    /// the change after it, at the same time, before any change of condition
     /// (A11).
     HitPoints { current: u32, max: u32 },
 }

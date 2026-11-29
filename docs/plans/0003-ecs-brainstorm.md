@@ -151,6 +151,10 @@ corpse is the explicit key of the order of the deaths (ADR 0001, point
 2026-11-28, spec 0003 S3: the stranger of each dead character is saved
 (D6). The seed and the command log replay it: it is no replay input.
 
+2026-11-29, spec 0004 S1: the healing time and the waiting time of each
+entity are saved, in the stores (H2, H4). The time to full hit points is
+derivable: the turn computes it from the hit points and both times.
+
 - A test restores a world while it awaits a controller. The next offers
   and the order of perceived changes must match the original run (R19).
 - A new field must be classified before it merges. Any in-flight exchange
