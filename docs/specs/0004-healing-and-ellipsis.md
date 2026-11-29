@@ -559,3 +559,30 @@ Choices behind the rows:
   whole list of the provoked creature's strikes on the stranger, the D8
   claim of the crowd test, and per-creature spans in place of raw change
   counts.
+- 2026-11-29, recorded (found in S3): `web/index.html` joins the S3 files:
+  it holds the key help, and the R line names the rest key there.
+- 2026-11-29, recorded (found in S3): a rest also stops at a turn that does
+  not offer the wait, and at a turn of another character, such as the
+  stranger of a character that died during the rest. The first only guards
+  against a broken server: R14 always offers the wait.
+- 2026-11-29, recorded (found in S3, challenge): a closed connection clears
+  the offers. Neither a rest nor a command is open without a connection,
+  and the greeting of the next connection sends the open turn again. Before
+  this, the page kept the offers of a closed connection and showed the rest
+  line beside "Connecting…".
+- 2026-11-29, recorded (found in S3): the `rest` target drives the whole
+  page (`build/main.js` on a fake document and a fake socket), not
+  `rest.ts` alone: the close and key claims live in `main.ts`. Its server
+  messages come from a hand encoder, held to the recorded fixtures by a
+  round-trip test, so a wire change fails it.
+- 2026-11-29, recorded (found in S3): "any key during a rest stops it"
+  means a new press. A repeat of the rest key neither stops a rest nor
+  orders one: an order or a stop needs a new press. Repeats of command
+  keys still send their commands. The key that stops a rest keeps its
+  default in the browser: Cmd+R still reloads.
+- 2026-11-29, recorded (found in S3, review and bug injection): the
+  implementer's own 15 injected bugs all failed the tests, yet 17 of 45
+  bugs from an independent pass passed them, among them a maximum
+  hard-coded to 10, the hit points of the wrong entity, a rest that
+  follows the stranger, a computed rest line and an attack key that let R
+  order a rest. A fix batch adds a test for each, each red on its bug.

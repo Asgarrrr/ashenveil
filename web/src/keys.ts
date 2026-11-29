@@ -1,7 +1,7 @@
-// The keys of the commands: the eight moves, wait (R4), and the attack key
-// followed by a direction (A3). Keys are matched by physical position
-// (`KeyboardEvent.code`), so the letter block keeps its compass shape on
-// AZERTY as on QWERTY.
+// The keys of the commands: the eight moves, wait (R4), the attack key
+// followed by a direction (A3), and the order of a rest (H8). Keys are
+// matched by physical position (`KeyboardEvent.code`), so the letter block
+// keeps its compass shape on AZERTY as on QWERTY.
 
 import type { Action, Direction } from "./protocol.js";
 
@@ -10,6 +10,9 @@ const wait: Action = { kind: "wait" };
 
 /** The key that turns the next direction key into an attack toward it. */
 const ATTACK = "KeyF";
+
+/** The key that orders a rest (H8). A rest is no action: `press` names it. */
+export const REST = "KeyR";
 
 /** Row by row from the north-west: letter block, numpad, command. */
 const COMPASS: [string, string, Action][] = [
@@ -42,14 +45,15 @@ export class Keyboard {
   attacking = false;
 
   /**
-   * The command the press `key` completes, if any. After the attack key, a
-   * direction key attacks toward its direction; any other key cancels.
+   * The command the press `key` completes, or the order of a rest, if any.
+   * After the attack key, a direction key attacks toward its direction; any
+   * other key cancels.
    *
    * A key pressed with a modifier is a shortcut of the browser. It completes
    * no command and cancels the attack: Cmd+F or Ctrl+F, then a direction,
    * would strike with no purpose (A3).
    */
-  press(key: Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey" | "altKey">): Action | undefined {
+  press(key: Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey" | "altKey">): Action | "rest" | undefined {
     if (key.metaKey || key.ctrlKey || key.altKey) {
       this.attacking = false;
       return undefined;
@@ -60,7 +64,7 @@ export class Keyboard {
     }
     const command = COMMANDS.get(key.code);
     if (!this.attacking) {
-      return command;
+      return key.code === REST ? "rest" : command;
     }
     this.attacking = false;
     return command?.kind === "move" ? { kind: "attack", direction: command.direction } : undefined;

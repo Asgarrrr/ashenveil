@@ -1,10 +1,11 @@
 // The page: connects to the server, feeds every message to the model, sends
-// the command of each key, and redraws.
+// the command of each key and each wait of a rest, and redraws.
 
 import { draw, type View } from "./draw.js";
-import { Keyboard } from "./keys.js";
+import { Keyboard, REST } from "./keys.js";
 import { PerceivedWorld } from "./model.js";
-import { decodeServerMessage, encodeCommand, encodeHello, loadCodec } from "./protocol.js";
+import { type Action, decodeServerMessage, encodeCommand, encodeHello, loadCodec } from "./protocol.js";
+import { goesOn, order, type Rest } from "./rest.js";
 
 /** `cargo xtask play` starts the server here (`xtask/src/play.rs`). */
 const SERVER = "ws://127.0.0.1:8001";
@@ -25,26 +26,65 @@ const view: View = {
 const token = resumeToken();
 const keyboard = new Keyboard();
 let socket: WebSocket | undefined;
+let rest: Rest | undefined;
 
 connect();
 document.addEventListener("keydown", (event) => {
   const attacking = keyboard.attacking;
-  const action = keyboard.press(event);
-  // R14: only an offered action is sent, so none is refused.
-  if (action === undefined || world.controlled === undefined || world.costOf(action) === undefined) {
-    // The status shows the armed attack. A redraw rebuilds the lists and
-    // drops a text selection, so a key that changes nothing redraws nothing.
-    if (keyboard.attacking !== attacking) {
-      redraw();
-    }
+  if (event.repeat && event.code === REST) {
+    // H9: a held rest key repeats no choice. Its repeat neither stops the
+    // rest it ordered nor orders one after a stop. Only the last key pressed
+    // repeats, so no other key repeats during a rest.
     return;
   }
-  event.preventDefault();
-  socket?.send(encodeCommand(world.controlled, action));
-  // A second key before the next turn must not send a command for this one.
-  world.offers = [];
+  if (rest !== undefined) {
+    // H9: any key stops the rest, and does nothing else.
+    rest = undefined;
+  } else if (answers(keyboard.press(event))) {
+    event.preventDefault();
+  } else if (keyboard.attacking === attacking) {
+    // The status shows the armed attack. A redraw rebuilds the lists and
+    // drops a text selection, so a key that changes nothing redraws nothing.
+    return;
+  }
   redraw();
 });
+
+/** True when the key `pressed` answered the turn: a command, or a rest's first wait. */
+function answers(pressed: Action | "rest" | undefined): boolean {
+  if (pressed === "rest") {
+    rest = order(world);
+    restAtTurn();
+    return rest !== undefined;
+  }
+  // R14: only an offered action is sent, so none is refused.
+  if (pressed === undefined || world.controlled === undefined || world.costOf(pressed) === undefined) {
+    return false;
+  }
+  answerTurn(world.controlled, pressed);
+  return true;
+}
+
+/**
+ * Sends `action` for the awaited `entity`, and closes its offers: a second
+ * key before the next turn must not send a command for this one.
+ */
+function answerTurn(entity: number, action: Action): void {
+  socket?.send(encodeCommand(entity, action));
+  world.offers = [];
+}
+
+/** H8, H9: at a turn, the rest sends one more wait, or stops. */
+function restAtTurn(): void {
+  if (rest === undefined) {
+    return;
+  }
+  if (goesOn(world, rest)) {
+    answerTurn(rest.character, { kind: "wait" });
+  } else {
+    rest = undefined;
+  }
+}
 
 function connect(): void {
   const opened = new WebSocket(SERVER);
@@ -62,10 +102,17 @@ function connect(): void {
       return;
     }
     world.apply(message);
+    if (message.kind === "awaited") {
+      restAtTurn();
+    }
     redraw();
   };
   opened.onclose = () => {
     socket = undefined;
+    // H9: a rest ends with its connection. No turn is open without one: the
+    // greeting of the next connection sends the open turn again.
+    rest = undefined;
+    world.offers = [];
     redraw();
     // The server answers a quarantined world, or a taken character, the
     // same way on every reconnect.
@@ -77,7 +124,7 @@ function connect(): void {
 }
 
 function redraw(): void {
-  draw(view, world, socket !== undefined, keyboard.attacking);
+  draw(view, world, socket !== undefined, keyboard.attacking, rest !== undefined);
 }
 
 /** The token of this browser's world, chosen once and kept. */
