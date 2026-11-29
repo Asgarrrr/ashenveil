@@ -47,8 +47,10 @@ to it: the rest stops, and the player chooses again.
    hit points are at the maximum; a hostile creature stands where it can
    attack the character (attack, rule 3); an attack, hit or miss, struck
    the character since the rest began; a creature changed disposition
-   since the rest began. The player can stop a rest at any time. A rest
-   ends with the connection that ordered it.
+   since the rest began. When several hold, the page names one, the first
+   of: an attack on the character, a change of disposition, full hit
+   points, a hostile creature within reach. The player can stop a rest at
+   any time. A rest ends with the connection that ordered it.
 10. A rest is open to a character below its maximum hit points that no
     hostile creature can attack. Before ordering it, the player sees the
     time to full hit points.
