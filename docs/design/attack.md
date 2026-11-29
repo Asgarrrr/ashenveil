@@ -4,7 +4,9 @@ Status: approved by the human on 2026-11-22. Brainstorm:
 `docs/plans/0004-attack-brainstorm.md`. Amended on 2026-11-27: creatures
 strike back, and an attacked neutral creature becomes hostile (rules 4, 8,
 9, 11, 13 and 14). Brainstorm:
-`docs/plans/0005-riposte-and-death-brainstorm.md`.
+`docs/plans/0005-riposte-and-death-brainstorm.md`. Amended on 2026-11-29:
+healing raises hit points (rules 9 and 11). Brainstorm:
+`docs/plans/0007-cost-of-death-brainstorm.md`.
 
 ## Pillars served
 
@@ -50,7 +52,8 @@ player must choose the attack action on purpose.
 8. At zero hit points, the entity dies (death design).
 9. The character sees its own hit points as a number. When a hit lowers
    them and the character lives, it perceives the new number right after
-   the hit. It never perceives its own condition.
+   the hit. When healing raises them, it perceives the new number right
+   after the wait (healing, rule 6). It never perceives its own condition.
 10. The character perceives another entity's condition, never its hit
     points: unhurt at full, wounded below full, badly wounded below half,
     dying below a quarter.
@@ -61,7 +64,8 @@ player must choose the attack action on purpose.
     to its target: the death, or else the new hit points that a struck
     character perceives (rule 9) and the change of condition that the
     others perceive. Then the change of disposition. A creature that dies
-    of the attack does not change disposition.
+    of the attack does not change disposition. Healing orders its own
+    changes (healing, rule 6).
 12. The player never sees the odds of a hit as a number.
 13. A hostile creature attacks a character on an adjacent tile. With
     several adjacent characters, it picks evenly among them. With none, it
@@ -90,7 +94,6 @@ player must choose the attack action on purpose.
 - Skills, weapons and armor that change the odds or the damage.
 - A qualitative estimate of the odds ("easy blow", "risky", "desperate"):
   it comes once the target's traits matter.
-- Healing.
 
 ## Open questions
 
