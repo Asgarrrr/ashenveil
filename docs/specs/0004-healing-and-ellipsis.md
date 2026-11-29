@@ -576,9 +576,10 @@ Choices behind the rows:
   messages come from a hand encoder, held to the recorded fixtures by a
   round-trip test, so a wire change fails it.
 - 2026-11-29, recorded (found in S3): "any key during a rest stops it"
-  means a new press. The repeat of a held key stops nothing, so the held R
-  that ordered the rest does not end it. The key that stops a rest keeps
-  its default in the browser: Cmd+R still reloads.
+  means a new press. A repeat of the rest key neither stops a rest nor
+  orders one: an order or a stop needs a new press. Repeats of command
+  keys still send their commands. The key that stops a rest keeps its
+  default in the browser: Cmd+R still reloads.
 - 2026-11-29, recorded (found in S3, review and bug injection): the
   implementer's own 15 injected bugs all failed the tests, yet 17 of 45
   bugs from an independent pass passed them, among them a maximum
