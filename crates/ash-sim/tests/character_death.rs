@@ -638,13 +638,20 @@ fn the_death_of_a_character_changes_nothing_else() {
     // D8: during the ellipsis, the strangers of the two characters the
     // hostile creature killed before the victim arrive first, on the start
     // tile and east of it. The victim's stranger takes the next free tile in
-    // row order, south of the start tile. Each of the three, the only
-    // characters left, perceives the three so.
+    // row order, south of the start tile. The three are the only characters
+    // left, and each perceives the three so.
     through_the_ellipsis(&mut world, victim);
     let strangers =
         [north_of_second, west_of_third, victim].map(|dead| stranger_after(&world, dead));
+    let characters: Vec<EntityId> = perception::snapshot(&world, strangers[2])
+        .entities
+        .iter()
+        .filter(|perceived| perceived.disposition.is_none())
+        .map(|perceived| perceived.entity)
+        .collect();
+    assert_eq!(characters, strangers);
     let expected = [START, at(2, 1), at(1, 2)];
-    for viewer in strangers {
+    for viewer in characters {
         let snapshot = perception::snapshot(&world, viewer);
         let positions = strangers.map(|stranger| {
             snapshot
