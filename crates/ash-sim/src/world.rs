@@ -11,7 +11,7 @@ use ash_core::time::Time;
 use crate::action::{self, Action, Offer, Refused};
 use crate::combat::Health;
 use crate::controller::Controller;
-use crate::death::Corpse;
+use crate::death::{self, Corpse};
 use crate::effect::{Effect, Effects};
 use crate::healing;
 use crate::map::Map;
@@ -322,13 +322,26 @@ impl World {
     /// Runs the clock entry by entry. A creature acts at once, as its
     /// controller chooses; the clock stops at the first entity a player
     /// connection controls (R2). The entry of an entity that died is
-    /// dropped: nothing acts and nothing draws (F3).
+    /// dropped: nothing acts and nothing draws (F3). An arrival creates its
+    /// stranger and draws nothing (D9). With no character embodied and no
+    /// arrival pending, no entry would stop the clock: that crashes.
     fn advance(&mut self) {
         loop {
+            let character_embodied = self
+                .entities
+                .iter()
+                .any(|entity| entity.controller == Controller::Player);
+            if !character_embodied && !self.scheduler.has_pending_arrival() {
+                ash_core::invariant!("no character is embodied and no arrival is pending");
+            }
             let entity = match self.turn().1 {
                 Entry::Turn(entity) => entity,
                 Entry::Arrival { dead } => {
-                    ash_core::invariant!("no arrival is scheduled yet, after {dead:?}")
+                    self.apply(Effects {
+                        in_order: death::arrival(self, dead),
+                        rng_after: self.rng.clone(),
+                    });
+                    continue;
                 }
             };
             let effects = match self.lookup(entity) {
@@ -379,6 +392,9 @@ impl World {
                     if self.scheduler.pop().is_none() {
                         ash_core::invariant!("no entity is scheduled");
                     }
+                }
+                Effect::ScheduleArrival { dead, due } => {
+                    self.scheduler.schedule(Entry::Arrival { dead }, due);
                 }
                 Effect::Damage { entity, health } => self.entity_mut(entity).health = health,
                 Effect::Wait {
@@ -1279,6 +1295,140 @@ mod tests {
         assert_eq!(world.waiting_time(character), 10);
         // H10: at the maximum, whatever the waiting time keeps.
         assert_eq!(healing::time_to_full_hit_points(&world, character), 0);
+    }
+
+    /// The character `victim` at 1 hit point of 10, east of the awaited
+    /// character, which strikes it. The first draw of seed 182 hits (A6).
+    fn strike_to_death_at_zero(world: &mut World, victim: EntityId) {
+        assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
+        assert!(!world.is_embodied(victim));
+    }
+
+    /// Every awaited character waits until `done`.
+    fn wait_until(world: &mut World, done: impl Fn(&World) -> bool) {
+        for _ in 0..1000 {
+            if done(world) {
+                return;
+            }
+            assert_eq!(world.submit(Action::Wait), Ok(()));
+        }
+        panic!("not done after 1000 waits");
+    }
+
+    /// D9: `early` became due at 10 000 before the death at zero, the striker
+    /// after it. The arrival comes after the first and before the second,
+    /// and the stranger after both. No action costs 10 000: the end of the
+    /// turn of `early` is written here.
+    #[test]
+    fn an_entity_due_at_the_arrival_before_the_death_comes_before_the_arrival() {
+        let mut world = World::new(182, Speed::new(1));
+        let early = world.awaited();
+        let striker = create(
+            &mut world,
+            1,
+            TilePosition { x: 2, y: 1, z: 0 },
+            Controller::Player,
+            Health::full(Controller::Player),
+            1000,
+        );
+        let dying = Health {
+            current: 1,
+            max: 10,
+        };
+        let victim = create(
+            &mut world,
+            1,
+            TilePosition { x: 3, y: 1, z: 0 },
+            Controller::Player,
+            dying,
+            1000,
+        );
+        world.apply(Effects {
+            in_order: alloc::vec![Effect::EndTurn {
+                due: Time::new(10_000),
+            }],
+            rng_after: world.rng.clone(),
+        });
+        assert_eq!(world.awaited(), striker);
+        strike_to_death_at_zero(&mut world, victim);
+
+        let arrived_and_awaited = |world: &World| {
+            world
+                .stranger_of(victim)
+                .is_some_and(|stranger| world.awaited() == stranger)
+        };
+        wait_until(&mut world, arrived_and_awaited);
+
+        let stranger = world.awaited();
+        let at_the_arrival: Vec<PerceivedChange> = world
+            .perceived_changes
+            .iter()
+            .filter(|change| change.time == Time::new(10_000))
+            .copied()
+            .collect();
+        let change = |entity, kind| PerceivedChange {
+            time: Time::new(10_000),
+            entity,
+            kind,
+        };
+        let waited = ChangeKind::Act(Outcome::Waited);
+        assert_eq!(
+            at_the_arrival,
+            [
+                change(early, waited),
+                change(
+                    stranger,
+                    ChangeKind::Arrival(TilePosition { x: 1, y: 2, z: 0 })
+                ),
+                change(striker, waited),
+            ]
+        );
+    }
+
+    /// D18: the ellipsis reads the numbers of the arriving stranger, 10 hit
+    /// points and a healing time of 1000, never those of the dead
+    /// character: 20 hit points and a healing time of 100.
+    #[test]
+    fn the_ellipsis_lasts_10_000_whatever_the_numbers_of_the_dead_character() {
+        let mut world = World::new(182, Speed::new(1));
+        let east = TilePosition { x: 2, y: 1, z: 0 };
+        let dying = Health {
+            current: 1,
+            max: 20,
+        };
+        let victim = create(&mut world, 1, east, Controller::Player, dying, 100);
+        strike_to_death_at_zero(&mut world, victim);
+
+        wait_until(&mut world, |world| world.stranger_of(victim).is_some());
+
+        let stranger = world.stranger_of(victim).expect("the stranger arrived");
+        assert_eq!(
+            world.perceived_changes_of(stranger).collect::<Vec<_>>(),
+            [PerceivedChange {
+                time: Time::new(10_000),
+                entity: stranger,
+                kind: ChangeKind::Arrival(east),
+            }]
+        );
+    }
+
+    /// With no character embodied and no arrival pending, no entry would
+    /// ever stop the clock.
+    #[test]
+    #[should_panic(expected = "no character is embodied and no arrival is pending")]
+    fn time_with_no_character_and_no_arrival_pending_crashes() {
+        let mut world = World::new(0, Speed::new(1));
+        let character = world.awaited();
+        world.create_entity(
+            Speed::new(2),
+            TilePosition { x: 3, y: 1, z: 0 },
+            Controller::Wander,
+        );
+        world.apply(Effects {
+            in_order: alloc::vec![Effect::Remove { entity: character }],
+            rng_after: world.rng.clone(),
+        });
+        world.advance();
     }
 
     /// A4: a character has no disposition, so no change can name one.

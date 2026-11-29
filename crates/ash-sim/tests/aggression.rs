@@ -514,7 +514,7 @@ fn in_the_skeleton_world_the_creature_kills_the_character_and_strikes_the_strang
     // A8, D2: the lethal hit, then the death, ends the changes of the
     // character. Its corpse lies on its tile.
     let lived: Vec<PerceivedChange> = world.perceived_changes_of(character).collect();
-    let time = world.clock().units();
+    let time = lived.last().expect("the character lived").time.units();
     assert_eq!(
         lived[lived.len() - 2..],
         [
@@ -534,15 +534,15 @@ fn in_the_skeleton_world_the_creature_kills_the_character_and_strikes_the_strang
             .collect::<Vec<_>>()
     );
 
-    // D12: the creature keeps the hit points the character's hit left it,
-    // and its disposition.
+    // D12: the creature keeps its disposition. H4: during the ellipsis it
+    // healed the hit points the character's hit took.
     assert_eq!(
         perceived(&world, stranger, creature),
         PerceivedEntity {
             entity: creature,
             position: world.position(creature),
             disposition: Some(Disposition::Hostile),
-            health: PerceivedHealth::Condition(Condition::Wounded),
+            health: PerceivedHealth::Condition(Condition::Unhurt),
         }
     );
 
@@ -550,12 +550,10 @@ fn in_the_skeleton_world_the_creature_kills_the_character_and_strikes_the_strang
     to(&mut world, stranger);
     wait_for_a_strike(&mut world, creature);
 
-    // D12, A6, A8: the stranger's first hit kills it. Of its 6 hit points,
-    // the character's hit left 3.
-    let hit_by_the_stranger =
-        |world: &World| outcomes_of(world, stranger).contains(&Outcome::Hit(creature));
+    // D12, A6, A8: of its 6 hit points, the stranger's first hit leaves 3,
+    // and its second kills it.
     for _ in 0..MOST_TURNS {
-        if hit_by_the_stranger(&world) {
+        if !world.is_embodied(creature) {
             break;
         }
         let creature_at = world.position(creature);
@@ -564,14 +562,32 @@ fn in_the_skeleton_world_the_creature_kills_the_character_and_strikes_the_strang
         assert_eq!(world.submit(action), Ok(()), "{action:?}");
     }
     let seen: Vec<PerceivedChange> = world.perceived_changes_of(stranger).collect();
-    let hit = seen
+    let hits: Vec<usize> = seen
         .iter()
-        .position(|change| change.kind == ChangeKind::Act(Outcome::Hit(creature)));
-    assert!(hit.is_some(), "the stranger never hit the creature");
-    let hit = hit.expect("asserted above");
+        .enumerate()
+        .filter(|(_, change)| change.kind == ChangeKind::Act(Outcome::Hit(creature)))
+        .map(|(index, _)| index)
+        .collect();
+    let [first_hit, second_hit] = hits[..] else {
+        panic!(
+            "the stranger hit the creature {} times: {seen:?}",
+            hits.len()
+        );
+    };
     assert_eq!(
-        seen.get(hit + 1),
-        Some(&change(seen[hit].time.units(), creature, ChangeKind::Death)),
+        [seen.get(first_hit + 1), seen.get(second_hit + 1)],
+        [
+            Some(&condition(
+                seen[first_hit].time.units(),
+                creature,
+                Condition::Wounded
+            )),
+            Some(&change(
+                seen[second_hit].time.units(),
+                creature,
+                ChangeKind::Death
+            )),
+        ],
         "{seen:?}"
     );
 
@@ -608,17 +624,29 @@ fn a_neutral_creature_that_a_character_provoked_kills_it_and_strikes_its_strange
         perceived(&world, stranger, creature).disposition,
         Some(Disposition::Hostile)
     );
-    // The stranger arrives on the tile of the death, the start tile, and
-    // waits. The creature, due 50 after the death, strikes it (A13).
-    let died = world.clock().units();
-    assert_eq!(world.submit(Action::Wait), Ok(()));
+    // The stranger arrives on the tile of the death, the start tile, 10 000
+    // after it (D18). It waits next to the creature until the creature
+    // strikes it (A13).
+    let died = world
+        .perceived_changes_of(character)
+        .last()
+        .expect("the character lived")
+        .time
+        .units();
+    let arrived = died + 10_000;
+    assert_eq!(world.clock().units(), arrived);
     assert_eq!(
-        world.perceived_changes_of(stranger).collect::<Vec<_>>(),
-        [
-            change(died, stranger, ChangeKind::Arrival(at(1, 1))),
-            act(died, stranger, Outcome::Waited),
-            act(died + 50, creature, Outcome::Hit(stranger)),
-            hit_points(died + 50, stranger, 7),
-        ]
+        world.perceived_changes_of(stranger).next(),
+        Some(change(arrived, stranger, ChangeKind::Arrival(at(1, 1))))
     );
+    wait_for_a_strike(&mut world, creature);
+    let struck = world
+        .perceived_changes_of(stranger)
+        .filter(|change| change.entity == creature)
+        .filter_map(|change| match change.kind {
+            ChangeKind::Act(outcome) if is_attack(outcome) => Some(outcome),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(struck.first(), Some(&Outcome::Hit(stranger)), "{struck:?}");
 }

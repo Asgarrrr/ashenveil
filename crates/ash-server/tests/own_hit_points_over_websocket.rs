@@ -16,6 +16,7 @@ use std::time::Duration;
 
 use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::{Direction, TilePosition};
+use ash_core::time::Time;
 
 use ash_protocol::message::{
     Action, ChangeKind, ClientMessage, Condition, Offer, Outcome, PerceivedChange, ResumeToken,
@@ -312,8 +313,10 @@ fn the_client_perceives_its_own_hit_points_and_the_condition_of_the_character_it
         ]
     );
 
-    // A11, D10: the next hit kills the client's character. The death
-    // follows the lethal hit, with no hit points, then the arrival.
+    // A11, D10: the next hit kills the client's character, at 300. The
+    // death follows the lethal hit, with no hit points, then the arrival,
+    // 10 000 later (D18). D9: the second character, due then, hits the
+    // stranger before its turn, and the stranger perceives its hit points.
     if session.world.stranger_of(first).is_none() {
         session.command(Action::Wait);
     }
@@ -325,24 +328,37 @@ fn the_client_perceives_its_own_hit_points_and_the_condition_of_the_character_it
         .iter()
         .rposition(|change| change.kind == ChangeKind::Act(Outcome::Hit(first)))
         .expect("a lethal hit");
-    let time = all[lethal].time;
+    let (died, arrived) = (Time::new(300), Time::new(10_300));
     assert_eq!(
         all[lethal..],
         [
             PerceivedChange {
-                time,
+                time: died,
                 entity: second,
                 kind: ChangeKind::Act(Outcome::Hit(first)),
             },
             PerceivedChange {
-                time,
+                time: died,
                 entity: first,
                 kind: ChangeKind::Death,
             },
             PerceivedChange {
-                time,
+                time: arrived,
                 entity: stranger,
                 kind: ChangeKind::Arrival(TilePosition { x: 1, y: 1, z: 0 }),
+            },
+            PerceivedChange {
+                time: arrived,
+                entity: second,
+                kind: ChangeKind::Act(Outcome::Hit(stranger)),
+            },
+            PerceivedChange {
+                time: arrived,
+                entity: stranger,
+                kind: ChangeKind::HitPoints {
+                    current: 7,
+                    max: 10
+                },
             },
         ]
     );

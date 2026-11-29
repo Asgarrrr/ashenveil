@@ -287,7 +287,8 @@ pub mod tests {
     /// D10: the arrival reaches the wire on the tile of the stranger, x then
     /// y. On the test entry the stranger always arrives on (1, 1), where no
     /// swap shows. Here the first character, on the start tile, strikes the
-    /// victim east of it until it dies, and the stranger takes (2, 1).
+    /// victim east of it until it dies, then waits through the ellipsis
+    /// (D19), and the stranger takes (2, 1).
     #[test]
     fn the_wire_arrival_names_the_tile_of_the_stranger() {
         let mut world = World::new(0, Speed::new(1));
@@ -299,7 +300,7 @@ pub mod tests {
         while world.stranger_of(victim).is_none() {
             assert!(turns < STRIKE_TURNS, "no death in {STRIKE_TURNS} turns");
             turns += 1;
-            let action = if world.awaited() == striker {
+            let action = if world.awaited() == striker && world.is_embodied(victim) {
                 Action::Attack(Direction::East)
             } else {
                 Action::Wait

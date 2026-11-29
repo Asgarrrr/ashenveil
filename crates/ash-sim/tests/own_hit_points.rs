@@ -27,8 +27,9 @@ use ash_sim::world::World;
 /// A6: the first four draws of seed 2 hit, at 10, 26, 51 and 36 of 100.
 const SEED: u64 = 2;
 
-/// Turns after which a fight that has not ended fails.
-const MOST_TURNS: usize = 100;
+/// Turns after which a fight and the ellipsis after it, 200 waits of the
+/// striker, have not ended fails.
+const MOST_TURNS: usize = 300;
 
 #[test]
 fn the_struck_character_perceives_its_hit_points_and_the_striker_its_condition() {
@@ -43,7 +44,7 @@ fn the_struck_character_perceives_its_hit_points_and_the_striker_its_condition()
         if world.stranger_of(struck).is_some() {
             break;
         }
-        let action = if world.awaited() == striker {
+        let action = if world.awaited() == striker && world.is_embodied(struck) {
             Action::Attack(Direction::East)
         } else {
             Action::Wait
@@ -65,9 +66,13 @@ fn the_struck_character_perceives_its_hit_points_and_the_striker_its_condition()
         |time, current| change(time, struck, ChangeKind::HitPoints { current, max: 10 });
     let condition = |time, condition| change(time, struck, ChangeKind::Condition(condition));
     let death = change(300, struck, ChangeKind::Death);
-    // D8: the striker holds the start tile, and the struck character's tile
-    // is the nearest free one.
-    let arrival = change(300, stranger, ChangeKind::Arrival(east));
+    // D19: the striker waits through the ellipsis. D8, D18: the striker
+    // holds the start tile, and the struck character's tile is the nearest
+    // free one, 10 000 after the death.
+    let through_the_ellipsis = (400..10_300)
+        .step_by(50)
+        .map(|time| change(time, striker, ChangeKind::Act(Outcome::Waited)));
+    let arrival = change(10_300, stranger, ChangeKind::Arrival(east));
 
     // A9, A11: each hit the struck character survives, then its hit points.
     // The lethal hit adds none: the death follows it.
@@ -109,8 +114,11 @@ fn the_struck_character_perceives_its_hit_points_and_the_striker_its_condition()
             waited(250),
             hit(300),
             death,
-            arrival,
         ]
+        .into_iter()
+        .chain(through_the_ellipsis.clone())
+        .chain([arrival])
+        .collect::<Vec<_>>()
     );
     // A11: the world holds both, the hit points right after the hit and
     // before the change of condition.
@@ -134,8 +142,11 @@ fn the_struck_character_perceives_its_hit_points_and_the_striker_its_condition()
             waited(250),
             hit(300),
             death,
-            arrival,
         ]
+        .into_iter()
+        .chain(through_the_ellipsis)
+        .chain([arrival])
+        .collect::<Vec<_>>()
     );
     // D11: the stranger perceives nothing of the hits before its arrival.
     assert_eq!(

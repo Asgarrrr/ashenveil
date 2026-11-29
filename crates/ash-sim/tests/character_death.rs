@@ -111,6 +111,19 @@ fn play(
     panic!("not done after {MOST_TURNS} turns");
 }
 
+/// D18, D19: every character waits, turn after turn, until the stranger of
+/// the dead character `dead` arrives, 10 000 after the death. Each
+/// character waits 200 times at most: 50 each, at speed 1.
+fn through_the_ellipsis(world: &mut World, dead: EntityId) {
+    for _ in 0..10_000 {
+        if world.stranger_of(dead).is_some() {
+            return;
+        }
+        assert_eq!(world.submit(Action::Wait), Ok(()));
+    }
+    panic!("no stranger follows {dead:?} after 10 000 waits");
+}
+
 /// `striker` attacks toward `direction` on each of its turns, and every
 /// other character waits, until `target` dies.
 fn strike_to_death(world: &mut World, striker: EntityId, direction: Direction, target: EntityId) {
@@ -158,46 +171,53 @@ fn a_character_struck_to_death_leaves_a_character_corpse_and_a_stranger_on_the_s
     } = duel(seed);
 
     strike_to_death(&mut world, striker, Direction::West, victim);
+    through_the_ellipsis(&mut world, victim);
     let stranger = stranger_after(&world, victim);
 
     // A6, A9 to A11, R8: the victim waits for 50 and the striker strikes for
     // 100. At a tie, the entity due first acts first. Each hit the victim
-    // survives is followed by its hit points, then its condition. The lethal hit is
-    // followed by the death, then by the arrival of the stranger (D10), at
-    // the same time, and nothing comes after.
+    // survives is followed by its hit points, then its condition. The lethal
+    // hit is followed by the death. D10, D19: the striker waits through the
+    // ellipsis, then the stranger arrives 10 000 after the death, and
+    // nothing comes after.
     let hit = ChangeKind::Act(Outcome::Hit(victim));
     let waited = ChangeKind::Act(Outcome::Waited);
     let hit_points = |current| ChangeKind::HitPoints { current, max: 10 };
-    assert_eq!(
-        world.perceived_changes(),
-        [
-            change(0, victim, waited),
-            change(0, striker, hit),
-            change(0, victim, hit_points(7)),
-            change(0, victim, ChangeKind::Condition(Condition::Wounded)),
-            change(50, victim, waited),
-            change(100, striker, hit),
-            change(100, victim, hit_points(4)),
-            change(100, victim, ChangeKind::Condition(Condition::BadlyWounded)),
-            change(100, victim, waited),
-            change(150, victim, waited),
-            change(200, striker, hit),
-            change(200, victim, hit_points(1)),
-            change(200, victim, ChangeKind::Condition(Condition::Dying)),
-            change(200, victim, waited),
-            change(250, victim, waited),
-            change(300, striker, hit),
-            change(300, victim, ChangeKind::Death),
-            change(300, stranger, ChangeKind::Arrival(START)),
-        ],
-        "seed {seed}"
-    );
+    let through_the_ellipsis = (400..10_300)
+        .step_by(50)
+        .map(|time| change(time, striker, waited));
+    let expected: Vec<PerceivedChange> = [
+        change(0, victim, waited),
+        change(0, striker, hit),
+        change(0, victim, hit_points(7)),
+        change(0, victim, ChangeKind::Condition(Condition::Wounded)),
+        change(50, victim, waited),
+        change(100, striker, hit),
+        change(100, victim, hit_points(4)),
+        change(100, victim, ChangeKind::Condition(Condition::BadlyWounded)),
+        change(100, victim, waited),
+        change(150, victim, waited),
+        change(200, striker, hit),
+        change(200, victim, hit_points(1)),
+        change(200, victim, ChangeKind::Condition(Condition::Dying)),
+        change(200, victim, waited),
+        change(250, victim, waited),
+        change(300, striker, hit),
+        change(300, victim, ChangeKind::Death),
+    ]
+    .into_iter()
+    .chain(through_the_ellipsis)
+    .chain([change(10_300, stranger, ChangeKind::Arrival(START))])
+    .collect();
+    assert_eq!(world.perceived_changes(), expected, "seed {seed}");
 
-    // D6, F2: the world awaits a stranger, at the time of the death, with an
-    // id it never issued before.
+    // D6, F2, D9: the world awaits a stranger, at the time of the arrival,
+    // after the striker due then, with an id it never issued before.
+    assert_eq!(world.awaited(), striker);
+    assert_eq!(world.submit(Action::Wait), Ok(()));
     assert_eq!(world.awaited(), stranger);
     assert!(![victim, striker].contains(&stranger), "{stranger:?}");
-    assert_eq!(world.clock(), Time::new(300));
+    assert_eq!(world.clock(), Time::new(10_300));
 
     // D2, D4: the corpse of the victim says a character, in the snapshot of
     // the striker. D8: the victim died on the start tile and left it free,
@@ -247,7 +267,7 @@ fn a_character_struck_to_death_leaves_a_character_corpse_and_a_stranger_on_the_s
 }
 
 #[test]
-fn an_entity_due_at_the_time_of_the_death_acts_before_the_stranger() {
+fn the_entities_due_at_the_time_of_the_arrival_act_before_the_stranger() {
     // The first character strikes at speed 2, for 50. The victim, east of
     // it, bumps into it for 100. A third character waits for 50. All are due
     // at time zero in creation order (R8).
@@ -273,14 +293,12 @@ fn an_entity_due_at_the_time_of_the_death_acts_before_the_stranger() {
 
     // The fourth hit lands at 150. The victim last bumped at 100, so its
     // own entry is due at 200: a stranger that took that entry would come
-    // later. The third character is due at 150 since its wait at 100.
-    let stranger = stranger_after(&world, victim);
+    // early.
     assert_eq!(
         world.perceived_changes()[seen..],
         [
             change(150, striker, ChangeKind::Act(Outcome::Hit(victim))),
             change(150, victim, ChangeKind::Death),
-            change(150, stranger, ChangeKind::Arrival(at(2, 1))),
         ]
     );
     assert!(
@@ -293,23 +311,35 @@ fn an_entity_due_at_the_time_of_the_death_acts_before_the_stranger() {
         world.perceived_changes()
     );
 
-    // D9, R8: the third character was due at the time of the death before
-    // the stranger arrived. It acts first.
-    assert_eq!((world.awaited(), world.clock()), (third, Time::new(150)));
-    let seen = world.perceived_changes().len();
-    assert_eq!(world.submit(Action::Wait), Ok(()));
+    // D9, R8: the third character, then the striker, waited during the
+    // ellipsis and became due at the time of the arrival, 10 000 after the
+    // death. The arrival comes first, then each of them, in that order.
+    through_the_ellipsis(&mut world, victim);
+    let stranger = stranger_after(&world, victim);
+    let seen = world.perceived_changes().len() - 1;
+    for _ in 0..2 {
+        assert_eq!(world.submit(Action::Wait), Ok(()));
+    }
+    let waited = ChangeKind::Act(Outcome::Waited);
     assert_eq!(
         world.perceived_changes()[seen..],
-        [change(150, third, ChangeKind::Act(Outcome::Waited))]
+        [
+            change(10_150, stranger, ChangeKind::Arrival(at(2, 1))),
+            change(10_150, third, waited),
+            change(10_150, striker, waited),
+        ]
     );
 
     // R2: the world then awaits the stranger, still at the time of the
-    // death.
-    assert_eq!((world.awaited(), world.clock()), (stranger, Time::new(150)));
+    // arrival.
+    assert_eq!(
+        (world.awaited(), world.clock()),
+        (stranger, Time::new(10_150))
+    );
 }
 
 #[test]
-fn with_no_other_entity_due_at_the_time_of_the_death_the_world_awaits_the_stranger_at_once() {
+fn with_no_other_entity_due_at_the_time_of_the_arrival_the_world_awaits_the_stranger_at_once() {
     // The striker strikes at speed 2, for 50. The victim, east of it, bumps
     // into it for 100. After the fourth hit, at 150, the striker and the
     // entry of the victim are both due at 200.
@@ -329,18 +359,41 @@ fn with_no_other_entity_due_at_the_time_of_the_death_the_world_awaits_the_strang
         },
         |world| deaths(world).contains(&victim),
     );
+    let changes = world.perceived_changes();
+    assert_eq!(
+        changes[changes.len() - 1..],
+        [change(150, victim, ChangeKind::Death)]
+    );
+
+    // R6: the striker waits for 25 up to 25 before the arrival, then moves
+    // for 50, past it. It leaves the start tile, where the stranger then
+    // arrives (D8).
+    play(
+        &mut world,
+        |_| Action::Wait,
+        |world| world.clock() == Time::new(10_125),
+    );
+    assert_eq!(world.submit(Action::Move(Direction::South)), Ok(()));
     let stranger = stranger_after(&world, victim);
     let changes = world.perceived_changes();
     assert_eq!(
         changes[changes.len() - 2..],
         [
-            change(150, victim, ChangeKind::Death),
-            change(150, stranger, ChangeKind::Arrival(at(2, 1))),
+            change(
+                10_125,
+                striker,
+                ChangeKind::Act(Outcome::Stepped(Direction::South))
+            ),
+            change(10_150, stranger, ChangeKind::Arrival(START)),
         ]
     );
 
-    // D9, R2: the stranger is due at the time of the death, before both.
-    assert_eq!((world.awaited(), world.clock()), (stranger, Time::new(150)));
+    // D9, R2: the stranger is due at the time of the arrival, before the
+    // striker, and before the entry of the victim at 200 would have been.
+    assert_eq!(
+        (world.awaited(), world.clock()),
+        (stranger, Time::new(10_150))
+    );
 }
 
 #[test]
@@ -352,6 +405,7 @@ fn a_stranger_has_the_speed_of_a_character_whatever_the_speed_of_the_dead_or_the
     let striker = world.create_entity(Speed::new(2), at(2, 1), Controller::Player);
 
     strike_to_death(&mut world, striker, Direction::West, victim);
+    through_the_ellipsis(&mut world, victim);
     let stranger = stranger_after(&world, victim);
     play(
         &mut world,
@@ -380,6 +434,7 @@ struct Crowd {
     striker: EntityId,
     west_of_first: EntityId,
     north_of_second: EntityId,
+    west_of_third: EntityId,
     first: EntityId,
     second: EntityId,
     third: EntityId,
@@ -399,13 +454,14 @@ fn crowd(seed: u64) -> Crowd {
     let north_of_second = character(&mut world, 7, 2);
     let second = creature(&mut world, 7, 3);
     let third = creature(&mut world, 7, 4);
-    character(&mut world, 6, 4);
+    let west_of_third = character(&mut world, 6, 4);
     Crowd {
         world,
         victim,
         striker,
         west_of_first,
         north_of_second,
+        west_of_third,
         first,
         second,
         third,
@@ -413,18 +469,12 @@ fn crowd(seed: u64) -> Crowd {
 }
 
 /// What a character perceived before the death of `victim`, with the death
-/// written in: the victim gone, its corpse after the earlier ones, and the
-/// stranger after every other entity (D2, D6).
-fn with_death(
-    mut before: Snapshot,
-    victim: EntityId,
-    stranger: EntityId,
-    tile: TilePosition,
-) -> Snapshot {
+/// written in: the victim gone and its corpse on `tile`, after the earlier
+/// ones (D2). The stranger has not arrived (D7).
+fn with_death(mut before: Snapshot, victim: EntityId, tile: TilePosition) -> Snapshot {
     before
         .entities
         .retain(|perceived| perceived.entity != victim);
-    before.entities.push(unhurt_character(stranger, tile));
     before.corpses.push(corpse(Died::Character, victim, tile));
     before
 }
@@ -438,6 +488,7 @@ fn the_death_of_a_character_changes_nothing_else() {
         striker,
         west_of_first,
         north_of_second,
+        west_of_third,
         first,
         second,
         third,
@@ -493,43 +544,48 @@ fn the_death_of_a_character_changes_nothing_else() {
         |world| !living(world, victim),
     );
     let time = world.perceived_changes()[seen].time;
-    let stranger = stranger_after(&world, victim);
 
-    // The lethal hit, the death and the arrival, then only the waits of the
-    // walled-in creatures due at that time.
+    // The lethal hit and the death, then only the waits of the walled-in
+    // creatures due at that time. D7: no stranger has arrived yet.
     let after = &world.perceived_changes()[seen..];
     assert_eq!(
-        after.get(..3),
+        after.get(..2),
         Some(
             &[
                 change(time.units(), striker, ChangeKind::Act(Outcome::Hit(victim))),
                 change(time.units(), victim, ChangeKind::Death),
-                change(time.units(), stranger, ChangeKind::Arrival(START)),
             ][..]
         )
     );
     assert!(
-        after[3..].iter().all(|change| {
+        after[2..].iter().all(|change| {
             [second, third].contains(&change.entity)
                 && change.kind == ChangeKind::Act(Outcome::Waited)
         }),
         "{after:?}"
     );
+    assert_eq!(world.stranger_of(victim), None);
 
     // D12: the clock, every other entity, its hit points or its condition,
     // its disposition and the earlier corpse stay as each character
-    // perceived them. The stranger arrives on the start tile, where the
-    // victim died.
+    // perceived them.
     assert_eq!(world.clock(), time);
     let viewers: Vec<EntityId> = before.iter().map(|&(viewer, _)| viewer).collect();
-    assert_eq!(viewers.len(), 6, "{viewers:?}");
+    // The hostile creature killed the characters north of it and across
+    // the corner west of the third creature (A3). Their strangers have not
+    // arrived yet (D7): four characters perceive the world.
+    assert_eq!(
+        deaths(&world),
+        [first, north_of_second, west_of_third, victim]
+    );
+    assert_eq!(viewers.len(), 4, "{viewers:?}");
     for (viewer, seen_before) in before {
         if viewer == victim {
             continue;
         }
         assert_eq!(
             perception::snapshot(&world, viewer),
-            with_death(seen_before, victim, stranger, START),
+            with_death(seen_before, victim, START),
             "seen by {viewer:?}"
         );
     }
@@ -597,6 +653,7 @@ fn the_stranger_takes_the_nearest_free_floor_tile_in_row_order() {
         let striker = world.create_entity(Speed::new(1), at(4, 3), Controller::Player);
 
         strike_to_death(&mut world, striker, Direction::South, victim);
+        through_the_ellipsis(&mut world, victim);
 
         let stranger = stranger_after(&world, victim);
         let expected = [at(2, 1), at(1, 2), at(2, 2), at(3, 1)][held];
@@ -623,6 +680,7 @@ fn the_stranger_takes_the_tile_of_the_death_when_it_is_the_nearest_free_one() {
     let striker = world.create_entity(Speed::new(1), at(3, 1), Controller::Player);
 
     strike_to_death(&mut world, striker, Direction::West, victim);
+    through_the_ellipsis(&mut world, victim);
 
     let stranger = stranger_after(&world, victim);
     assert_eq!(world.position(stranger), at(2, 1));
@@ -646,10 +704,12 @@ fn the_stranger_arrives_on_the_start_tile_after_the_first_character_walked_away(
             awaited if awaited == first && world.position(first) != away => {
                 Action::Move(Direction::East)
             }
-            awaited if awaited == striker => Action::Attack(Direction::South),
+            awaited if awaited == striker && world.is_embodied(victim) => {
+                Action::Attack(Direction::South)
+            }
             _ => Action::Wait,
         },
-        |world| deaths(world).contains(&victim),
+        |world| world.stranger_of(victim).is_some(),
     );
 
     assert_eq!(world.position(first), away);
@@ -693,6 +753,7 @@ fn the_stranger_takes_the_tile_fewest_moves_away_not_the_nearest_in_a_straight_l
     let victim = world.create_entity(Speed::new(1), at(7, 3), Controller::Player);
 
     strike_to_death(&mut world, striker, Direction::South, victim);
+    through_the_ellipsis(&mut world, victim);
 
     // (6, 2) is the nearest free tile in a straight line. R11 forbids the
     // diagonal past the wall at (5, 2), so it is 6 moves away, as (7, 1)
@@ -711,30 +772,39 @@ fn a_stranger_dies_in_turn_and_a_second_stranger_arrives() {
             striker,
         } = duel(seed);
         strike_to_death(&mut world, striker, Direction::West, victim);
+        through_the_ellipsis(&mut world, victim);
         let first = stranger_after(&world, victim);
         let seen = world.perceived_changes().len();
         strike_to_death(&mut world, striker, Direction::West, first);
+        through_the_ellipsis(&mut world, first);
         (world, victim, striker, first, seen)
     };
-    let (world, victim, striker, first, seen) = run();
+    let (mut world, victim, striker, first, seen) = run();
 
     // D13: the stranger dies like any character. Its lethal hit is followed
-    // by its death and the arrival of its own stranger, at the same time.
+    // by its death, the waits of the striker through the ellipsis, then the
+    // arrival of its own stranger, 10 000 after the death.
     let second = stranger_after(&world, first);
     let lethal = world
         .perceived_changes()
         .iter()
         .rposition(|change| change.kind == ChangeKind::Act(Outcome::Hit(first)))
         .expect("the striker hit the stranger");
-    let time = world.perceived_changes()[lethal].time;
-    assert_eq!(
-        world.perceived_changes()[lethal..],
-        [
-            change(time.units(), striker, ChangeKind::Act(Outcome::Hit(first))),
-            change(time.units(), first, ChangeKind::Death),
-            change(time.units(), second, ChangeKind::Arrival(START)),
-        ]
-    );
+    let time = world.perceived_changes()[lethal].time.units();
+    let waited = ChangeKind::Act(Outcome::Waited);
+    let expected: Vec<PerceivedChange> = [
+        change(time, striker, ChangeKind::Act(Outcome::Hit(first))),
+        change(time, first, ChangeKind::Death),
+    ]
+    .into_iter()
+    .chain(
+        (time + 100..time + 10_000)
+            .step_by(50)
+            .map(|at| change(at, striker, waited)),
+    )
+    .chain([change(time + 10_000, second, ChangeKind::Arrival(START))])
+    .collect();
+    assert_eq!(world.perceived_changes()[lethal..], expected);
     assert!(lethal >= seen);
     assert_eq!(deaths(&world), [victim, first]);
 
@@ -747,8 +817,17 @@ fn a_stranger_dies_in_turn_and_a_second_stranger_arrives() {
     for (index, id) in ids.iter().enumerate() {
         assert!(!ids[..index].contains(id), "{id:?} is issued twice");
     }
-    assert_eq!((world.awaited(), world.clock()), (second, time));
     assert_eq!(world.position(second), START);
+    // D9: the striker, due at the arrival, comes before the second stranger.
+    assert_eq!(
+        (world.awaited(), world.clock()),
+        (striker, Time::new(time + 10_000))
+    );
+    assert_eq!(world.submit(Action::Wait), Ok(()));
+    assert_eq!(
+        (world.awaited(), world.clock()),
+        (second, Time::new(time + 10_000))
+    );
 
     // D2, D4: both corpses say a character, in the order of the deaths, in
     // the snapshot of the striker.

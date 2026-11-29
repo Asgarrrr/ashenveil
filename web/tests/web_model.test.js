@@ -34,7 +34,8 @@
 // `fixtures/stranger.json`: the test entry of the server, another world
 // with no creature. Entity 1, a character east of entity 0, strikes it on
 // each of its turns. Entity 0 waited until it died, and its stranger,
-// entity 2, arrived on (1, 1). The stranger then moved south.
+// entity 2, arrived on (1, 1) at the end of the ellipsis, 10 000 later.
+// Entity 1 struck the stranger, which then moved south.
 //
 //   012345678
 // 0 #########
@@ -875,21 +876,28 @@ test("after the death of its character, the model shows the stranger, controls i
 });
 
 test("the recorded death of the character hands the client its stranger", () => {
-  // D10: one reply holds the lethal hit, the death, the arrival of the
-  // stranger, its snapshot and its turn.
+  // D10, D18: one reply holds the lethal hit, the death, then the arrival
+  // of the stranger with the clock moved on by the ellipsis, 10 000. D9:
+  // entity 1, due at the arrival, strikes the stranger before its snapshot
+  // and its turn.
   const died = indexOf(stranger, isDeath);
-  const [hit, dies, arrives, seen, turn] = stranger.slice(died - 1, died + 4).map(decodeServerMessage);
-  const { time } = dies.change;
+  const [hit, dies, arrives, struck, numbers, seen, turn] = stranger
+    .slice(died - 1, died + 6)
+    .map(decodeServerMessage);
+  const [time, arrival] = [700, 10_700];
   assert.deepEqual(
-    [hit, dies, arrives].map(({ change }) => change),
+    [hit, dies, arrives, struck, numbers].map(({ change }) => change),
     [
       act(time, 1, { kind: "hit", target: 0 }),
       { kind: "death", time, entity: 0 },
-      { kind: "arrival", time, entity: 2, position: { x: 1, y: 1, z: 0 } },
+      { kind: "arrival", time: arrival, entity: 2, position: { x: 1, y: 1, z: 0 } },
+      act(arrival, 1, { kind: "hit", target: 2 }),
+      { kind: "hit_points", time: arrival, entity: 2, current: 7, max: 10 },
     ],
   );
   assert.equal(seen.kind, "snapshot");
-  assert.deepEqual([turn.kind, turn.entity, turn.time], ["awaited", 2, time]);
+  assert.equal(seen.time, arrival);
+  assert.deepEqual([turn.kind, turn.entity, turn.time], ["awaited", 2, arrival]);
 
   // D6: at the arrival, before the snapshot, the model holds the stranger
   // over the corpse of the character it still controls.
@@ -902,7 +910,8 @@ test("the recorded death of the character hands the client its stranger", () => 
   assert.deepEqual(arrived.corpses, [corpse(1, 1, "character", 0)]);
 
   // D11: then the snapshot of the stranger, whole, and its turn. The
-  // stranger stepped south, and the striker found no one to strike.
+  // stranger stepped south, and the striker found no one to strike. A9:
+  // the stranger holds the hit points its strike left it.
   const world = replay(stranger);
   assert.equal(world.controlled, 2);
   assert.deepEqual(positions(world), [
@@ -911,7 +920,7 @@ test("the recorded death of the character hands the client its stranger", () => 
   ]);
   assert.deepEqual(healths(world), [
     [1, inCondition("unhurt")],
-    [2, hitPoints(10, 10)],
+    [2, hitPoints(7, 10)],
   ]);
   assert.deepEqual(world.corpses, [corpse(1, 1, "character", null)]);
   assert.equal(world.costOf(wait), 50);
@@ -920,14 +929,19 @@ test("the recorded death of the character hands the client its stranger", () => 
   assert.equal(world.log.length, stranger.filter((bytes) => decodeServerMessage(bytes).kind === "perceived").length);
   assert.deepEqual(
     drawn(world).log.lines.filter((line) => /dies|arrives/.test(line)),
-    [`${time}  @ arrives`, `${time}  entity 0 dies`],
+    [`${arrival}  @ arrives`, `${time}  entity 0 dies`],
   );
-  // A9: the hit points were the dead character's, not the stranger's that
-  // `@` now names. The drawn log holds only the newest lines: each line of
-  // the log is drawn here.
+  // A9: the first hit points were the dead character's, the last the
+  // stranger's that `@` now names. The drawn log holds only the newest
+  // lines: each line of the log is drawn here.
   assert.deepEqual(
     world.log.map((change) => logLine(world, change)).filter((line) => /hit points/.test(line)),
-    ["0  entity 0 has 7/10 hit points", "100  entity 0 has 4/10 hit points", "500  entity 0 has 1/10 hit points"],
+    [
+      "0  entity 0 has 7/10 hit points",
+      "100  entity 0 has 4/10 hit points",
+      "500  entity 0 has 1/10 hit points",
+      `${arrival}  @ has 7/10 hit points`,
+    ],
   );
   const [under, ...standing] = glyphs(world);
   assert.equal(under.text, "%");
@@ -1016,8 +1030,9 @@ test("the recorded hits give the character 7, 4 and 1 of 10 hit points, and neve
     "entity 1: unhurt",
   ]);
 
-  // A9: each hit entity 0 survived gave it its hit points, and no change
-  // named a condition: nothing struck entity 1.
+  // A9: each hit entity 0 survived gave it its hit points, then the hit on
+  // its stranger, entity 2, gave it its own. No change named a condition:
+  // nothing struck entity 1.
   const { log } = replay(stranger);
   assert.deepEqual(
     log.filter(({ kind }) => kind === "hit_points").map(({ entity, current, max }) => [entity, current, max]),
@@ -1025,6 +1040,7 @@ test("the recorded hits give the character 7, 4 and 1 of 10 hit points, and neve
       [0, 7, 10],
       [0, 4, 10],
       [0, 1, 10],
+      [2, 7, 10],
     ],
   );
   assert.deepEqual(

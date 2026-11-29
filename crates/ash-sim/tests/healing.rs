@@ -288,6 +288,10 @@ fn a_stranger_arrives_with_the_healing_numbers_of_a_new_character() {
         }
         assert_eq!(pair.world.submit(Action::Attack(Direction::West)), Ok(()));
     }
+    // D19: the second waits through the ellipsis.
+    while pair.world.stranger_of(pair.first).is_none() {
+        assert_eq!(pair.world.submit(Action::Wait), Ok(()));
+    }
     let stranger = pair
         .world
         .stranger_of(pair.first)

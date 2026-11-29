@@ -92,7 +92,8 @@ fn control(
 /// The one rule of a greeting and of a reply, for the controller of
 /// `first`: its changes after the first `seen` (R17, D11), then the
 /// snapshot of the character it drives now, unless it already drove it
-/// (`drove`) (R16), then that character's pending turn (R9).
+/// (`drove`) (R16), then that character's pending turn (R9). During an
+/// ellipsis that character is dead: the changes come alone (D17).
 fn report(
     world: &World,
     first: EntityId,
@@ -101,6 +102,9 @@ fn report(
 ) -> Vec<ServerMessage> {
     let driven = perception::driven(world, first);
     let mut report: Vec<_> = perception::changes_since(world, first, seen).collect();
+    if !world.is_embodied(driven) {
+        return report;
+    }
     if drove != Some(driven) {
         report.push(perception::snapshot(world, driven));
     }
@@ -174,7 +178,11 @@ fn send(socket: &mut Socket, messages: Vec<ServerMessage>) -> Result<(), Gone> {
 
 #[cfg(test)]
 mod tests {
-    use ash_protocol::message::{PerceivedHealth, ResumeToken};
+    use ash_core::entity::Speed;
+    use ash_core::tile::{Direction, TilePosition};
+    use ash_protocol::message::{ChangeKind, PerceivedHealth, ResumeToken};
+    use ash_sim::action::Action as SimAction;
+    use ash_sim::controller::Controller;
 
     use super::*;
     use crate::perception::tests::world_awaiting_another_player;
@@ -211,5 +219,40 @@ mod tests {
             .map(|perceived| perceived.entity)
             .collect();
         assert_eq!(given, [character]);
+    }
+
+    /// D17: during an ellipsis, while the world awaits another character, a
+    /// greeting sends the changes of its controller alone, through the
+    /// death: no snapshot and no turn. No hosted world reaches it: there,
+    /// the whole ellipsis runs inside one command.
+    #[test]
+    fn a_greeting_during_an_ellipsis_sends_the_changes_alone() {
+        let mut world = World::new(0, Speed::new(1));
+        let character = world.awaited();
+        let east = TilePosition { x: 2, y: 1, z: 0 };
+        let striker = world.create_entity(Speed::new(1), east, Controller::Player);
+        for _ in 0..100 {
+            if !world.is_embodied(character) {
+                break;
+            }
+            let action = if world.awaited() == striker {
+                SimAction::Attack(Direction::West)
+            } else {
+                SimAction::Wait
+            };
+            assert_eq!(world.submit(action), Ok(()), "{action:?}");
+        }
+        assert!(!world.is_embodied(character), "the character lives");
+        assert_eq!(world.awaited(), striker);
+
+        let greeting = report(&world, character, 0, None);
+
+        let changes: Vec<ServerMessage> = perception::changes_since(&world, character, 0).collect();
+        assert_eq!(greeting, changes);
+        assert!(
+            matches!(greeting.last(), Some(ServerMessage::Perceived(change))
+                if change.entity == character && change.kind == ChangeKind::Death),
+            "{greeting:?}"
+        );
     }
 }
