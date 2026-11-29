@@ -185,7 +185,7 @@ pub(crate) fn perceived_health(
     entity: EntityId,
     before: Health,
     after: Health,
-) -> Vec<Effect> {
+) -> impl Iterator<Item = Effect> {
     let perceived = |kind| {
         Effect::Perceive(PerceivedChange {
             time: world.clock(),
@@ -193,15 +193,12 @@ pub(crate) fn perceived_health(
             kind,
         })
     };
-    let mut effects = Vec::new();
-    if world.controller(entity) == Controller::Player {
-        let Health { current, max } = after;
-        effects.push(perceived(ChangeKind::HitPoints { current, max }));
-    }
-    if after.condition() != before.condition() {
-        effects.push(perceived(ChangeKind::Condition(after.condition())));
-    }
-    effects
+    let Health { current, max } = after;
+    let hit_points = (world.controller(entity) == Controller::Player)
+        .then(|| perceived(ChangeKind::HitPoints { current, max }));
+    let condition = (after.condition() != before.condition())
+        .then(|| perceived(ChangeKind::Condition(after.condition())));
+    hit_points.into_iter().chain(condition)
 }
 
 #[cfg(test)]
