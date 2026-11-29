@@ -2,7 +2,8 @@
 
 ## Status
 
-Draft.
+Approved (2026-11-29), with its slicing, the readings of the sources and
+the declared gaps, as proposed. S3 and S4 stay two slices.
 
 ## Context
 
