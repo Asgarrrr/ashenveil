@@ -49,7 +49,7 @@ struct Entity {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Stranger {
     dead: EntityId,
-    stranger: EntityId,
+    id: EntityId,
     /// D4, D11: the rank of the first corpse the stranger recognizes: the
     /// count of the corpses at its arrival. It perceived alive only the
     /// entities of the later deaths.
@@ -151,13 +151,13 @@ impl World {
 
     /// The time of the turn being played (R1).
     pub fn clock(&self) -> Time {
-        self.turn().0
+        self.head().0
     }
 
     /// The character whose controller the world waits for. Time stops until
     /// it acts (R2).
     pub fn awaited(&self) -> EntityId {
-        match self.turn().1 {
+        match self.head().1 {
             Entry::Turn(character) => character,
             Entry::Arrival { dead } => {
                 ash_core::invariant!("the arrival after {dead:?} is awaited")
@@ -228,8 +228,8 @@ impl World {
         }
         self.strangers
             .iter()
-            .find(|recorded| recorded.dead == entity)
-            .map(|recorded| recorded.stranger)
+            .find(|stranger| stranger.dead == entity)
+            .map(|stranger| stranger.id)
     }
 
     /// F3: whether `entity` is embodied in this world. An id this world
@@ -302,8 +302,8 @@ impl World {
     pub(crate) fn first_recognized_corpse(&self, character: EntityId) -> Option<u64> {
         self.strangers
             .iter()
-            .find(|recorded| recorded.stranger == character)
-            .map(|recorded| recorded.first_recognized_corpse)
+            .find(|stranger| stranger.id == character)
+            .map(|stranger| stranger.first_recognized_corpse)
     }
 
     /// The state of the world's RNG: test and replay evidence. Every draw
@@ -324,52 +324,52 @@ impl World {
     /// connection controls (R2). The entry of an entity that died is
     /// dropped: nothing acts and nothing draws (F3). An arrival creates its
     /// stranger and draws nothing (D9). With no character embodied and no
-    /// arrival pending, no entry would stop the clock: that crashes.
+    /// arrival pending, no entry would stop the clock: that crashes. Checked
+    /// once: the death of a character schedules its arrival in the same
+    /// effects, so no entry the loop runs can break it.
     fn advance(&mut self) {
+        let character_embodied = self
+            .entities
+            .iter()
+            .any(|entity| entity.controller == Controller::Player);
+        if !character_embodied && !self.scheduler.has_pending_arrival() {
+            ash_core::invariant!("no character is embodied and no arrival is pending");
+        }
         loop {
-            let character_embodied = self
-                .entities
-                .iter()
-                .any(|entity| entity.controller == Controller::Player);
-            if !character_embodied && !self.scheduler.has_pending_arrival() {
-                ash_core::invariant!("no character is embodied and no arrival is pending");
-            }
-            let entity = match self.turn().1 {
-                Entry::Turn(entity) => entity,
-                Entry::Arrival { dead } => {
-                    self.apply(Effects {
-                        in_order: death::arrival(self, dead),
-                        rng_after: self.rng.clone(),
-                    });
-                    continue;
-                }
-            };
-            let effects = match self.lookup(entity) {
-                Lookup::NotEmbodied => Effects {
-                    in_order: alloc::vec![Effect::Unschedule],
+            let effects = match self.head().1 {
+                Entry::Arrival { dead } => Effects {
+                    in_order: death::arrival(self, dead),
                     rng_after: self.rng.clone(),
                 },
-                Lookup::Embodied(row) => {
-                    let controller = self.entities[row].controller;
-                    let perception = Perception::whole_map(self);
-                    let (action, rng) = match controller {
-                        Controller::Player => return,
-                        Controller::Wander => wander::choose(&self.rng, &self.offers_of(entity)),
-                        Controller::Aggression => aggression::choose(
-                            &perception,
-                            entity,
-                            &self.rng,
-                            &self.offers_of(entity),
-                        ),
-                    };
-                    let Ok(effects) = action::resolve(self, &perception, entity, action, &rng)
-                    else {
-                        ash_core::invariant!(
-                            "the {controller:?} of {entity:?} chose a refused action"
-                        )
-                    };
-                    effects
-                }
+                Entry::Turn(entity) => match self.lookup(entity) {
+                    Lookup::NotEmbodied => Effects {
+                        in_order: alloc::vec![Effect::Unschedule],
+                        rng_after: self.rng.clone(),
+                    },
+                    Lookup::Embodied(row) => {
+                        let controller = self.entities[row].controller;
+                        let perception = Perception::whole_map(self);
+                        let (action, rng) = match controller {
+                            Controller::Player => return,
+                            Controller::Wander => {
+                                wander::choose(&self.rng, &self.offers_of(entity))
+                            }
+                            Controller::Aggression => aggression::choose(
+                                &perception,
+                                entity,
+                                &self.rng,
+                                &self.offers_of(entity),
+                            ),
+                        };
+                        let Ok(effects) = action::resolve(self, &perception, entity, action, &rng)
+                        else {
+                            ash_core::invariant!(
+                                "the {controller:?} of {entity:?} chose a refused action"
+                            )
+                        };
+                        effects
+                    }
+                },
             };
             self.apply(effects);
         }
@@ -480,7 +480,7 @@ impl World {
                     };
                     self.strangers.push(Stranger {
                         dead,
-                        stranger: id,
+                        id,
                         first_recognized_corpse,
                     });
                     // The arrival names the id issued here: no rule can.
@@ -504,7 +504,7 @@ impl World {
 
     /// The scheduler's next entry, with its due time: the turn being
     /// played, or an arrival that comes now.
-    pub(crate) fn turn(&self) -> (Time, Entry) {
+    pub(crate) fn head(&self) -> (Time, Entry) {
         match self.scheduler.head() {
             Some(head) => head,
             None => ash_core::invariant!("no entity is scheduled"),
@@ -985,7 +985,7 @@ mod tests {
             }],
             rng_after: world.rng.clone(),
         });
-        assert_eq!(world.turn(), (Time::ZERO, Entry::Turn(mover)));
+        assert_eq!(world.head(), (Time::ZERO, Entry::Turn(mover)));
         let controller = world.controller(mover);
 
         let perception = Perception::whole_map(&world);
@@ -1413,17 +1413,14 @@ mod tests {
     }
 
     /// With no character embodied and no arrival pending, no entry would
-    /// ever stop the clock.
+    /// ever stop the clock. The check comes before any entry runs: it fires
+    /// here before the dropped entry of the character empties the
+    /// scheduler.
     #[test]
     #[should_panic(expected = "no character is embodied and no arrival is pending")]
     fn time_with_no_character_and_no_arrival_pending_crashes() {
         let mut world = World::new(0, Speed::new(1));
         let character = world.awaited();
-        world.create_entity(
-            Speed::new(2),
-            TilePosition { x: 3, y: 1, z: 0 },
-            Controller::Wander,
-        );
         world.apply(Effects {
             in_order: alloc::vec![Effect::Remove { entity: character }],
             rng_after: world.rng.clone(),

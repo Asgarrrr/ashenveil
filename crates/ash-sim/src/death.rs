@@ -78,7 +78,7 @@ pub(crate) fn effects(world: &World, entity: EntityId) -> Vec<Effect> {
 /// would regain all its hit points from zero: its maximum hit points times
 /// its healing time. Today the stranger's: 10 times 1000. Never the
 /// numbers of the dead character.
-pub(crate) fn ellipsis() -> u64 {
+fn ellipsis() -> u64 {
     let full = u64::from(stranger_health().max).checked_mul(stranger_healing_time().get());
     let Some(ellipsis) = full else {
         ash_core::invariant!("the ellipsis outlasts a time")
