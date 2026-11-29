@@ -3,7 +3,7 @@
 
 import type { PerceivedWorld } from "./model.js";
 import type { Action, Condition, Outcome, PerceivedChange, PerceivedEntity } from "./protocol.js";
-import { closedBy, type Stop } from "./rest.js";
+import { openness, type Stop } from "./rest.js";
 
 const TILE = 32;
 
@@ -132,7 +132,6 @@ export function drawMap(canvas: HTMLCanvasElement, world: PerceivedWorld): void 
 
 /** Why a rest stopped, or why none is open (H9, H10). */
 const STOPS: Record<Stop, string> = {
-  turn: "no wait offered",
   full_hit_points: "full hit points",
   within_reach: "a hostile creature within reach",
   attacked: "an attack on the character",
@@ -145,11 +144,11 @@ const STOPS: Record<Stop, string> = {
  */
 function restLine(world: PerceivedWorld): string[] {
   const numbers = world.healingNumbers;
-  const closed = closedBy(world);
-  if (closed === "turn" || numbers === undefined) {
+  const open = openness(world);
+  if (open === undefined || numbers === undefined) {
     return [];
   }
-  return [closed === undefined ? `rest: ${numbers.timeToFullHitPoints} to full hit points` : `no rest: ${STOPS[closed]}`];
+  return [open === "open" ? `rest: ${numbers.timeToFullHitPoints} to full hit points` : `no rest: ${STOPS[open]}`];
 }
 
 function status(

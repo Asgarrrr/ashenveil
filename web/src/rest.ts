@@ -5,11 +5,8 @@
 import { type PerceivedWorld, STEPS } from "./model.js";
 import type { PerceivedEntity } from "./protocol.js";
 
-/**
- * Why a rest stopped before a wait, or why none is open (H9, H10). `turn`:
- * the turn offers no wait of the rest's character (R14).
- */
-export type Stop = "turn" | "full_hit_points" | "within_reach" | "attacked" | "disposition";
+/** Why a rest stopped before a wait, or why none is open (H9, H10). */
+export type Stop = "full_hit_points" | "within_reach" | "attacked" | "disposition";
 
 /** A rest the player ordered: the character whose wait it repeats. */
 export interface Rest {
@@ -19,34 +16,41 @@ export interface Rest {
 }
 
 /**
- * H10: why no rest is open to the awaited character; `undefined` when one
- * is. It reads the hit points the model holds, never a rule of healing.
+ * H10: at a turn of the awaited character, `"open"`, or why no rest is
+ * open. `undefined` with no such turn: no wait offered (R14), or no hit
+ * points of its own in the model. It reads the hit points the model holds,
+ * never a rule of healing.
  */
-export function closedBy(world: PerceivedWorld): Stop | undefined {
+export function openness(world: PerceivedWorld): "open" | Stop | undefined {
   const perceived = world.controlled === undefined ? undefined : world.entities.get(world.controlled);
   if (world.costOf({ kind: "wait" }) === undefined || perceived?.health.kind !== "hit_points") {
-    return "turn";
+    return undefined;
   }
   const { health } = perceived;
   if (health.current >= health.max) {
     return "full_hit_points";
   }
-  return withinReach(world, perceived) ? "within_reach" : undefined;
+  return withinReach(world, perceived) ? "within_reach" : "open";
 }
 
 /** H8: the rest of the awaited character, or `undefined` when none is open. */
 export function order(world: PerceivedWorld): Rest | undefined {
   const character = world.controlled;
-  return character !== undefined && closedBy(world) === undefined
+  return character !== undefined && openness(world) === "open"
     ? { character, since: world.log.length }
     : undefined;
 }
 
 /**
- * H9, R14: at a turn, why `rest` stops before its next wait; `undefined`
- * when it sends one more.
+ * H9, R14: at a turn, `"wait"` when `rest` sends one more, or why it stops.
+ * `undefined` when it ends with no reason to show: the turn is another
+ * character's, such as the stranger of its dead character, which knows
+ * nothing of the past (D11), or it offers no wait.
  */
-export function stopOf(world: PerceivedWorld, rest: Rest): Stop | undefined {
+export function next(world: PerceivedWorld, rest: Rest): "wait" | Stop | undefined {
+  if (world.controlled !== rest.character) {
+    return undefined;
+  }
   const since = world.log.slice(rest.since);
   const attacked = since.some(
     (change) =>
@@ -60,7 +64,8 @@ export function stopOf(world: PerceivedWorld, rest: Rest): Stop | undefined {
   if (since.some((change) => change.kind === "disposition")) {
     return "disposition";
   }
-  return world.controlled === rest.character ? closedBy(world) : "turn";
+  const open = openness(world);
+  return open === "open" ? "wait" : open;
 }
 
 /**

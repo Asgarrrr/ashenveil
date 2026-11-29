@@ -459,9 +459,10 @@ test("a rest stops at the turn of the stranger of its character", async () => {
   const page = await openPage(beforeTheDeath);
   page.press("KeyR");
   page.socket.receive(...theDeathAndTheStranger);
-  // R14: the rest sends no wait of another character. The lethal hit stopped it.
+  // R14: the rest sends no wait of another character. D11: the stranger
+  // knows nothing of the past, so no reason shows.
   assert.deepEqual(page.socket.sent, [hello(0), waitOf(CHARACTER)]);
-  assert.equal(page.status, "Rest stopped: an attack on the character.");
+  assert.equal(page.status, "");
   // It is over: the next key waits, for the stranger.
   page.press("KeyS");
   assert.deepEqual(page.socket.sent, [hello(0), waitOf(CHARACTER), waitOf(2)]);
@@ -531,7 +532,7 @@ test("a held rest key orders no rest after its rest stops", async () => {
   page.socket.receive(...theDeathAndTheStranger);
   page.press("KeyR", { repeat: true });
 
-  assert.equal(page.status, "Rest stopped: an attack on the character.");
+  assert.equal(page.status, "");
   assert.deepEqual(page.socket.sent, [hello(0), waitOf(CHARACTER)]);
 });
 
@@ -658,10 +659,11 @@ for (const [outcome, attacked] of [
 
     assert.deepEqual(page.socket.sent, [hello(0), waitOf(RESTER), waitOf(RESTER)]);
     assert.equal(page.status, "Rest stopped: an attack on the character.");
-    // The next key is a command, and the stop shows no more.
+    // The next key, even one that sends nothing, clears the stop.
+    page.press("KeyP");
+    assert.equal(page.status, "");
     page.press("KeyS");
     assert.deepEqual(page.socket.sent.slice(3), [waitOf(RESTER)]);
-    assert.equal(page.status, "");
   });
 }
 

@@ -5,7 +5,7 @@ import { draw, type View } from "./draw.js";
 import { Keyboard, REST } from "./keys.js";
 import { PerceivedWorld } from "./model.js";
 import { type Action, decodeServerMessage, encodeCommand, encodeHello, loadCodec } from "./protocol.js";
-import { order, type Rest, type Stop, stopOf } from "./rest.js";
+import { next, order, type Rest, type Stop } from "./rest.js";
 
 /** `cargo xtask play` starts the server here (`xtask/src/play.rs`). */
 const SERVER = "ws://127.0.0.1:8001";
@@ -38,19 +38,19 @@ document.addEventListener("keydown", (event) => {
     // repeats, so no other key repeats during a rest.
     return;
   }
-  // H9: the page shows why the last rest stopped until the next key.
-  const shown = stopped;
-  stopped = undefined;
   if (rest !== undefined) {
     // H9: any key stops the rest, and does nothing else.
     rest = undefined;
   } else if (answers(keyboard.press(event))) {
     event.preventDefault();
-  } else if (keyboard.attacking === attacking && shown === undefined) {
-    // The status shows the armed attack. A redraw rebuilds the lists and
-    // drops a text selection, so a key that changes nothing redraws nothing.
+  } else if (keyboard.attacking === attacking && stopped === undefined) {
+    // The status shows the armed attack or a stopped rest. A redraw
+    // rebuilds the lists and drops a text selection, so a key that changes
+    // nothing redraws nothing.
     return;
   }
+  // H9: the status shows why the last rest stopped until the next key.
+  stopped = undefined;
   redraw();
 });
 
@@ -83,11 +83,12 @@ function restAtTurn(): void {
   if (rest === undefined) {
     return;
   }
-  stopped = stopOf(world, rest);
-  if (stopped === undefined) {
+  const decided = next(world, rest);
+  if (decided === "wait") {
     answerTurn(rest.character, { kind: "wait" });
   } else {
     rest = undefined;
+    stopped = decided;
   }
 }
 
