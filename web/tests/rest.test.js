@@ -763,8 +763,10 @@ test("the page reads the reach from the offers, never from adjacency", async () 
   const page = await openPage(
     restGreeting([creature(4, 3, 2, "neutral"), creature(6, 1, 2, "hostile")], [WAIT, attack("east")]),
   );
+  assert.deepEqual(page.actions, ["wait: 50", "attack east: 100", "rest: 3000 to full hit points"]);
   page.press("KeyR");
 
+  assert.equal(page.status, RESTING);
   assert.deepEqual(page.socket.sent, [hello(0), waitOf(RESTER)]);
 });
 
