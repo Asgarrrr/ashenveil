@@ -16,7 +16,7 @@ Seeded from the product decisions in `docs/plans/0000-methodology.md`.
 | Entity | A thing of a world that acts when it is due, at its own speed, under the same rules whatever its controller. Today, a character or a creature. | |
 | Action | What an entity does when it is due. It takes effect at once, and its cost is the time the entity spends before it acts again. Today, move, wait or attack. | |
 | Action cost | The number of time units an action takes: the time its entity spends before it is due again. | |
-| Scheduler | What orders entities by the time they are due. Of two due at the same time, the one that became due first acts first. | |
+| Scheduler | What orders entities and pending arrivals by the time they are due. Of two due at the same time, the one that became due first acts first. | |
 | Controller | What drives an entity: a player connection or the simulation. The player is an entity with a controller, never a global. | |
 | Catch-up | Lazy simulation of the time a world spent unloaded, run when the player returns. | |
 | Quarantine | The state of a world whose simulation violated an invariant. Only that world stops. | |
@@ -47,11 +47,16 @@ Seeded from the product decisions in `docs/plans/0000-methodology.md`.
 | Miss | An attack that does not hit. The attacker still pays the action cost. | |
 | Damage | How much a hit lowers its target's health. Today, a fixed number of hit points. | |
 | Health | The bodily state of an entity. A character knows its own in numbers and perceives another entity's only as a condition. | |
-| Hit points | Today's measure of health: a current and a maximum number. A hit lowers the current number; at zero the entity dies. A character perceives its own as numbers, right after each hit it survives. | HP |
+| Hit points | Today's measure of health: a current and a maximum number. A hit lowers the current number; healing raises it, never above the maximum. At zero the entity dies. A character perceives its own as numbers, right after each hit it survives and each time it regains one. | HP |
+| Healing | An entity regaining hit points. Today, only by waiting. | regen |
+| Healing time | The time units of waiting that give an entity one hit point. Set when the entity is created; a change of controller never changes it. | recovery time |
+| Waiting time | The time units an entity has spent waiting since its last regained hit point. | |
+| Rest | A repetition of the wait that the player orders and the web page carries out, until a threat or full hit points stops it. Not an action. | sleep |
 | Condition | An entity's health as a kind, never a number: unhurt, wounded, badly wounded or dying. All a character perceives of another entity's health. | |
 | Disposition | Whether a creature is hostile or neutral. A character perceives which. A neutral creature that survives a character's attack becomes hostile and stays hostile. | |
 | Death | The end of an entity's embodiment for good: the entity leaves the world and leaves a corpse. Today, at zero hit points. | |
 | Corpse | What a death leaves on the tile where the entity died. Not an entity: it never acts and never blocks. It names the entity that died. | body, remains |
 | Stranger | The new character a controller drives after the character it drove died: a new identity, full hit points, the speed of a character. It knows nothing of the past. | respawn |
-| Arrival | The entry of a stranger into a world, at the time of the death it follows. Every character embodied then perceives it. It is the stranger's first perceived change. | spawn |
+| Arrival | The entry of a stranger into a world, at the end of the ellipsis that follows a death. Every character embodied then perceives it. It is the stranger's first perceived change. | spawn |
+| Ellipsis | The time between a character's death and the moment its controller drives the next character. The world runs; that controller drives nothing and perceives nothing. | respawn timer, cooldown |
 | Outcome | What an action did: today stepped, waited, bumped, hit or missed. A character perceives the outcome, never the action submitted. | |
