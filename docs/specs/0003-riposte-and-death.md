@@ -2,8 +2,9 @@
 
 ## Status
 
-Approved (2026-11-27). The human approved the spec, its slicing and the
-three readings of the sources below, as proposed.
+Delivered (2026-11-29). The human approved S6 and the glossary batch.
+Approved on 2026-11-27, with its slicing and the three readings of the
+sources below, as proposed.
 
 ## Context
 
