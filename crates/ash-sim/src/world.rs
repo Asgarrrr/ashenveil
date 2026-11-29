@@ -1428,6 +1428,32 @@ mod tests {
         world.advance();
     }
 
+    /// D7: with no character embodied, a pending arrival keeps the clock
+    /// running: the stranger arrives when it is due, and the world awaits
+    /// it.
+    #[test]
+    fn with_no_character_embodied_a_pending_arrival_brings_the_stranger() {
+        let mut world = World::new(0, Speed::new(1));
+        let character = world.awaited();
+        world.apply(Effects {
+            in_order: alloc::vec![
+                Effect::Remove { entity: character },
+                Effect::ScheduleArrival {
+                    dead: character,
+                    due: Time::new(10_000),
+                },
+            ],
+            rng_after: world.rng.clone(),
+        });
+
+        world.advance();
+
+        let stranger = world.stranger_of(character);
+        assert!(stranger.is_some(), "no stranger arrived");
+        assert_eq!(world.awaited(), stranger.expect("asserted above"));
+        assert_eq!(world.clock(), Time::new(10_000));
+    }
+
     /// A4: a character has no disposition, so no change can name one.
     #[test]
     #[should_panic(expected = "has no disposition")]
