@@ -31,6 +31,11 @@ let rest: Rest | undefined;
 connect();
 document.addEventListener("keydown", (event) => {
   const attacking = keyboard.attacking;
+  if (rest !== undefined && event.repeat) {
+    // A held key repeats no press: the held key that ordered the rest does
+    // not stop it.
+    return;
+  }
   if (rest !== undefined) {
     // H9: any key stops the rest, and does nothing else.
     rest = undefined;

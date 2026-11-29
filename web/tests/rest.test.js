@@ -511,6 +511,17 @@ test("the rest key during a rest stops it", async () => {
   assert.deepEqual(page.socket.sent, [hello(0), waitOf(CHARACTER)]);
 });
 
+test("a held rest key repeats no press: the rest goes on", async () => {
+  const page = await openPage(greeting(7));
+  page.press("KeyR");
+  page.press("KeyR", { repeat: true });
+  assert.match(page.status, /rest/i);
+  const { changes, turn } = reply(1);
+  page.socket.receive(...changes, turn);
+
+  assert.deepEqual(page.socket.sent, [hello(0), waitOf(CHARACTER), waitOf(CHARACTER)]);
+});
+
 test("a rest ends at the close, so the first key after it is a key again", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const page = await openPage(greeting(7));
