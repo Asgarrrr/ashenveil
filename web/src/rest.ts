@@ -24,10 +24,10 @@ export interface Rest {
  */
 export function closedBy(world: PerceivedWorld): Stop | undefined {
   const perceived = world.controlled === undefined ? undefined : world.entities.get(world.controlled);
-  const health = perceived?.health;
-  if (perceived === undefined || world.costOf({ kind: "wait" }) === undefined || health?.kind !== "hit_points") {
+  if (world.costOf({ kind: "wait" }) === undefined || perceived?.health.kind !== "hit_points") {
     return "turn";
   }
+  const { health } = perceived;
   if (health.current >= health.max) {
     return "full_hit_points";
   }
