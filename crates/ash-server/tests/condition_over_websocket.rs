@@ -131,6 +131,7 @@ fn turn_of<'m>(
         time,
         entity,
         offers,
+        ..
     }) = message
     else {
         panic!("expected the character's turn, got {message:?}");
@@ -220,6 +221,10 @@ fn given_hit_points(message: &ServerMessage) -> Vec<EntityId> {
             time: _,
             entity: _,
             offers,
+            // H7: its own healing numbers, never another entity's.
+            healing_time: _,
+            waiting_time: _,
+            time_to_full_hit_points: _,
         } => {
             // R9: an offer holds an action and the cost of the awaited
             // character, never a hit point.

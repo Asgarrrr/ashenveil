@@ -112,7 +112,18 @@ export type ServerMessage =
       /** In the order of the deaths. */
       corpses: PerceivedCorpse[];
     }
-  | { kind: "awaited"; time: number; entity: number; actions: Offer[] }
+  | {
+      kind: "awaited";
+      time: number;
+      entity: number;
+      actions: Offer[];
+      /** The time units of waiting that give the entity one hit point (H2). */
+      healing_time: number;
+      /** The time units it waited since its last hit point regained (H4). */
+      waiting_time: number;
+      /** The time units of waiting that bring it to its maximum hit points (H10). */
+      time_to_full_hit_points: number;
+    }
   | { kind: "perceived"; change: PerceivedChange }
   | { kind: "refused" }
   | { kind: "quarantined" }

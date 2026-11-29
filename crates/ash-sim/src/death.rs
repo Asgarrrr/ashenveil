@@ -10,6 +10,7 @@ use ash_core::tile::TilePosition;
 use crate::combat::Health;
 use crate::controller::Controller;
 use crate::effect::Effect;
+use crate::healing;
 use crate::perception::{ChangeKind, PerceivedChange};
 use crate::world::{self, World};
 
@@ -58,14 +59,16 @@ pub(crate) fn effects(world: &World, entity: EntityId) -> Vec<Effect> {
         }),
     ];
     if died == Died::Character {
-        // D6, A7: a new character, with all of its hit points. D7: it
-        // arrives at the time of the death.
+        // D6, A7, H2: a new character, with all of its hit points and the
+        // healing time of a character. D7: it arrives at the time of the
+        // death.
         effects.push(Effect::CreateStranger {
             dead: entity,
             time: world.clock(),
             speed: Speed::new(CHARACTER_SPEED),
             position: arrival(world, entity),
             health: Health::full(Controller::Player),
+            healing_time: healing::default_healing_time(Controller::Player),
         });
     }
     effects

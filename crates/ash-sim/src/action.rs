@@ -10,6 +10,7 @@ use ash_core::time::ActionCost;
 
 use crate::combat;
 use crate::effect::{Effect, Effects};
+use crate::healing;
 use crate::perception::{ChangeKind, Outcome, PerceivedChange, Perception};
 use crate::world::World;
 
@@ -128,8 +129,13 @@ pub(crate) fn resolve(
     // A11: what an attack does to its target is perceived after the hit or
     // the miss.
     in_order.extend(combat::struck(world, outcome));
+    let cost = action.cost(world.speed(actor));
+    // H1, H6: only a wait heals, and what it heals is perceived after it.
+    if action == Action::Wait {
+        in_order.extend(healing::waited(world, actor, cost));
+    }
     in_order.push(Effect::EndTurn {
-        due: world.clock().after(action.cost(world.speed(actor))),
+        due: world.clock().after(cost),
     });
     Ok(Effects {
         in_order,

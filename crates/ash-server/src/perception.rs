@@ -2,6 +2,7 @@
 //! perception `ash_sim::perception` computes (R15 to R18), translated.
 
 use ash_core::entity::EntityId;
+use ash_core::time::Time;
 use ash_protocol::message::{
     ChangeKind, Condition, Died, Disposition, Offer, Outcome, PerceivedChange, PerceivedCorpse,
     PerceivedEntity, PerceivedHealth, ServerMessage, Snapshot,
@@ -11,7 +12,7 @@ use ash_sim::controller::Disposition as SimDisposition;
 use ash_sim::death::Died as SimDied;
 use ash_sim::perception::{
     self, ChangeKind as SimKind, Outcome as SimOutcome, PerceivedChange as SimChange,
-    PerceivedHealth as SimHealth,
+    PerceivedHealth as SimHealth, Turn,
 };
 use ash_sim::world::World;
 
@@ -49,19 +50,28 @@ pub fn snapshot(world: &World, character: EntityId) -> ServerMessage {
     })
 }
 
-/// R9: the turn of `character`, for its controller only (R18).
+/// R9, H7, H10: the turn of `character`, with its healing numbers, for its
+/// controller only (R18).
 pub fn awaited(world: &World, character: EntityId) -> Option<ServerMessage> {
-    perception::turn(world, character).map(|offers| ServerMessage::Awaited {
-        time: world.clock(),
+    perception::turn(world, character).map(|turn| turn_to_wire(world.clock(), character, turn))
+}
+
+fn turn_to_wire(time: Time, character: EntityId, turn: Turn) -> ServerMessage {
+    ServerMessage::Awaited {
+        time,
         entity: character,
-        offers: offers
+        offers: turn
+            .offers
             .into_iter()
             .map(|offer| Offer {
                 action: action::to_wire(offer.action),
                 cost: offer.cost,
             })
             .collect(),
-    })
+        healing_time: turn.healing_time,
+        waiting_time: turn.waiting_time,
+        time_to_full_hit_points: turn.time_to_full_hit_points,
+    }
 }
 
 /// D6: the character the controller of `first` drives now: `first`, or the
@@ -180,6 +190,30 @@ pub mod tests {
             awaited(&world, other),
             Some(ServerMessage::Awaited { entity, .. }) if entity == other
         ));
+    }
+
+    /// H7: a turn goes out with the healing numbers it carries. Every
+    /// character of a world has a healing time of 1000 (H2), so this turn
+    /// is built by hand, with the numbers of a creature.
+    #[test]
+    fn a_turn_goes_out_with_its_own_healing_numbers() {
+        let turn = Turn {
+            offers: Vec::new(),
+            healing_time: 100,
+            waiting_time: 25,
+            time_to_full_hit_points: 275,
+        };
+        assert_eq!(
+            turn_to_wire(Time::new(75), EntityId::new(1), turn),
+            ServerMessage::Awaited {
+                time: Time::new(75),
+                entity: EntityId::new(1),
+                offers: Vec::new(),
+                healing_time: 100,
+                waiting_time: 25,
+                time_to_full_hit_points: 275,
+            }
+        );
     }
 
     /// No WebSocket test shows a client every condition of another entity: a

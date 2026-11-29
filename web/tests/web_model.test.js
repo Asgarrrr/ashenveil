@@ -1,6 +1,7 @@
 // Acceptance of spec 0001, slice S6, and of the web part of spec 0002,
-// slices S1 to S4, and of spec 0003, slices S1, S2, S4, S5 and S6: the
-// perceived-world model of the web client, fed through the real WASM codec.
+// slices S1 to S4, of spec 0003, slices S1, S2, S4, S5 and S6, and of spec
+// 0004, slice S1: the perceived-world model of the web client, fed through
+// the real WASM codec.
 // `cargo xtask accept web_model` builds the client, then runs this file with
 // Node's test runner.
 //
@@ -130,6 +131,13 @@ const healths = (world) => [...world.entities.values()].map(({ entity, health })
 /** Where each entity `world` holds stands. */
 const positions = (world) =>
   [...world.entities.values()].map(({ entity, position }) => [entity, position]);
+
+/** The healing numbers of a turn of a character: a healing time of 1000 (H2). */
+const healing = (waiting_time, time_to_full_hit_points) => ({
+  healing_time: 1000,
+  waiting_time,
+  time_to_full_hit_points,
+});
 
 const wait = { kind: "wait" };
 const move = (direction) => ({ kind: "move", direction });
@@ -619,12 +627,12 @@ test("the entity list shows the hit points of the character as numbers, and each
 
   // A9, A10.
   assert.deepEqual(lines(replay(death.slice(0, changed))), [
-    "@: 10/10 hit points",
+    "@: 10/10 hit points (healing time 1000, waiting time 0, 0 to full hit points)",
     "entity 1: unhurt",
     "entity 2: unhurt",
   ]);
   assert.deepEqual(lines(replay(death.slice(0, changed + 1))), [
-    "@: 10/10 hit points",
+    "@: 10/10 hit points (healing time 1000, waiting time 0, 0 to full hit points)",
     "entity 1: wounded",
     "entity 2: unhurt",
   ]);
@@ -668,12 +676,16 @@ test("the page lists each entity the world holds, with its line, and no dead ent
   const listed = (last) => drawn(replay(death.slice(0, last + 1))).entities.lines;
 
   assert.deepEqual(listed(indexOf(death, isConditionChange)), [
-    "@: 10/10 hit points",
+    "@: 10/10 hit points (healing time 1000, waiting time 0, 0 to full hit points)",
     "entity 1: wounded",
     "entity 2: unhurt",
   ]);
   // A8: the page drawn after the death lists the hostile creature no more.
-  assert.deepEqual(listed(indexOf(death, isDeath)), ["@: 4/10 hit points", "entity 2: unhurt"]);
+  // H1: the character moved and attacked, and never waited.
+  assert.deepEqual(listed(indexOf(death, isDeath)), [
+    "@: 4/10 hit points (healing time 1000, waiting time 0, 6000 to full hit points)",
+    "entity 2: unhurt",
+  ]);
 });
 
 test("the page logs a change of condition above its hit", () => {
@@ -799,7 +811,7 @@ test("after the death of its character, the model shows the stranger, controls i
   // point left. Entity 1, a character east of it, strikes it.
   const world = new PerceivedWorld();
   world.apply(snapshot([perceivedEntity(0, 1, 1, null, hitPoints(1, 10)), perceivedEntity(1, 2, 1, null)]));
-  world.apply({ kind: "awaited", time: 0, entity: 0, actions: [{ action: wait, cost: 50 }] });
+  world.apply({ kind: "awaited", time: 0, entity: 0, actions: [{ action: wait, cost: 50 }], ...healing(0, 9000) });
   // D10: the reply to its wait holds the lethal hit, the death, then the
   // arrival of the stranger, entity 2, on the start tile.
   const changes = [
@@ -830,6 +842,7 @@ test("after the death of its character, the model shows the stranger, controls i
       { action: wait, cost: 50 },
       { action: move("south"), cost: 100 },
     ],
+    ...healing(0, 0),
   });
 
   assert.deepEqual([...world.entities.values()], seenByStranger);
@@ -846,7 +859,10 @@ test("after the death of its character, the model shows the stranger, controls i
     "50  entity 1 hits entity 0",
     "0  entity 0 waits",
   ]);
-  assert.deepEqual(page.entities.lines, ["entity 1: unhurt", "@: 10/10 hit points"]);
+  assert.deepEqual(page.entities.lines, [
+    "entity 1: unhurt",
+    "@: 10/10 hit points (healing time 1000, waiting time 0, 0 to full hit points)",
+  ]);
   // The map draws the corpse, then the other character, then the stranger
   // as the controlled entity, over the corpse.
   const [under, other, stranger] = glyphs(world);
@@ -926,7 +942,7 @@ test("a change of hit points replaces the numbers of the character, which shows 
   // east of it, hits it.
   const world = new PerceivedWorld();
   world.apply(snapshot([perceivedEntity(0, 1, 1, null, hitPoints(10, 10)), perceivedEntity(1, 2, 1, null)]));
-  world.apply({ kind: "awaited", time: 0, entity: 0, actions: [{ action: wait, cost: 50 }] });
+  world.apply({ kind: "awaited", time: 0, entity: 0, actions: [{ action: wait, cost: 50 }], ...healing(0, 0) });
   const changes = [
     act(0, 0, { kind: "waited" }),
     act(0, 1, { kind: "hit", target: 0 }),
@@ -948,7 +964,11 @@ test("a change of hit points replaces the numbers of the character, which shows 
   ]);
   assert.deepEqual(world.log, changes);
   const page = drawn(world);
-  assert.deepEqual(page.entities.lines, ["@: 7/10 hit points", "entity 1: unhurt"]);
+  // The healing numbers are those of the last turn, until the next.
+  assert.deepEqual(page.entities.lines, [
+    "@: 7/10 hit points (healing time 1000, waiting time 0, 0 to full hit points)",
+    "entity 1: unhurt",
+  ]);
   assert.deepEqual(page.log.lines, ["0  @ has 7/10 hit points", "0  entity 1 hits @", "0  @ waits"]);
   // A change that names an entity the client does not hold adds none, and
   // its numbers, unlike the character's, land on no one.
@@ -991,7 +1011,10 @@ test("the recorded hits give the character 7, 4 and 1 of 10 hit points, and neve
     [0, hitPoints(7, 10)],
     [1, inCondition("unhurt")],
   ]);
-  assert.deepEqual(drawn(after).entities.lines, ["@: 7/10 hit points", "entity 1: unhurt"]);
+  assert.deepEqual(drawn(after).entities.lines, [
+    "@: 7/10 hit points (healing time 1000, waiting time 0, 0 to full hit points)",
+    "entity 1: unhurt",
+  ]);
 
   // A9: each hit entity 0 survived gave it its hit points, and no change
   // named a condition: nothing struck entity 1.
@@ -1008,6 +1031,43 @@ test("the recorded hits give the character 7, 4 and 1 of 10 hit points, and neve
     log.filter(({ kind }) => kind === "condition"),
     [],
   );
+});
+
+test("the model holds the healing numbers of the last turn, which the page shows beside the hit points", () => {
+  // H7, H10: the turns of the recorded struck character. At full hit
+  // points; then struck to 7 of 10, 3000 to full; then, after one wait of
+  // 50, struck to 4 of 10, 6000 less the 50 waited.
+  const isTurn = (message) => message.kind === "awaited";
+  const turns = stranger.flatMap((bytes, index) => (isTurn(decodeServerMessage(bytes)) ? [index] : []));
+  assert.equal(new PerceivedWorld().healingNumbers, undefined);
+  const held = turns.slice(0, 3).map((turn) => replay(stranger.slice(0, turn + 1)).healingNumbers);
+  assert.deepEqual(held, [
+    { healingTime: 1000, waitingTime: 0, timeToFullHitPoints: 0 },
+    { healingTime: 1000, waitingTime: 0, timeToFullHitPoints: 3000 },
+    { healingTime: 1000, waitingTime: 50, timeToFullHitPoints: 5950 },
+  ]);
+  // The last turn replaces the numbers of the one before.
+  const world = replay(stranger.slice(0, turns[2] + 1));
+  world.apply({ kind: "awaited", time: 0, entity: 0, actions: [], healing_time: 20, waiting_time: 5, time_to_full_hit_points: 7 });
+  assert.deepEqual(world.healingNumbers, { healingTime: 20, waitingTime: 5, timeToFullHitPoints: 7 });
+  // Beside the hit points of the controlled character alone.
+  assert.deepEqual(drawn(world).entities.lines, [
+    "@: 4/10 hit points (healing time 20, waiting time 5, 7 to full hit points)",
+    "entity 1: unhurt",
+  ]);
+});
+
+test("a change of condition to unhurt shows a healed creature unhurt", () => {
+  // A10, H6: the creature regained its hit points by waiting.
+  const world = new PerceivedWorld();
+  world.apply(snapshot([perceivedEntity(0, 1, 1, null, hitPoints(10, 10)), perceivedEntity(3, 3, 1, "hostile", inCondition("wounded"))]));
+  const healed = { kind: "condition", time: 300, entity: 3, condition: "unhurt" };
+  world.apply({ kind: "perceived", change: act(300, 3, { kind: "waited" }) });
+  world.apply({ kind: "perceived", change: healed });
+
+  assert.deepEqual(world.entities.get(3), perceivedEntity(3, 3, 1, "hostile", inCondition("unhurt")));
+  assert.deepEqual(drawn(world).log.lines.slice(0, 2), ["300  entity 3 looks unhurt", "300  entity 3 waits"]);
+  assert.equal(entityLine(world, world.entities.get(3)), "entity 3: unhurt");
 });
 
 test("an arrival puts the stranger on the tile it names", () => {

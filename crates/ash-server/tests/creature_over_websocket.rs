@@ -206,6 +206,7 @@ fn the_client_perceives_the_creature_only_through_what_a_character_may_perceive(
                 time,
                 entity,
                 offers,
+                ..
             }) => {
                 assert_eq!((time, entity), (replay.clock(), character));
                 offers

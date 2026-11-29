@@ -53,15 +53,21 @@ function color(world: PerceivedWorld, entity: number): string {
 
 /**
  * The line the entity list shows for `perceived`: its name, then its hit
- * points as numbers (A9) or its condition (A10).
+ * points as numbers (A9) or its condition (A10). The controlled character
+ * shows its healing numbers beside its hit points (H7, H10).
  */
 export function entityLine(world: PerceivedWorld, perceived: PerceivedEntity): string {
   const { entity, health } = perceived;
-  const shown =
-    health.kind === "hit_points"
-      ? `${health.current}/${health.max} hit points`
-      : words(health.condition);
-  return `${name(world, entity)}: ${shown}`;
+  if (health.kind === "condition") {
+    return `${name(world, entity)}: ${words(health.condition)}`;
+  }
+  const hitPoints = `${name(world, entity)}: ${health.current}/${health.max} hit points`;
+  const numbers = world.healingNumbers;
+  if (entity !== world.controlled || numbers === undefined) {
+    return hitPoints;
+  }
+  const { healingTime, waitingTime, timeToFullHitPoints } = numbers;
+  return `${hitPoints} (healing time ${healingTime}, waiting time ${waitingTime}, ${timeToFullHitPoints} to full hit points)`;
 }
 
 /** The line the log shows for `change`: when, who, and what it did. */

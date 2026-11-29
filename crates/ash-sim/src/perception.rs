@@ -10,6 +10,7 @@ use crate::action::Offer;
 use crate::combat::{Condition, Health};
 use crate::controller::Disposition;
 use crate::death::Died;
+use crate::healing;
 use crate::map::Map;
 use crate::world::World;
 
@@ -31,11 +32,12 @@ pub enum ChangeKind {
     /// The entity died and left the world (A8). Its lethal hit is the change
     /// before, at the same time.
     Death,
-    /// A hit left the entity in another condition (A10). That hit is the
-    /// change before, at the same time.
+    /// A hit or a wait left the entity in another condition (A10, H6). That
+    /// hit, or that wait and the hit points it gave, are the changes before,
+    /// at the same time.
     Condition(Condition),
-    /// A hit left the character with these hit points (A9): the change
-    /// after that hit, at the same time, before any change of condition
+    /// A hit or a wait left the character with these hit points (A9, H6):
+    /// the change after it, at the same time, before any change of condition
     /// (A11). Only that character perceives it (R18).
     HitPoints { current: u32, max: u32 },
     /// A character's attack left the creature in this disposition (A4): the
@@ -209,10 +211,29 @@ fn perceived_corpses(world: &World, character: EntityId) -> Vec<PerceivedCorpse>
         .collect()
 }
 
-/// R9: the offers of `character`. `None` when the world awaits another
-/// entity: its costs go only to its own controller (R18).
-pub fn turn(world: &World, character: EntityId) -> Option<Vec<Offer>> {
-    (world.awaited() == character).then(|| world.offers())
+/// The turn of the awaited character, for its own controller alone (R9,
+/// R18, H7): its offers and its healing numbers, in time units.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Turn {
+    pub offers: Vec<Offer>,
+    /// H2: the waiting that gives the character one hit point.
+    pub healing_time: u64,
+    /// H4: the waiting since its last hit point regained.
+    pub waiting_time: u64,
+    /// H10: the waiting that brings it to its maximum hit points.
+    pub time_to_full_hit_points: u64,
+}
+
+/// R9, H7, H10: the turn of `character`. `None` when the world awaits
+/// another entity: its costs and its healing numbers go only to its own
+/// controller (R18).
+pub fn turn(world: &World, character: EntityId) -> Option<Turn> {
+    (world.awaited() == character).then(|| Turn {
+        offers: world.offers(),
+        healing_time: world.healing_time(character).get(),
+        waiting_time: world.waiting_time(character),
+        time_to_full_hit_points: healing::time_to_full_hit_points(world, character),
+    })
 }
 
 #[cfg(test)]
@@ -236,7 +257,10 @@ mod tests {
         assert_eq!(world.awaited(), other);
 
         assert_eq!(turn(&world, character), None);
-        assert_eq!(turn(&world, other), Some(world.offers()));
+        assert_eq!(
+            turn(&world, other).map(|turn| turn.offers),
+            Some(world.offers())
+        );
     }
 
     /// F3: a snapshot for an id the world never issued crashes as such. It

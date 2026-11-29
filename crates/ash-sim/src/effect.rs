@@ -2,6 +2,7 @@
 //! writes them to the world.
 
 use alloc::vec::Vec;
+use core::num::NonZeroU64;
 
 use ash_core::entity::{EntityId, Speed};
 use ash_core::rng::Rng;
@@ -31,6 +32,13 @@ pub(crate) enum Effect {
     },
     /// A hit leaves `entity` these hit points (A6).
     Damage { entity: EntityId, health: Health },
+    /// The wait of `entity` leaves it these hit points, often unchanged, and
+    /// this waiting time (H3 to H5).
+    Wait {
+        entity: EntityId,
+        health: Health,
+        waiting_time: u64,
+    },
     /// `entity` leaves the world: it is no longer embodied (A8). Its id
     /// stays issued, and the scheduler keeps its entry (F2, F3).
     Remove { entity: EntityId },
@@ -53,11 +61,13 @@ pub(crate) enum Effect {
     Unschedule,
     /// A new entity at `position`, due now: at time zero when it is the
     /// first of its world. The world issues its id as it writes this (F2).
+    /// It has waited for no time yet (H2, H4).
     Create {
         speed: Speed,
         position: TilePosition,
         controller: Controller,
         health: Health,
+        healing_time: NonZeroU64,
     },
     /// The stranger of the dead character `dead`: a new character at
     /// `position`, due now, after every entity already due (D6, D9). The
@@ -70,5 +80,6 @@ pub(crate) enum Effect {
         speed: Speed,
         position: TilePosition,
         health: Health,
+        healing_time: NonZeroU64,
     },
 }

@@ -32,6 +32,13 @@ const STEPS: Record<Direction, [number, number]> = {
   northwest: [-1, -1],
 };
 
+/** What a character knows of its own healing, as numbers (H7, H10). */
+export interface HealingNumbers {
+  healingTime: number;
+  waitingTime: number;
+  timeToFullHitPoints: number;
+}
+
 export class PerceivedWorld {
   /** The clock: the latest time the server sent. */
   time = 0;
@@ -47,6 +54,11 @@ export class PerceivedWorld {
   controlled: number | undefined;
   /** The offers of the controlled entity; empty when not awaited. */
   offers: Offer[] = [];
+  /**
+   * The healing numbers of the controlled entity in its last turn, in time
+   * units (H7, H10); `undefined` before its first turn.
+   */
+  healingNumbers: HealingNumbers | undefined;
   /** Every perceived change received, in order (R17). */
   readonly log: PerceivedChange[] = [];
   /** The last command was refused; nothing advanced (R10). */
@@ -71,6 +83,11 @@ export class PerceivedWorld {
         this.time = message.time;
         this.controlled = message.entity;
         this.offers = message.actions;
+        this.healingNumbers = {
+          healingTime: message.healing_time,
+          waitingTime: message.waiting_time,
+          timeToFullHitPoints: message.time_to_full_hit_points,
+        };
         break;
       case "perceived":
         this.time = message.change.time;
@@ -132,7 +149,7 @@ export class PerceivedWorld {
     const { entity } = change;
     const perceived = this.entities.get(entity);
     if (change.kind === "condition") {
-      // A10: the hit left the entity in this condition.
+      // A10, H6: a hit or a wait left the entity in this condition.
       if (perceived !== undefined) {
         const { condition } = change;
         this.entities.set(entity, { ...perceived, health: { kind: "condition", condition } });
@@ -140,8 +157,9 @@ export class PerceivedWorld {
       return;
     }
     if (change.kind === "hit_points") {
-      // A9: the hit left the character with these hit points. Only its own
-      // controller receives them, so the character never shows a condition.
+      // A9, H6: a hit or a wait left the character with these hit points.
+      // Only its own controller receives them, so the character never shows
+      // a condition.
       if (perceived !== undefined) {
         const { current, max } = change;
         this.entities.set(entity, { ...perceived, health: { kind: "hit_points", current, max } });

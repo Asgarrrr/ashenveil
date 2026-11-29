@@ -172,21 +172,33 @@ fn hit(world: &World, target: EntityId) -> Vec<Effect> {
         effects.extend(death::effects(world, target));
         return effects;
     }
+    effects.extend(perceived_health(world, target, before, health));
+    effects
+}
+
+/// A9 to A11, H6: what is perceived of `entity`, which lives on, when its
+/// hit points go from `before` to `after`, in order, at the time of the
+/// turn. A character perceives its own new hit points, then every other
+/// character perceives its new condition, if it changed.
+pub(crate) fn perceived_health(
+    world: &World,
+    entity: EntityId,
+    before: Health,
+    after: Health,
+) -> impl Iterator<Item = Effect> {
     let perceived = |kind| {
         Effect::Perceive(PerceivedChange {
             time: world.clock(),
-            entity: target,
+            entity,
             kind,
         })
     };
-    if world.controller(target) == Controller::Player {
-        let Health { current, max } = health;
-        effects.push(perceived(ChangeKind::HitPoints { current, max }));
-    }
-    if health.condition() != before.condition() {
-        effects.push(perceived(ChangeKind::Condition(health.condition())));
-    }
-    effects
+    let Health { current, max } = after;
+    let hit_points = (world.controller(entity) == Controller::Player)
+        .then(|| perceived(ChangeKind::HitPoints { current, max }));
+    let condition = (after.condition() != before.condition())
+        .then(|| perceived(ChangeKind::Condition(after.condition())));
+    hit_points.into_iter().chain(condition)
 }
 
 #[cfg(test)]

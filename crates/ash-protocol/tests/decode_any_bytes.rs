@@ -115,6 +115,17 @@ fn server_messages() -> Vec<ServerMessage> {
                     cost: ActionCost::new(100),
                 })
                 .collect(),
+            healing_time: 1000,
+            waiting_time: u64::MAX - 1,
+            time_to_full_hit_points: u64::MAX,
+        },
+        ServerMessage::Awaited {
+            time: Time::new(50),
+            entity: EntityId::new(u32::MAX),
+            offers: Vec::new(),
+            healing_time: u64::MAX,
+            waiting_time: 0,
+            time_to_full_hit_points: 2000,
         },
         perceived(100, 2, Outcome::Stepped(Direction::South)),
         perceived(125, 2, Outcome::Waited),
@@ -692,6 +703,50 @@ fn malformed_hit_points_or_condition_are_refused() {
                 "a tag of {tag} for hit points or a condition decodes"
             );
         }
+    }
+}
+
+/// The bytes of a turn at time 7 for entity 3 with no offer, its healing
+/// numbers already encoded in `healing`.
+fn turn_bytes(healing: &[u8]) -> Vec<u8> {
+    let mut bytes = vec![1];
+    bytes.extend(7_u64.to_le_bytes());
+    bytes.extend(3_u32.to_le_bytes());
+    bytes.extend(0_u32.to_le_bytes());
+    bytes.extend(healing);
+    bytes
+}
+
+#[test]
+fn a_turn_cut_short_in_its_healing_numbers_is_refused() {
+    // The control: after the offers, the healing time, the waiting time,
+    // then the time to full hit points, each a little-endian `u64`.
+    let healing = [1000_u64, 50, 2950].map(u64::to_le_bytes).concat();
+    assert_eq!(
+        ServerMessage::decode(&turn_bytes(&healing)),
+        Ok(ServerMessage::Awaited {
+            time: Time::new(7),
+            entity: EntityId::new(3),
+            offers: Vec::new(),
+            healing_time: 1000,
+            waiting_time: 50,
+            time_to_full_hit_points: 2950,
+        })
+    );
+
+    // Three numbers: not none, not part of them, and nothing after them.
+    for length in 0..healing.len() {
+        assert!(
+            ServerMessage::decode(&turn_bytes(&healing[..length])).is_err(),
+            "a turn with {length} bytes of healing numbers decodes"
+        );
+    }
+    for rest in [&[0][..], &[1, 0, 0, 0], &[0; 8]] {
+        let bytes = turn_bytes(&[&healing[..], rest].concat());
+        assert!(
+            ServerMessage::decode(&bytes).is_err(),
+            "a turn with {rest:?} after its healing numbers decodes"
+        );
     }
 }
 

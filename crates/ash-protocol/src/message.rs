@@ -1,10 +1,11 @@
 //! What the server and a client say to each other.
 //!
 //! Nothing here can carry another entity's speed, cost or next turn (R18):
-//! only the awaited entity's own costs, sent to its controller (R9). A
-//! disposition and a condition are kinds, never numbers. The server sends
-//! hit points to their own character alone, in its snapshot and in a
-//! perceived change (A9); these types do not enforce it.
+//! only the awaited entity's own costs and healing numbers, sent to its
+//! controller (R9, H7). A disposition and a condition are kinds, never
+//! numbers. The server sends hit points to their own character alone, in
+//! its snapshot and in a perceived change (A9); these types do not enforce
+//! it.
 
 use alloc::vec::Vec;
 
@@ -96,8 +97,9 @@ pub enum ChangeKind {
     /// The entity died and left the world (A8). Its lethal hit is the change
     /// before, at the same time.
     Death,
-    /// A hit left the entity in another condition (A10). That hit is the
-    /// change before, at the same time.
+    /// A hit or a wait left the entity in another condition (A10, H6). That
+    /// hit, or that wait and the hit points it gave, are the changes before,
+    /// at the same time.
     Condition(Condition),
     /// A character's attack left the creature in this disposition (A4): the
     /// last change of that attack, at the same time (A11).
@@ -106,8 +108,8 @@ pub enum ChangeKind {
     /// follows: the change after that death (D10). It is the first change
     /// the stranger perceives (D11).
     Arrival(TilePosition),
-    /// A hit left the character with these hit points (A9): the change
-    /// after that hit, at the same time, before any change of condition
+    /// A hit or a wait left the character with these hit points (A9, H6):
+    /// the change after it, at the same time, before any change of condition
     /// (A11).
     HitPoints { current: u32, max: u32 },
 }
@@ -173,11 +175,18 @@ pub enum ClientMessage {
 pub enum ServerMessage {
     Snapshot(Snapshot),
     /// The world waits for the controller of `entity` at `time` (R2). Sent
-    /// only to that controller.
+    /// only to that controller. The healing numbers of `entity` count time
+    /// units of waiting (H7, H10).
     Awaited {
         time: Time,
         entity: EntityId,
         offers: Vec<Offer>,
+        /// The waiting that gives `entity` one hit point (H2).
+        healing_time: u64,
+        /// The waiting since its last hit point regained (H4).
+        waiting_time: u64,
+        /// The waiting that brings it to its maximum hit points (H10).
+        time_to_full_hit_points: u64,
     },
     Perceived(PerceivedChange),
     /// The last command was refused. Nothing advanced (R10).
@@ -582,11 +591,17 @@ impl Wire for ServerMessage {
                 time,
                 entity,
                 offers,
+                healing_time,
+                waiting_time,
+                time_to_full_hit_points,
             } => {
                 1_u8.write(out);
                 time.write(out);
                 entity.write(out);
                 offers.write(out);
+                healing_time.write(out);
+                waiting_time.write(out);
+                time_to_full_hit_points.write(out);
             }
             Self::Perceived(change) => {
                 2_u8.write(out);
@@ -605,6 +620,9 @@ impl Wire for ServerMessage {
                 time: Time::read(input)?,
                 entity: EntityId::read(input)?,
                 offers: Vec::read(input)?,
+                healing_time: u64::read(input)?,
+                waiting_time: u64::read(input)?,
+                time_to_full_hit_points: u64::read(input)?,
             }),
             2 => PerceivedChange::read(input).map(Self::Perceived),
             3 => Ok(Self::Refused),

@@ -85,11 +85,20 @@ fn message_json(message: &ServerMessage) -> String {
             time,
             entity,
             offers,
+            healing_time,
+            waiting_time,
+            time_to_full_hit_points,
         } => format!(
-            r#"{{"kind":"awaited","time":{},"entity":{},"actions":[{}]}}"#,
+            concat!(
+                r#"{{"kind":"awaited","time":{},"entity":{},"actions":[{}],"#,
+                r#""healing_time":{},"waiting_time":{},"time_to_full_hit_points":{}}}"#
+            ),
             time.units(),
             entity.get(),
-            list(offers, offer_json)
+            list(offers, offer_json),
+            healing_time,
+            waiting_time,
+            time_to_full_hit_points
         ),
         ServerMessage::Perceived(change) => format!(
             r#"{{"kind":"perceived","change":{}}}"#,
@@ -393,8 +402,8 @@ mod tests {
         );
     }
 
-    /// R9: the web client reads the offers from this shape
-    /// (`web/src/protocol.ts`).
+    /// R9, H7, H10: the web client reads the offers and the healing numbers
+    /// from this shape (`web/src/protocol.ts`).
     #[test]
     fn an_awaited_message_crosses_as_its_json() {
         let awaited = json(&[
@@ -410,6 +419,11 @@ mod tests {
             &100_u64.to_le_bytes(),
             &[2, 6],
             &100_u64.to_le_bytes(),
+            // H7, H10: a healing time of 1000, a waiting time of 50, and
+            // 2950 to full hit points.
+            &1000_u64.to_le_bytes(),
+            &50_u64.to_le_bytes(),
+            &2950_u64.to_le_bytes(),
         ]);
         assert_eq!(
             awaited,
@@ -417,7 +431,8 @@ mod tests {
                 r#"{"kind":"awaited","time":7,"entity":3,"actions":["#,
                 r#"{"action":{"kind":"wait"},"cost":50},"#,
                 r#"{"action":{"kind":"move","direction":"northeast"},"cost":100},"#,
-                r#"{"action":{"kind":"attack","direction":"west"},"cost":100}]}"#,
+                r#"{"action":{"kind":"attack","direction":"west"},"cost":100}],"#,
+                r#""healing_time":1000,"waiting_time":50,"time_to_full_hit_points":2950}"#,
             )
         );
     }
