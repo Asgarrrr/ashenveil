@@ -3,7 +3,7 @@
 
 import type { PerceivedWorld } from "./model.js";
 import type { Action, Condition, Outcome, PerceivedChange, PerceivedEntity } from "./protocol.js";
-import { isOpen } from "./rest.js";
+import { closedBy } from "./rest.js";
 
 const TILE = 32;
 
@@ -134,7 +134,7 @@ export function drawMap(canvas: HTMLCanvasElement, world: PerceivedWorld): void 
  */
 function restLine(world: PerceivedWorld): string[] {
   const numbers = world.healingNumbers;
-  return isOpen(world) && numbers !== undefined
+  return closedBy(world) === undefined && numbers !== undefined
     ? [`rest: ${numbers.timeToFullHitPoints} to full hit points`]
     : [];
 }

@@ -5,7 +5,7 @@ import { draw, type View } from "./draw.js";
 import { Keyboard, REST } from "./keys.js";
 import { PerceivedWorld } from "./model.js";
 import { type Action, decodeServerMessage, encodeCommand, encodeHello, loadCodec } from "./protocol.js";
-import { goesOn, order, type Rest } from "./rest.js";
+import { order, type Rest, stopOf } from "./rest.js";
 
 /** `cargo xtask play` starts the server here (`xtask/src/play.rs`). */
 const SERVER = "ws://127.0.0.1:8001";
@@ -79,7 +79,7 @@ function restAtTurn(): void {
   if (rest === undefined) {
     return;
   }
-  if (goesOn(world, rest)) {
+  if (stopOf(world, rest) === undefined) {
     answerTurn(rest.character, { kind: "wait" });
   } else {
     rest = undefined;
