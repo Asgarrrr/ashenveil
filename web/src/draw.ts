@@ -62,11 +62,11 @@ export function entityLine(world: PerceivedWorld, perceived: PerceivedEntity): s
     return `${name(world, entity)}: ${words(health.condition)}`;
   }
   const hitPoints = `${name(world, entity)}: ${health.current}/${health.max} hit points`;
-  const { healing } = world;
-  if (entity !== world.controlled || healing === undefined) {
+  const numbers = world.healingNumbers;
+  if (entity !== world.controlled || numbers === undefined) {
     return hitPoints;
   }
-  const { healingTime, waitingTime, timeToFullHitPoints } = healing;
+  const { healingTime, waitingTime, timeToFullHitPoints } = numbers;
   return `${hitPoints} (healing time ${healingTime}, waiting time ${waitingTime}, ${timeToFullHitPoints} to full hit points)`;
 }
 

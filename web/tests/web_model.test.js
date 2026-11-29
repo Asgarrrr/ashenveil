@@ -1039,8 +1039,8 @@ test("the model holds the healing numbers of the last turn, which the page shows
   // 50, struck to 4 of 10, 6000 less the 50 waited.
   const isTurn = (message) => message.kind === "awaited";
   const turns = stranger.flatMap((bytes, index) => (isTurn(decodeServerMessage(bytes)) ? [index] : []));
-  assert.equal(new PerceivedWorld().healing, undefined);
-  const held = turns.slice(0, 3).map((turn) => replay(stranger.slice(0, turn + 1)).healing);
+  assert.equal(new PerceivedWorld().healingNumbers, undefined);
+  const held = turns.slice(0, 3).map((turn) => replay(stranger.slice(0, turn + 1)).healingNumbers);
   assert.deepEqual(held, [
     { healingTime: 1000, waitingTime: 0, timeToFullHitPoints: 0 },
     { healingTime: 1000, waitingTime: 0, timeToFullHitPoints: 3000 },
@@ -1049,7 +1049,7 @@ test("the model holds the healing numbers of the last turn, which the page shows
   // The last turn replaces the numbers of the one before.
   const world = replay(stranger.slice(0, turns[2] + 1));
   world.apply({ kind: "awaited", time: 0, entity: 0, actions: [], healing_time: 20, waiting_time: 5, time_to_full_hit_points: 7 });
-  assert.deepEqual(world.healing, { healingTime: 20, waitingTime: 5, timeToFullHitPoints: 7 });
+  assert.deepEqual(world.healingNumbers, { healingTime: 20, waitingTime: 5, timeToFullHitPoints: 7 });
   // Beside the hit points of the controlled character alone.
   assert.deepEqual(drawn(world).entities.lines, [
     "@: 4/10 hit points (healing time 20, waiting time 5, 7 to full hit points)",

@@ -33,7 +33,7 @@ const STEPS: Record<Direction, [number, number]> = {
 };
 
 /** What a character knows of its own healing, as numbers (H7, H10). */
-export interface Healing {
+export interface HealingNumbers {
   healingTime: number;
   waitingTime: number;
   timeToFullHitPoints: number;
@@ -58,7 +58,7 @@ export class PerceivedWorld {
    * The healing numbers of the controlled entity in its last turn, in time
    * units (H7, H10); `undefined` before its first turn.
    */
-  healing: Healing | undefined;
+  healingNumbers: HealingNumbers | undefined;
   /** Every perceived change received, in order (R17). */
   readonly log: PerceivedChange[] = [];
   /** The last command was refused; nothing advanced (R10). */
@@ -83,7 +83,7 @@ export class PerceivedWorld {
         this.time = message.time;
         this.controlled = message.entity;
         this.offers = message.actions;
-        this.healing = {
+        this.healingNumbers = {
           healingTime: message.healing_time,
           waitingTime: message.waiting_time,
           timeToFullHitPoints: message.time_to_full_hit_points,
