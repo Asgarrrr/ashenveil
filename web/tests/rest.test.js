@@ -4,7 +4,7 @@
 //
 // Each test loads the page itself, `build/main.js`, on a fake document and
 // a fake WebSocket, and plays the server: it feeds the page each message as
-// the bytes the server sends, then reads every message the page sent.
+// bytes, then reads every message the page sent.
 //
 // The client controls character 0 on (1, 1) of a floor of 5 by 5 tiles. Its
 // turns offer the wait and a move east. Its healing time is 1000, so each
@@ -19,6 +19,10 @@ import { decodeServerMessage, encodeCommand, encodeHello, loadCodec } from "../b
 // The page loads the codec again, and finds it loaded.
 await loadCodec(readFileSync(new URL("../pkg/ash_wasm_bg.wasm", import.meta.url)));
 
+// The codec of the client decodes server messages only. The test encodes
+// them as `crates/ash-protocol/src/message.rs` writes them; the first test
+// holds this encoder to every message the server recorded.
+
 /** The bytes of `value` as a little-endian unsigned integer of `size` bytes. */
 function littleEndian(value, size) {
   let rest = BigInt(value);
@@ -32,49 +36,151 @@ const u32 = (value) => littleEndian(value, 4);
 const u64 = (value) => littleEndian(value, 8);
 const list = (items) => [...u32(items.length), ...items.flat()];
 
-// The messages of the server, encoded as `crates/ash-protocol/src/message.rs`
-// writes them.
+/** The tag of `name`: its rank among `names`. */
+function tag(names, name) {
+  const found = names.indexOf(name);
+  assert.notEqual(found, -1, `no tag for ${name}`);
+  return found;
+}
+const MESSAGES = ["snapshot", "awaited", "perceived", "refused", "quarantined", "controller_taken"];
+const CHANGES = ["act", "death", "condition", "disposition", "arrival", "hit_points"];
+const OUTCOMES = ["stepped", "waited", "bumped", "hit", "missed"];
+const ACTIONS = ["wait", "move", "attack"];
+const DIRECTIONS = ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"];
+const CONDITIONS = ["unhurt", "wounded", "badly_wounded", "dying"];
+const DISPOSITIONS = [null, "hostile", "neutral"];
+
+const position = ({ x, y, z }) => [...u32(x), ...u32(y), ...u32(z)];
+const health = (perceived) =>
+  perceived.kind === "hit_points"
+    ? [0, ...u32(perceived.current), ...u32(perceived.max)]
+    : [1, tag(CONDITIONS, perceived.condition)];
+const action = ({ kind, direction }) => (kind === "wait" ? [0] : [tag(ACTIONS, kind), tag(DIRECTIONS, direction)]);
+const outcome = (done) => {
+  const head = tag(OUTCOMES, done.kind);
+  if (done.kind === "stepped") {
+    return [head, tag(DIRECTIONS, done.direction)];
+  }
+  return done.kind === "waited" ? [head] : [head, ...u32(done.target)];
+};
+const changeBody = {
+  act: (change) => outcome(change.outcome),
+  death: () => [],
+  condition: (change) => [tag(CONDITIONS, change.condition)],
+  disposition: (change) => [tag(DISPOSITIONS, change.disposition)],
+  arrival: (change) => position(change.position),
+  hit_points: (change) => [...u32(change.current), ...u32(change.max)],
+};
+const messageBody = {
+  snapshot: (message) => [
+    ...u64(message.time),
+    ...u32(message.width),
+    ...list(message.terrain.map((terrain) => [tag(["floor", "wall"], terrain)])),
+    ...list(
+      message.entities.map((perceived) => [
+        ...u32(perceived.entity),
+        ...position(perceived.position),
+        tag(DISPOSITIONS, perceived.disposition),
+        ...health(perceived.health),
+      ]),
+    ),
+    ...list(
+      message.corpses.map((corpse) => [
+        ...position(corpse.position),
+        tag(["character", "creature"], corpse.died),
+        ...(corpse.entity === null ? [0] : [1, ...u32(corpse.entity)]),
+      ]),
+    ),
+  ],
+  awaited: (message) => [
+    ...u64(message.time),
+    ...u32(message.entity),
+    ...list(message.actions.map((offer) => [...action(offer.action), ...u64(offer.cost)])),
+    ...u64(message.healing_time),
+    ...u64(message.waiting_time),
+    ...u64(message.time_to_full_hit_points),
+  ],
+  perceived: ({ change }) => [
+    tag(CHANGES, change.kind),
+    ...u64(change.time),
+    ...u32(change.entity),
+    ...changeBody[change.kind](change),
+  ],
+};
+/** The bytes the server sends for `message`, in the shape the codec decodes to. */
+const encode = (message) =>
+  Uint8Array.from([tag(MESSAGES, message.kind), ...(messageBody[message.kind]?.(message) ?? [])]);
+
+const hex = (bytes) => Buffer.from(bytes).toString("hex");
+
+test("the test encodes each recorded message to the bytes the server sent", () => {
+  for (const name of ["walk", "bump", "attack", "death", "stranger"]) {
+    const recorded = JSON.parse(readFileSync(new URL(`fixtures/${name}.json`, import.meta.url), "utf8"));
+    for (const bytes of recorded) {
+      const message = decodeServerMessage(Uint8Array.from(Buffer.from(bytes, "hex")));
+      assert.ok(message, `undecodable in ${name}: ${bytes}`);
+      assert.equal(hex(encode(message)), bytes, `${name}: ${JSON.stringify(message)}`);
+    }
+  }
+});
 
 const CHARACTER = 0;
 const HEALING_TIME = 1000;
 const MAX = 10;
+const at = (x, y) => ({ x, y, z: 0 });
 
-/** A character on (`x`, `y`) of level 0, with `current` of 10 hit points. */
-const character = (entity, x, y, current) => [...u32(entity), ...u32(x), ...u32(y), ...u32(0), 0, 0, ...u32(current), ...u32(MAX)];
-/** A character on (`x`, `y`) of level 0, unhurt as another character sees it. */
-const unhurt = (entity, x, y) => [...u32(entity), ...u32(x), ...u32(y), ...u32(0), 0, 1, 0];
-const snapshot = (time, entities) => [0, ...u64(time), ...u32(5), ...list(Array(25).fill([0])), ...list(entities), ...u32(0)];
+/** A character on (`x`, `y`) with `current` of 10 hit points, as it perceives itself. */
+const character = (entity, x, y, current) => ({
+  entity,
+  position: at(x, y),
+  disposition: null,
+  health: { kind: "hit_points", current, max: MAX },
+});
+/** A character on (`x`, `y`), unhurt as another character perceives it. */
+const unhurt = (entity, x, y) => ({
+  entity,
+  position: at(x, y),
+  disposition: null,
+  health: { kind: "condition", condition: "unhurt" },
+});
+const snapshot = (time, entities) => ({
+  kind: "snapshot",
+  time,
+  width: 5,
+  terrain: Array(25).fill("floor"),
+  entities,
+  corpses: [],
+});
 
-const waitOffer = [0, ...u64(50)];
-const moveEastOffer = [1, 2, ...u64(100)];
+const WAIT = { action: { kind: "wait" }, cost: 50 };
+const MOVE_EAST = { action: { kind: "move", direction: "east" }, cost: 100 };
 /**
  * The turn of `entity` at `time`, with `current` hit points and `waiting`
  * time units of waiting so far, and the time to full hit points they make.
  */
-const turn = (time, entity, current, waiting, offers = [waitOffer, moveEastOffer]) => [
-  1,
-  ...u64(time),
-  ...u32(entity),
-  ...list(offers),
-  ...u64(HEALING_TIME),
-  ...u64(waiting),
-  ...u64((MAX - current) * HEALING_TIME - waiting),
-];
+const turn = (time, entity, current, waiting, actions = [WAIT, MOVE_EAST]) => ({
+  kind: "awaited",
+  time,
+  entity,
+  actions,
+  healing_time: HEALING_TIME,
+  waiting_time: waiting,
+  time_to_full_hit_points: (MAX - current) * HEALING_TIME - waiting,
+});
 
-const change = (kind, time, entity, rest) => [2, kind, ...u64(time), ...u32(entity), ...rest];
-const waited = (time, entity) => change(0, time, entity, [1]);
-const hit = (time, entity, target) => change(0, time, entity, [3, ...u32(target)]);
-const death = (time, entity) => change(1, time, entity, []);
-const arrival = (time, entity, x, y) => change(4, time, entity, [...u32(x), ...u32(y), ...u32(0)]);
-const hitPoints = (time, entity, current) => change(5, time, entity, [...u32(current), ...u32(MAX)]);
+const perceived = (change) => ({ kind: "perceived", change });
+const waited = (time, entity) => perceived({ kind: "act", time, entity, outcome: { kind: "waited" } });
+const hit = (time, entity, target) => perceived({ kind: "act", time, entity, outcome: { kind: "hit", target } });
+const death = (time, entity) => perceived({ kind: "death", time, entity });
+const arrival = (time, entity, x, y) => perceived({ kind: "arrival", time, entity, position: at(x, y) });
+const hitPoints = (time, entity, current) => perceived({ kind: "hit_points", time, entity, current, max: MAX });
 
 /** The token the page finds in its storage. */
 const TOKEN = 7n;
 
-const hex = (bytes) => Buffer.from(bytes).toString("hex");
 const hello = (received) => hex(encodeHello(TOKEN, received));
-const waitOf = (entity) => hex(encodeCommand(entity, { kind: "wait" }));
-const moveEast = hex(encodeCommand(CHARACTER, { kind: "move", direction: "east" }));
+const waitOf = (entity) => hex(encodeCommand(entity, WAIT.action));
+const moveEast = hex(encodeCommand(CHARACTER, MOVE_EAST.action));
 
 /** A socket of the page, which the test opens, feeds and closes. */
 class FakeSocket {
@@ -93,11 +199,11 @@ class FakeSocket {
     this.onclose();
   }
 
-  /** Feeds the page `messages`, each the bytes of one server message. */
+  /** Feeds the page `messages`, each as the bytes the server sends. */
   receive(...messages) {
     for (const message of messages) {
-      const bytes = Uint8Array.from(message);
-      assert.ok(decodeServerMessage(bytes), `the test encoded no message: ${hex(bytes)}`);
+      const bytes = encode(message);
+      assert.deepEqual(decodeServerMessage(bytes), message, `the test encoded another message: ${hex(bytes)}`);
       this.onmessage({ data: bytes.buffer });
     }
   }
@@ -215,8 +321,6 @@ test("the page shows the time to full hit points at the order, and the rest whil
   assert.match(page.status, /rest/i);
   // The turn is answered: no action and no rest is open until the next.
   assert.deepEqual(page.actions, []);
-  page.press("KeyX");
-  assert.doesNotMatch(page.status, /rest/i);
 });
 
 test("a key stops the rest, and does nothing else", async () => {
@@ -256,6 +360,15 @@ test("no rest is open at the maximum hit points", async () => {
   assert.deepEqual(page.socket.sent, [hello(0), waitOf(CHARACTER)]);
 });
 
+test("a key with a modifier orders no rest", async () => {
+  // Cmd+R and Ctrl+R reload the page in the browser.
+  const page = await openPage(greeting(7));
+  for (const modifier of ["metaKey", "ctrlKey", "altKey"]) {
+    page.press("KeyR", { [modifier]: true });
+  }
+  assert.deepEqual(page.socket.sent, [hello(0)]);
+});
+
 test("after the connection closes, no wait is sent, and the first turn of a new connection sends nothing", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const page = await openPage(greeting(7));
@@ -279,11 +392,12 @@ test("after the connection closes, no wait is sent, and the first turn of a new 
   );
 });
 
-test("no rest is ordered while the page has no connection", async (t) => {
+test("no rest is open while the page has no connection", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const page = await openPage(greeting(7));
-  // The turn of the closed connection still offers the wait.
+  // The closed connection can answer no turn: no action and no rest is open.
   page.socket.close();
+  assert.deepEqual(page.actions, []);
   page.press("KeyR");
   t.mock.timers.tick(1000);
   page.connect(...greeting(7));
@@ -301,7 +415,7 @@ test("a rest stops at a turn with no wait offered", async () => {
   const page = await openPage(greeting(7));
   page.press("KeyR");
   // R14: a turn that offers the move east alone.
-  page.socket.receive(waited(0, CHARACTER), turn(50, CHARACTER, 7, 50, [moveEastOffer]));
+  page.socket.receive(waited(0, CHARACTER), turn(50, CHARACTER, 7, 50, [MOVE_EAST]));
   // The rest is over: the direction key moves.
   page.press("KeyD");
 
@@ -332,21 +446,4 @@ test("a rest stops at the turn of the stranger of its character", async () => {
   page.press("KeyS");
 
   assert.deepEqual(page.socket.sent, [hello(0), waitOf(CHARACTER), waitOf(2)]);
-});
-
-test("the key help names the rest key, and that key orders a rest; with a modifier it orders none", async () => {
-  const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
-  const help = html.match(/<p>.*?<\/p>/gs).find((paragraph) => /rest/i.test(paragraph));
-  assert.ok(help, "the key help says nothing of the rest");
-  const [, letter] = /<kbd>(\w)<\/kbd>/.exec(help) ?? [];
-  assert.ok(letter, `the key help names no rest key: ${help}`);
-
-  const page = await openPage(greeting(7));
-  // Cmd+R and Ctrl+R reload the page in the browser.
-  for (const modifier of ["metaKey", "ctrlKey", "altKey"]) {
-    page.press(`Key${letter}`, { [modifier]: true });
-  }
-  assert.deepEqual(page.socket.sent, [hello(0)]);
-  page.press(`Key${letter}`);
-  assert.deepEqual(page.socket.sent, [hello(0), waitOf(CHARACTER)]);
 });

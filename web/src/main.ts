@@ -30,41 +30,41 @@ let rest: Rest | undefined;
 
 connect();
 document.addEventListener("keydown", (event) => {
+  const attacking = keyboard.attacking;
   if (rest !== undefined) {
     // H9: any key stops the rest, and does nothing else.
     rest = undefined;
-    redraw();
-    return;
-  }
-  const attacking = keyboard.attacking;
-  const action = keyboard.press(event);
-  if (action === "rest") {
-    // H9: a rest ends with its connection, so none starts without one.
-    rest = socket === undefined ? undefined : order(world);
-    if (rest !== undefined) {
-      event.preventDefault();
-      restAtTurn();
-      redraw();
-    }
-    return;
-  }
-  // R14: only an offered action is sent, so none is refused.
-  if (action === undefined || world.controlled === undefined || world.costOf(action) === undefined) {
+  } else if (answers(keyboard.press(event))) {
+    event.preventDefault();
+  } else if (keyboard.attacking === attacking) {
     // The status shows the armed attack. A redraw rebuilds the lists and
     // drops a text selection, so a key that changes nothing redraws nothing.
-    if (keyboard.attacking !== attacking) {
-      redraw();
-    }
     return;
   }
-  event.preventDefault();
-  send(world.controlled, action);
   redraw();
 });
 
-function send(entity: number, action: Action): void {
+/** True when the key `pressed` answered the turn: a command, or a rest's first wait. */
+function answers(pressed: Action | "rest" | undefined): boolean {
+  if (pressed === "rest") {
+    rest = order(world);
+    restAtTurn();
+    return rest !== undefined;
+  }
+  // R14: only an offered action is sent, so none is refused.
+  if (pressed === undefined || world.controlled === undefined || world.costOf(pressed) === undefined) {
+    return false;
+  }
+  answerTurn(world.controlled, pressed);
+  return true;
+}
+
+/**
+ * Sends `action` for the awaited `entity`, and closes its offers: a second
+ * key before the next turn must not send a command for this one.
+ */
+function answerTurn(entity: number, action: Action): void {
   socket?.send(encodeCommand(entity, action));
-  // A second key before the next turn must not send a command for this one.
   world.offers = [];
 }
 
@@ -74,7 +74,7 @@ function restAtTurn(): void {
     return;
   }
   if (goesOn(world, rest)) {
-    send(rest.character, { kind: "wait" });
+    answerTurn(rest.character, { kind: "wait" });
   } else {
     rest = undefined;
   }
@@ -103,7 +103,10 @@ function connect(): void {
   };
   opened.onclose = () => {
     socket = undefined;
+    // H9: a rest ends with its connection. No turn is open without one: the
+    // greeting of the next connection sends the open turn again.
     rest = undefined;
+    world.offers = [];
     redraw();
     // The server answers a quarantined world, or a taken character, the
     // same way on every reconnect.
