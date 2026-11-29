@@ -129,12 +129,12 @@ Today's fields (`crates/ash-sim/src/world.rs`):
 | Field | Class |
 |---|---|
 | Stores (entities and their components) | saved |
-| Scheduler order, with a stored sequence for R8 | saved |
+| Scheduler order, with a stored sequence for R8, and the pending arrivals | saved |
 | Awaited entity | derivable |
 | Id counter | saved |
 | RNG state | saved |
 | Corpses, each with its rank among the deaths | saved |
-| Stranger of each dead character | saved |
+| Stranger of each dead character, with the rank of the first corpse it recognizes | saved |
 | Clock | derivable |
 | Map | saved, or derivable from seed and content once world generation exists |
 | Indexes | derivable |
@@ -154,6 +154,12 @@ corpse is the explicit key of the order of the deaths (ADR 0001, point
 2026-11-29, spec 0004 S1: the healing time and the waiting time of each
 entity are saved, in the stores (H2, H4). The time to full hit points is
 derivable: the turn computes it from the hit points and both times.
+
+2026-11-29, spec 0004 S2: the pending arrivals are saved, as entries of
+the scheduler (D7, D9). The rank of the first corpse each stranger
+recognizes is saved with the stranger: the count of corpses at its
+arrival (D4, D11). The clock stays derivable from the scheduler head,
+an arrival entry included.
 
 - A test restores a world while it awaits a controller. The next offers
   and the order of perceived changes must match the original run (R19).

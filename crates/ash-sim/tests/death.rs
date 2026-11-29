@@ -638,11 +638,23 @@ fn a_character_survives_three_hits() {
 #[test]
 fn the_fourth_hit_on_a_character_kills_it_and_a_stranger_follows_it() {
     // A6, A7: 10 hit points, less 3 at each hit. Spec 0003, S3: a character
-    // dies under the rule of a creature (D1), and a stranger follows it (D6).
+    // dies under the rule of a creature (D1), and a stranger follows it (D6)
+    // at the end of the ellipsis, which the attacker waits through (D7).
     for seed in 0..8 {
-        let (world, target) = strike_a_character(seed, 4);
+        let (mut world, target) = strike_a_character(seed, 4);
         assert_eq!(deaths(&world), [target], "seed {seed}");
         assert_eq!(standing(&world, target), None, "seed {seed}");
+        let died = world
+            .perceived_changes()
+            .iter()
+            .find(|change| change.kind == ChangeKind::Death)
+            .map(|change| change.time.units())
+            .expect("the death");
+        while world.stranger_of(target).is_none() {
+            assert!(world.clock().units() < died + 10_000, "seed {seed}");
+            assert_eq!(world.submit(Action::Wait), Ok(()), "seed {seed}");
+        }
+        assert_eq!(world.clock().units(), died + 10_000, "seed {seed}");
         let stranger = world.stranger_of(target);
         assert!(
             stranger.is_some_and(|stranger| stranger != target),

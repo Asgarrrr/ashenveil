@@ -12,6 +12,7 @@ use crate::combat;
 use crate::effect::{Effect, Effects};
 use crate::healing;
 use crate::perception::{ChangeKind, Outcome, PerceivedChange, Perception};
+use crate::scheduler::Entry;
 use crate::world::World;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,7 +86,7 @@ pub(crate) fn resolve(
     rng: &Rng,
 ) -> Result<Effects, Refused> {
     // R2, R8: `EndTurn` ends the turn of the scheduler's next entity.
-    if world.turn().1 != actor {
+    if world.head().1 != Entry::Turn(actor) {
         ash_core::invariant!("{actor:?} acts out of its turn");
     }
     if !allowed(perception, actor, action) {

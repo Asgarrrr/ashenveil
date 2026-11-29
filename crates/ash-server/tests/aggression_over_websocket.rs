@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use ash_core::entity::EntityId;
 use ash_core::tile::TilePosition;
+use ash_core::time::Time;
 use ash_protocol::message::{
     Action, ChangeKind as WireKind, ClientMessage, Died, Offer, Outcome as WireOutcome,
     PerceivedCorpse, PerceivedEntity, ResumeToken, ServerMessage, Snapshot,
@@ -34,7 +35,7 @@ mod health;
 type Socket = WebSocket<TcpStream>;
 
 /// The token of a world whose seed is 2: there, the neutral creature is due
-/// at the time of the character's death, and acts before the stranger (D9).
+/// at the time of the stranger's arrival, and acts before the stranger (D9).
 const TOKEN: ResumeToken = ResumeToken(2);
 
 /// The commands after which a character that has not died fails the test.
@@ -331,10 +332,11 @@ fn the_lethal_reply_holds_the_act_of_the_neutral_creature_before_the_turn_of_the
     );
     let stranger = session.driven();
 
-    // D9, D10: the lethal hit, the death, the arrival, then the act of the
-    // neutral creature, due at the time of the death, all at that time. The
-    // snapshot of the stranger and its turn come last.
-    let time = session.world.clock();
+    // D9, D10: the lethal hit and the death at 750, the arrival 10 000
+    // later (D18), then the act of the neutral creature, due at the time of
+    // the arrival. The snapshot of the stranger and its turn come last.
+    let (died, time) = (Time::new(750), Time::new(10_750));
+    assert_eq!(session.world.clock(), time);
     let arrival = session.world.position(stranger);
     let [.., hit, death, arrived, neutral_act, snapshot, turn] = &reply[..] else {
         panic!("{reply:?}");
@@ -343,12 +345,12 @@ fn the_lethal_reply_holds_the_act_of_the_neutral_creature_before_the_turn_of_the
         [hit, death, arrived],
         [
             &perceived(PerceivedChange {
-                time,
+                time: died,
                 entity: session.hostile,
                 kind: ChangeKind::Act(Outcome::Hit(character)),
             }),
             &perceived(PerceivedChange {
-                time,
+                time: died,
                 entity: character,
                 kind: ChangeKind::Death,
             }),

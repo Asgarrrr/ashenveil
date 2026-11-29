@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::{Direction, TilePosition};
+use ash_core::time::Time;
 
 use ash_protocol::message::{
     Action, ClientMessage, Condition, Died, Offer, PerceivedCorpse, PerceivedEntity,
@@ -221,43 +222,38 @@ fn open(address: SocketAddr) -> (Session, EntityId) {
     (session, first)
 }
 
-/// D10: the changes of the command during which `dead` died: its wait, the
-/// lethal hit, the death, then the arrival of `stranger` on the start tile,
-/// at the time of the hit.
+/// D10: the changes of the command during which `dead` died at `died`:
+/// its wait, the lethal hit, the death, then the arrival of `stranger` on
+/// the start tile, 10 000 later (D18). D9: the second character, due then,
+/// strikes the stranger before its turn: `struck`, at the arrival.
 fn assert_died_waiting(
     changes: &[PerceivedChange],
-    dead: EntityId,
-    second: EntityId,
-    stranger: EntityId,
+    died: u64,
+    (dead, second, stranger): (EntityId, EntityId, EntityId),
+    struck: &[(EntityId, ChangeKind)],
 ) {
-    let [waited, hit, death, arrival] = changes else {
+    let Some((waited, rest)) = changes.split_first() else {
         panic!("{changes:?}");
     };
     assert_eq!(
         (waited.entity, waited.kind),
         (dead, ChangeKind::Act(Outcome::Waited))
     );
-    let time = hit.time;
-    assert_eq!(
-        [*hit, *death, *arrival],
-        [
-            PerceivedChange {
-                time,
-                entity: second,
-                kind: ChangeKind::Act(Outcome::Hit(dead)),
-            },
-            PerceivedChange {
-                time,
-                entity: dead,
-                kind: ChangeKind::Death,
-            },
-            PerceivedChange {
-                time,
-                entity: stranger,
-                kind: ChangeKind::Arrival(START),
-            },
-        ]
-    );
+    let at = |time, (entity, kind)| PerceivedChange {
+        time: Time::new(time),
+        entity,
+        kind,
+    };
+    let arrived = died + 10_000;
+    let expected: Vec<PerceivedChange> = [
+        at(died, (second, ChangeKind::Act(Outcome::Hit(dead)))),
+        at(died, (dead, ChangeKind::Death)),
+        at(arrived, (stranger, ChangeKind::Arrival(START))),
+    ]
+    .into_iter()
+    .chain(struck.iter().map(|&change| at(arrived, change)))
+    .collect();
+    assert_eq!(rest, expected);
 }
 
 /// The snapshot `message` is.
@@ -269,8 +265,9 @@ fn snapshot(message: &ServerMessage) -> &Snapshot {
 }
 
 /// D6, A7: what `stranger` perceives right after its arrival on the start
-/// tile: the unhurt second character, and its own 10 hit points of 10.
-fn arrived(stranger: EntityId, second: EntityId) -> Vec<PerceivedEntity> {
+/// tile and the strike of the second character: the unhurt second
+/// character, and its own `current` hit points of 10.
+fn arrived(stranger: EntityId, second: EntityId, current: u32) -> Vec<PerceivedEntity> {
     vec![
         PerceivedEntity {
             entity: second,
@@ -282,10 +279,7 @@ fn arrived(stranger: EntityId, second: EntityId) -> Vec<PerceivedEntity> {
             entity: stranger,
             position: START,
             disposition: None,
-            health: PerceivedHealth::HitPoints {
-                current: 10,
-                max: 10,
-            },
+            health: PerceivedHealth::HitPoints { current, max: 10 },
         },
     ]
 }
@@ -305,21 +299,31 @@ fn the_reply_to_the_lethal_command_holds_the_death_the_arrival_and_the_stranger(
 
     let (seen, lethal) = session.wait_until_dead(first);
 
-    // D10, D11: the lethal hit, the death, the arrival, the snapshot of the
-    // stranger and its turn, in that order, and nothing else.
+    // D10, D11: the lethal hit, the death, the arrival, the hit of the
+    // second character on the stranger and its hit points, the snapshot of
+    // the stranger and its turn, in that order, and nothing else.
     let stranger = session.world.stranger_of(first).expect("a stranger");
     assert_died_waiting(
         &session.controller()[seen..],
-        first,
-        session.second,
-        stranger,
+        700,
+        (first, session.second, stranger),
+        &[
+            (session.second, ChangeKind::Act(Outcome::Hit(stranger))),
+            (
+                stranger,
+                ChangeKind::HitPoints {
+                    current: 7,
+                    max: 10,
+                },
+            ),
+        ],
     );
     let changes = session.changes_since(seen);
     assert_eq!(lethal.len(), changes.len() + 2, "{lethal:?}");
     assert_eq!(lethal[..changes.len()], changes);
     let snapshot = snapshot(&lethal[changes.len()]);
     assert_eq!(snapshot.time, session.world.clock());
-    assert_eq!(snapshot.entities, arrived(stranger, session.second));
+    assert_eq!(snapshot.entities, arrived(stranger, session.second, 7));
     assert_eq!(snapshot.corpses, [UNNAMED_CHARACTER_CORPSE]);
     assert_eq!(lethal[changes.len() + 1], session.awaited(stranger));
 
@@ -400,16 +404,19 @@ fn a_command_for_the_dead_character_is_refused_and_every_count_resumes_through_t
     let second_stranger = session.world.stranger_of(stranger).expect("a stranger");
     assert_died_waiting(
         &session.controller()[seen..],
-        stranger,
-        session.second,
-        second_stranger,
+        11_400,
+        (stranger, session.second, second_stranger),
+        &[(
+            session.second,
+            ChangeKind::Act(Outcome::Missed(second_stranger)),
+        )],
     );
     let changes = session.changes_since(seen);
     assert_eq!(lethal[..changes.len()], changes);
     let snapshot_of_second = snapshot(&lethal[changes.len()]).clone();
     assert_eq!(
         snapshot_of_second.entities,
-        arrived(second_stranger, session.second)
+        arrived(second_stranger, session.second, 10)
     );
     assert_eq!(
         snapshot_of_second.corpses,

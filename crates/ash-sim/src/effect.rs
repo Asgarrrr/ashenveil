@@ -56,9 +56,14 @@ pub(crate) enum Effect {
     /// `due`, after every entity already due then (R7, R8). The clock and
     /// the awaited entity follow the scheduler.
     EndTurn { due: Time },
-    /// The scheduler's next entry leaves it: its entity is not embodied, so
-    /// it has no turn to take (F3).
+    /// The scheduler's next entry leaves it: the turn of an entity that is
+    /// not embodied, which has no turn to take (F3), or an arrival that
+    /// comes now (D9).
     Unschedule,
+    /// The death of the character `dead` opened an ellipsis: the arrival of
+    /// its stranger is pending, due at `due`, after every entry already due
+    /// then (D9, D17).
+    ScheduleArrival { dead: EntityId, due: Time },
     /// A new entity at `position`, due now: at time zero when it is the
     /// first of its world. The world issues its id as it writes this (F2).
     /// It has waited for no time yet (H2, H4).
@@ -70,10 +75,10 @@ pub(crate) enum Effect {
         healing_time: NonZeroU64,
     },
     /// The stranger of the dead character `dead`: a new character at
-    /// `position`, due now, after every entity already due (D6, D9). The
-    /// world issues its id as it writes this, records it as the stranger of
-    /// `dead` (F2), and every character perceives its arrival at `time`
-    /// (D10).
+    /// `position`, due at `time`, after every entity already due then (D6,
+    /// D9). The world issues its id as it writes this, records it as the
+    /// stranger of `dead` with the count of the corpses (F2, D11), and every
+    /// character perceives its arrival at `time` (D10).
     CreateStranger {
         dead: EntityId,
         time: Time,
