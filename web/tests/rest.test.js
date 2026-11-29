@@ -801,3 +801,35 @@ test("a hostile creature on the first of two offered attacks closes the rest", a
     "no rest: a hostile creature within reach",
   ]);
 });
+
+test("at full hit points, no rest line shows with no turn open", async (t) => {
+  // The reason belongs to a turn: once the wait is sent, and after a close.
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const full = [snapshot(0, [character(RESTER, 2, 2, 10)]), turn(0, RESTER, 10, 0, [WAIT])];
+  const page = await openPage(full);
+  assert.deepEqual(page.actions, ["wait: 50", "no rest: full hit points"]);
+  page.press("KeyS");
+  assert.deepEqual(page.actions, []);
+  const closed = await openPage(full);
+  closed.socket.close();
+  assert.deepEqual(closed.actions, []);
+});
+
+test("a stranger that arrives at full hit points shows no reason for the stop", async () => {
+  // D6: the stranger arrives with all of its hit points. D11: it knows
+  // nothing of the rest of the dead character.
+  const page = await openPage(beforeTheDeath);
+  page.press("KeyR");
+  page.socket.receive(
+    waited(0, CHARACTER),
+    hit(50, 1, CHARACTER),
+    death(50, CHARACTER),
+    arrival(ARRIVED, 2, 1, 1),
+    snapshot(ARRIVED, [unhurt(1, 2, 1), character(2, 1, 1, 10)]),
+    turn(ARRIVED, 2, 10, 0),
+  );
+
+  assert.deepEqual(page.socket.sent, [hello(0), waitOf(CHARACTER)]);
+  assert.equal(page.status, "");
+  assert.deepEqual(page.actions, ["wait: 50", "move east: 100", "no rest: full hit points"]);
+});
