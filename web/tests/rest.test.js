@@ -836,3 +836,28 @@ test("a stranger that arrives at full hit points shows no reason for the stop", 
   assert.equal(page.status, "");
   assert.deepEqual(page.actions, ["wait: 50", "move east: 100", "no rest: full hit points"]);
 });
+
+for (const [cause, change, reason] of [
+  ["a miss on the character", missed(10, 5, RESTER), "an attack on the character"],
+  ["a change of disposition", turned(10, 4, "hostile"), "a change of disposition"],
+]) {
+  test(`${cause}, then steps of other creatures in the same reply, stops the rest`, async () => {
+    // Character 5 east; creatures 4 and 6 far off, and they stay so.
+    const offers = [WAIT, attack("east")];
+    const page = await openPage(
+      restGreeting([unhurt(5, 3, 2), creature(4, 0, 0, "neutral"), creature(6, 4, 4, "neutral")], offers),
+    );
+    page.press("KeyR");
+    page.socket.receive(
+      waited(0, RESTER),
+      change,
+      stepped(20, 6, "north"),
+      stepped(30, 4, "east"),
+      stepped(40, 6, "north"),
+      restTurn(1, offers),
+    );
+
+    assert.deepEqual(page.socket.sent, [hello(0), waitOf(RESTER)]);
+    assert.equal(page.status, `Rest stopped: ${reason}.`);
+  });
+}
