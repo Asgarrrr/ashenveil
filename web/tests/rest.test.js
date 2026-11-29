@@ -438,25 +438,26 @@ test("a rest stops at a turn with no wait offered", async () => {
   assert.deepEqual(page.socket.sent, [hello(0), waitOf(CHARACTER), moveEast]);
 });
 
+// Character 1, east of the resting character at 1 of 10, strikes it to
+// death. The stranger, character 2, arrives struck to 7 of 10, its wait
+// offered.
+const beforeTheDeath = [snapshot(0, [character(CHARACTER, 1, 1, 1), unhurt(1, 2, 1)]), turn(0, CHARACTER, 1, 0)];
+const ARRIVED = 10_050;
+const theDeathAndTheStranger = [
+  waited(0, CHARACTER),
+  hit(50, 1, CHARACTER),
+  death(50, CHARACTER),
+  arrival(ARRIVED, 2, 1, 1),
+  hit(ARRIVED, 1, 2),
+  hitPoints(ARRIVED, 2, 7),
+  snapshot(ARRIVED, [unhurt(1, 2, 1), character(2, 1, 1, 7)]),
+  turn(ARRIVED, 2, 7, 0),
+];
+
 test("a rest stops at the turn of the stranger of its character", async () => {
-  // Character 1, east of the resting character at 1 of 10, strikes it to
-  // death. The stranger, character 2, arrives struck to 7 of 10.
-  const page = await openPage([
-    snapshot(0, [character(CHARACTER, 1, 1, 1), unhurt(1, 2, 1)]),
-    turn(0, CHARACTER, 1, 0),
-  ]);
+  const page = await openPage(beforeTheDeath);
   page.press("KeyR");
-  const arrived = 10_050;
-  page.socket.receive(
-    waited(0, CHARACTER),
-    hit(50, 1, CHARACTER),
-    death(50, CHARACTER),
-    arrival(arrived, 2, 1, 1),
-    hit(arrived, 1, 2),
-    hitPoints(arrived, 2, 7),
-    snapshot(arrived, [unhurt(1, 2, 1), character(2, 1, 1, 7)]),
-    turn(arrived, 2, 7, 0),
-  );
+  page.socket.receive(...theDeathAndTheStranger);
   // R14: the rest sends no wait of another character.
   assert.deepEqual(page.socket.sent, [hello(0), waitOf(CHARACTER)]);
   assert.doesNotMatch(page.status, /rest/i);
@@ -518,6 +519,27 @@ test("a held rest key repeats no press: the rest goes on", async () => {
   assert.match(page.status, /rest/i);
   const { changes, turn } = reply(1);
   page.socket.receive(...changes, turn);
+
+  assert.deepEqual(page.socket.sent, [hello(0), waitOf(CHARACTER), waitOf(CHARACTER)]);
+});
+
+test("a held rest key orders no rest after its rest stops", async () => {
+  // H9: the rest stops, and the player chooses again: a repeat is no choice.
+  const page = await openPage(beforeTheDeath);
+  page.press("KeyR");
+  page.socket.receive(...theDeathAndTheStranger);
+  page.press("KeyR", { repeat: true });
+
+  assert.doesNotMatch(page.status, /rest/i);
+  assert.deepEqual(page.socket.sent, [hello(0), waitOf(CHARACTER)]);
+});
+
+test("a held wait key repeats the wait", async () => {
+  const page = await openPage(greeting(7));
+  page.press("Space");
+  const { changes, turn } = reply(1);
+  page.socket.receive(...changes, turn);
+  page.press("Space", { repeat: true });
 
   assert.deepEqual(page.socket.sent, [hello(0), waitOf(CHARACTER), waitOf(CHARACTER)]);
 });

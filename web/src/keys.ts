@@ -12,7 +12,7 @@ const wait: Action = { kind: "wait" };
 const ATTACK = "KeyF";
 
 /** The key that orders a rest (H8). A rest is no action: `press` names it. */
-const REST = "KeyR";
+export const REST = "KeyR";
 
 /** Row by row from the north-west: letter block, numpad, command. */
 const COMPASS: [string, string, Action][] = [

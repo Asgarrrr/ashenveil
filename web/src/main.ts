@@ -2,7 +2,7 @@
 // the command of each key and each wait of a rest, and redraws.
 
 import { draw, type View } from "./draw.js";
-import { Keyboard } from "./keys.js";
+import { Keyboard, REST } from "./keys.js";
 import { PerceivedWorld } from "./model.js";
 import { type Action, decodeServerMessage, encodeCommand, encodeHello, loadCodec } from "./protocol.js";
 import { goesOn, order, type Rest } from "./rest.js";
@@ -31,9 +31,10 @@ let rest: Rest | undefined;
 connect();
 document.addEventListener("keydown", (event) => {
   const attacking = keyboard.attacking;
-  if (rest !== undefined && event.repeat) {
-    // A held key repeats no press: the held key that ordered the rest does
-    // not stop it.
+  if (event.repeat && event.code === REST) {
+    // H9: a held rest key repeats no choice. Its repeat neither stops the
+    // rest it ordered nor orders one after a stop. Only the last key pressed
+    // repeats, so no other key repeats during a rest.
     return;
   }
   if (rest !== undefined) {
