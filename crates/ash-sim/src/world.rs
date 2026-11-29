@@ -1454,6 +1454,25 @@ mod tests {
         assert_eq!(world.clock(), Time::new(10_000));
     }
 
+    /// R8: an entity created after time zero is due now, at the time of
+    /// the turn being played, after the entity whose turn it is.
+    #[test]
+    fn an_entity_created_after_a_wait_is_due_at_the_clock_after_the_awaited_character() {
+        let mut world = World::new(0, Speed::new(1));
+        let character = world.awaited();
+        assert_eq!(world.submit(Action::Wait), Ok(()));
+        assert_eq!(world.clock(), Time::new(50));
+
+        world.create_entity(
+            Speed::new(2),
+            TilePosition { x: 3, y: 1, z: 0 },
+            Controller::Wander,
+        );
+
+        assert_eq!(world.clock(), Time::new(50));
+        assert_eq!(world.awaited(), character);
+    }
+
     /// A4: a character has no disposition, so no change can name one.
     #[test]
     #[should_panic(expected = "has no disposition")]
