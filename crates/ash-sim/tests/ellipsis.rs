@@ -237,20 +237,42 @@ fn in_the_skeleton_world_the_controller_perceives_the_hit_the_death_then_the_arr
     assert_eq!(world.awaited(), stranger);
     assert_eq!(world.clock(), Time::new(10_750));
 
-    // D19: the world ran meanwhile. Only the creatures changed.
-    let inside: Vec<EntityId> = world
+    // D19: the world ran meanwhile. Only the creatures changed, each
+    // acting when due through the whole ellipsis: from 800, 50 after the
+    // death, to its last turn before the arrival, never more than 50 apart,
+    // the cost of a move at speed 2.
+    let inside = |entity| -> Vec<u64> {
+        world
+            .perceived_changes()
+            .iter()
+            .filter(|change| change.entity == entity)
+            .map(|change| change.time.units())
+            .filter(|time| (751..10_750).contains(time))
+            .collect()
+    };
+    let span = |entity| {
+        let times = inside(entity);
+        let longest = times
+            .windows(2)
+            .filter_map(|pair| pair[1].checked_sub(pair[0]))
+            .max();
+        (times.first().copied(), times.last().copied(), longest)
+    };
+    assert_eq!(
+        [span(hostile), span(neutral)],
+        [
+            (Some(800), Some(10_725), Some(50)),
+            (Some(800), Some(10_700), Some(50)),
+        ]
+    );
+    let others: Vec<PerceivedChange> = world
         .perceived_changes()
         .iter()
         .filter(|change| (751..10_750).contains(&change.time.units()))
-        .map(|change| change.entity)
+        .filter(|change| ![hostile, neutral].contains(&change.entity))
+        .copied()
         .collect();
-    assert_eq!(inside.len(), 437);
-    assert!(
-        inside
-            .iter()
-            .all(|entity| [hostile, neutral].contains(entity)),
-        "{inside:?}"
-    );
+    assert_eq!(others, []);
 }
 
 #[test]

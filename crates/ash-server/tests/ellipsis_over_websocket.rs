@@ -310,14 +310,35 @@ fn the_lethal_reply_holds_the_hit_the_death_the_arrival_10_000_later_and_the_str
             }),
         ]
     );
-    // D19: the world ran meanwhile.
-    let inside = session
-        .world
-        .perceived_changes()
+    // D19: the world ran meanwhile. Each creature acted when due through
+    // the whole ellipsis: from 750, 50 after the death, to 10 675, its last
+    // turn before the arrival, never more than 50 apart, the cost of a move
+    // at speed 2.
+    let neutral = perception::snapshot(&session.world, stranger)
+        .entities
         .iter()
-        .filter(|change| (died + 1..died + ELLIPSIS).contains(&change.time.units()))
-        .count();
-    assert_eq!(inside, 432);
+        .find(|perceived| perceived.disposition == Some(SimDisposition::Neutral))
+        .map(|perceived| perceived.entity)
+        .expect("the skeleton world holds a neutral creature");
+    let span = |entity| {
+        let times: Vec<u64> = session
+            .world
+            .perceived_changes()
+            .iter()
+            .filter(|change| change.entity == entity)
+            .map(|change| change.time.units())
+            .filter(|time| (died + 1..died + ELLIPSIS).contains(time))
+            .collect();
+        let longest = times
+            .windows(2)
+            .filter_map(|pair| pair[1].checked_sub(pair[0]))
+            .max();
+        (times.first().copied(), times.last().copied(), longest)
+    };
+    assert_eq!(
+        [span(session.hostile), span(neutral)],
+        [(Some(750), Some(10_675), Some(50)); 2]
+    );
 }
 
 #[test]
