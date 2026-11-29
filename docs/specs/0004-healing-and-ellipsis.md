@@ -496,4 +496,37 @@ Choices behind the rows:
 
 ## Proposed amendments
 
-(empty)
+- 2026-11-29, recorded (found in S1, challenge of the implementer): the
+  first version stopped counting at the maximum, so a remainder could pass
+  the healing time and a later hit turned it into several hit points at
+  once. The reading of H4 and H5 is now explicit: a wait gives the lesser
+  of the healing times it reached and the hit points lacking, and the
+  waiting time keeps the remainder of its division by the healing time. A
+  reach past the maximum is used up. The S1 invariant "below the healing
+  time" holds at all times, and the time to full hit points needs no
+  saturation.
+- 2026-11-29, recorded (found in S1): the healing time is a `NonZeroU64`,
+  as `Speed` is. A healing time of zero cannot be created, and the
+  division cannot fail.
+- 2026-11-29, recorded (found in S1): the file list of S1 counts 14 server
+  test files that name `ServerMessage::Awaited`. Nine needed a change; the
+  others match it with `..`.
+- 2026-11-29, recorded (found in S1): "the character hits the neutral
+  creature once and steps away" does not hold from the start tile. The
+  provoked creature acts first and strikes four times on the chosen seed.
+  The claim of the test stands: its 12th wait makes it unhurt.
+- 2026-11-29, recorded (found in S1): the `web_model` line "a change of
+  condition to unhurt shows a healed creature unhurt" passed before S1:
+  the model already wrote any condition. It stays as a guard.
+- 2026-11-29, recorded (found in S1): the page shows the healing numbers of
+  the last turn. Within one reply, before its turn, the hit points can be
+  newer than the numbers beside them.
+- 2026-11-29, recorded (found in S1, review and bug injection): 13 of 71
+  injected bugs passed the S1 targets. Three passed the whole workspace:
+  the healing time of a creature created hostile, a creature healing time
+  of 99, and a change of disposition that resets the waiting time. Four
+  others were caught only by unrelated tests, one by luck: a hit that
+  resets the waiting time. Two could not differ while every character has
+  the default healing time. A fix batch adds a test for each, each red on
+  its bug. The server test builds a turn by hand: no public way creates a
+  character with another healing time.
