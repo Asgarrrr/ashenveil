@@ -861,3 +861,55 @@ for (const [cause, change, reason] of [
     assert.equal(page.status, `Rest stopped: ${reason}.`);
   });
 }
+
+// When two reasons hold at once, the page shows the first of: an attack on
+// the character, a change of disposition, full hit points, a hostile
+// creature within reach. Events come before states.
+
+test("a hostile creature that steps within reach and strikes stops the rest for the attack", async () => {
+  const page = await openPage(restGreeting([creature(4, 0, 0, "neutral"), creature(6, 4, 2, "hostile")], [WAIT]));
+  page.press("KeyR");
+  page.socket.receive(
+    waited(0, RESTER),
+    stepped(25, 6, "west"),
+    hit(40, 6, RESTER),
+    hitPoints(40, RESTER, 4),
+    turn(50, RESTER, 4, 50, [WAIT, attack("east")]),
+  );
+
+  assert.deepEqual(page.socket.sent, [hello(0), waitOf(RESTER)]);
+  assert.equal(page.status, "Rest stopped: an attack on the character.");
+});
+
+test("an attack and a change of disposition in one reply stop the rest for the attack", async () => {
+  // Character 5 misses the character, then provokes creature 6 (A4).
+  const offers = [WAIT, attack("east")];
+  const page = await openPage(restGreeting([unhurt(5, 3, 2), creature(6, 4, 2, "neutral")], offers));
+  page.press("KeyR");
+  page.socket.receive(waited(0, RESTER), missed(10, 5, RESTER), missed(20, 5, 6), turned(20, 6, "hostile"), restTurn(1, offers));
+
+  assert.deepEqual(page.socket.sent, [hello(0), waitOf(RESTER)]);
+  assert.equal(page.status, "Rest stopped: an attack on the character.");
+});
+
+test("a change of disposition and the last hit point in one reply stop the rest for the change", async () => {
+  // At 9 of 10 with 950 time units of waiting: the next wait gives 10.
+  const page = await openPage([
+    snapshot(0, [character(RESTER, 2, 2, 9), creature(4, 0, 0, "neutral")]),
+    turn(0, RESTER, 9, 950, [WAIT]),
+  ]);
+  page.press("KeyR");
+  page.socket.receive(waited(0, RESTER), hitPoints(0, RESTER, 10), turned(25, 4, "hostile"), turn(50, RESTER, 10, 0, [WAIT]));
+
+  assert.deepEqual(page.socket.sent, [hello(0), waitOf(RESTER)]);
+  assert.equal(page.status, "Rest stopped: a change of disposition.");
+});
+
+test("at full hit points beside a hostile creature, the rest line names the full hit points", async () => {
+  const page = await openPage([
+    snapshot(0, [character(RESTER, 2, 2, 10), creature(6, 3, 2, "hostile")]),
+    turn(0, RESTER, 10, 0, [WAIT, attack("east")]),
+  ]);
+
+  assert.deepEqual(page.actions, ["wait: 50", "attack east: 100", "no rest: full hit points"]);
+});
