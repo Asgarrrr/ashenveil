@@ -1,0 +1,500 @@
+//! Acceptance of spec 0004, slice S2: a death opens an ellipsis (D7 to
+//! D12, D17 to D19).
+//!
+//! The fixed map, with x to the east and y to the south; the first
+//! character of every world starts at (1, 1), the start tile:
+//!
+//! ```text
+//!   012345678
+//! 0 #########
+//! 1 #.......#
+//! 2 #....#..#
+//! 3 #.....#.#
+//! 4 #.......#
+//! 5 #########
+//! ```
+
+use ash_core::entity::{EntityId, Speed};
+use ash_core::rng::Rng;
+use ash_core::tile::{Direction, TilePosition};
+use ash_core::time::Time;
+use ash_sim::action::Action;
+use ash_sim::combat::Condition;
+use ash_sim::controller::{Controller, Disposition};
+use ash_sim::death::Died;
+use ash_sim::perception::{
+    self, ChangeKind, Outcome, PerceivedChange, PerceivedCorpse, PerceivedEntity, PerceivedHealth,
+};
+use ash_sim::world::World;
+
+/// D18: a stranger has 10 hit points and a healing time of 1000.
+const ELLIPSIS: u64 = 10_000;
+
+/// A seed of the skeleton world where the character lands a hit on the
+/// hostile creature before it dies.
+const SKELETON_SEED: u64 = 1;
+
+/// Turns after which a play that has not ended fails.
+const MOST_TURNS: usize = 2_000;
+
+/// Where the first character of every world starts (D8).
+const START: TilePosition = TilePosition { x: 1, y: 1, z: 0 };
+
+fn at(x: u32, y: u32) -> TilePosition {
+    TilePosition { x, y, z: 0 }
+}
+
+fn change(time: u64, entity: EntityId, kind: ChangeKind) -> PerceivedChange {
+    PerceivedChange {
+        time: Time::new(time),
+        entity,
+        kind,
+    }
+}
+
+fn act(time: u64, entity: EntityId, outcome: Outcome) -> PerceivedChange {
+    change(time, entity, ChangeKind::Act(outcome))
+}
+
+/// A6: whether each successive draw of a world seeded with `seed` makes a
+/// strike hit.
+fn strikes(seed: u64) -> impl Iterator<Item = bool> {
+    let mut rng = Rng::new(seed);
+    core::iter::repeat_with(move || rng.next_u64() % 100 < 70)
+}
+
+/// The first seed whose first `hits` strikes all hit.
+fn seed_of_hits(hits: usize) -> u64 {
+    (0..1_000)
+        .find(|&seed| strikes(seed).take(hits).all(|hit| hit))
+        .expect("a seed of consecutive hits")
+}
+
+/// The time of the death of `entity`.
+fn death_time(world: &World, entity: EntityId) -> u64 {
+    world
+        .perceived_changes()
+        .iter()
+        .find(|change| change.entity == entity && change.kind == ChangeKind::Death)
+        .map(|change| change.time.units())
+        .unwrap_or_else(|| panic!("{entity:?} never died"))
+}
+
+/// The entities whose death the characters perceived, in order.
+fn deaths(world: &World) -> Vec<EntityId> {
+    world
+        .perceived_changes()
+        .iter()
+        .filter(|change| change.kind == ChangeKind::Death)
+        .map(|change| change.entity)
+        .collect()
+}
+
+/// R17, D11: the changes the controller of `first` perceived: those of
+/// each character it drove, in turn.
+fn controller(world: &World, first: EntityId) -> Vec<PerceivedChange> {
+    std::iter::successors(Some(first), |&character| world.stranger_of(character))
+        .flat_map(|character| world.perceived_changes_of(character))
+        .collect()
+}
+
+/// What `viewer` perceives of `entity`, which is in the world.
+fn perceived(world: &World, viewer: EntityId, entity: EntityId) -> PerceivedEntity {
+    perception::snapshot(world, viewer)
+        .entities
+        .into_iter()
+        .find(|perceived| perceived.entity == entity)
+        .unwrap_or_else(|| panic!("{viewer:?} does not perceive {entity:?}"))
+}
+
+/// Submits `choose` for the awaited entity, turn after turn, until `done`.
+fn play(
+    world: &mut World,
+    mut choose: impl FnMut(&World) -> Action,
+    done: impl Fn(&World) -> bool,
+) {
+    for _ in 0..MOST_TURNS {
+        if done(world) {
+            return;
+        }
+        let action = choose(world);
+        assert_eq!(world.submit(action), Ok(()), "{action:?}");
+    }
+    panic!("not done after {MOST_TURNS} turns");
+}
+
+/// The direction from the awaited character to `target` when it stands
+/// next to it.
+fn direction_to(world: &World, target: TilePosition) -> Option<Direction> {
+    let from = world.position(world.awaited());
+    Direction::ALL
+        .into_iter()
+        .find(|&direction| from.step(direction) == target)
+}
+
+/// The offered move that brings the awaited character closest to `target`.
+/// A wait when no move is offered, or when it stands next to `target`.
+fn move_toward(world: &World, target: TilePosition) -> Action {
+    let from = world.position(world.awaited());
+    if direction_to(world, target).is_some() {
+        return Action::Wait;
+    }
+    let distance = |position: TilePosition| {
+        position
+            .x
+            .abs_diff(target.x)
+            .max(position.y.abs_diff(target.y))
+    };
+    world
+        .offers()
+        .into_iter()
+        .filter_map(|offer| match offer.action {
+            Action::Move(direction) => Some(direction),
+            Action::Wait | Action::Attack(_) => None,
+        })
+        .min_by_key(|&direction| distance(from.step(direction)))
+        .map_or(Action::Wait, Action::Move)
+}
+
+/// The awaited character strikes `target` when it stands next to it, and
+/// walks toward it otherwise.
+fn hunt(world: &World, target: EntityId) -> Action {
+    let target_at = world.position(target);
+    direction_to(world, target_at).map_or_else(|| move_toward(world, target_at), Action::Attack)
+}
+
+/// The changes of condition of `entity` the world perceived, in order.
+fn conditions_of(world: &World, entity: EntityId) -> Vec<PerceivedChange> {
+    world
+        .perceived_changes()
+        .iter()
+        .filter(|change| change.entity == entity && matches!(change.kind, ChangeKind::Condition(_)))
+        .copied()
+        .collect()
+}
+
+/// The creature of `disposition` that `viewer` perceives.
+fn creature(world: &World, viewer: EntityId, disposition: Disposition) -> EntityId {
+    perception::snapshot(world, viewer)
+        .entities
+        .iter()
+        .find(|perceived| perceived.disposition == Some(disposition))
+        .map(|perceived| perceived.entity)
+        .unwrap_or_else(|| panic!("{viewer:?} perceives no {disposition:?} creature"))
+}
+
+/// The skeleton world after the death of its character: it walked to the
+/// hostile creature, struck it until one strike hit, then waited next to it
+/// until it died. Returns the world, the character and the creature.
+fn skeleton_death() -> (World, EntityId, EntityId) {
+    let mut world = World::skeleton(SKELETON_SEED);
+    let character = world.awaited();
+    let hostile = creature(&world, character, Disposition::Hostile);
+    play(
+        &mut world,
+        |world| {
+            let struck = world
+                .perceived_changes()
+                .iter()
+                .any(|change| change.kind == ChangeKind::Act(Outcome::Hit(hostile)));
+            if struck {
+                move_toward(world, world.position(hostile))
+            } else {
+                hunt(world, hostile)
+            }
+        },
+        |world| !world.is_embodied(character),
+    );
+    (world, character, hostile)
+}
+
+#[test]
+fn in_the_skeleton_world_the_controller_perceives_the_hit_the_death_then_the_arrival_10_000_later()
+{
+    let (world, character, hostile) = skeleton_death();
+    let stranger = world.stranger_of(character).expect("the stranger arrived");
+    assert_eq!(death_time(&world, character), 750);
+
+    // D10, D17: the lethal hit, the death, then the arrival, stamped at the
+    // end of the ellipsis, and nothing from inside it. D9: the neutral
+    // creature, due then before the arrival came, bumps into the hostile
+    // one; then the world awaits the stranger.
+    let seen = controller(&world, character);
+    let lethal = seen
+        .iter()
+        .rposition(|change| change.kind == ChangeKind::Act(Outcome::Hit(character)))
+        .expect("the lethal hit");
+    let neutral = creature(&world, stranger, Disposition::Neutral);
+    assert_eq!(
+        seen[lethal..],
+        [
+            act(750, hostile, Outcome::Hit(character)),
+            change(750, character, ChangeKind::Death),
+            change(10_750, stranger, ChangeKind::Arrival(START)),
+            act(10_750, neutral, Outcome::Bumped(hostile)),
+        ]
+    );
+    assert_eq!(world.awaited(), stranger);
+    assert_eq!(world.clock(), Time::new(10_750));
+
+    // D19: the world ran meanwhile. Only the creatures changed.
+    let inside: Vec<EntityId> = world
+        .perceived_changes()
+        .iter()
+        .filter(|change| (751..10_750).contains(&change.time.units()))
+        .map(|change| change.entity)
+        .collect();
+    assert_eq!(inside.len(), 437);
+    assert!(
+        inside
+            .iter()
+            .all(|entity| [hostile, neutral].contains(entity)),
+        "{inside:?}"
+    );
+}
+
+#[test]
+fn a_creature_wounded_before_the_death_heals_during_the_ellipsis() {
+    let (world, character, hostile) = skeleton_death();
+    let stranger = world.stranger_of(character).expect("the stranger arrived");
+
+    // D12, H4: the hit left the creature wounded, before the death at 750.
+    // Its waits during the ellipsis made it unhurt before the arrival.
+    assert_eq!(death_time(&world, character), 750);
+    assert_eq!(
+        conditions_of(&world, hostile),
+        [
+            change(400, hostile, ChangeKind::Condition(Condition::Wounded)),
+            change(3125, hostile, ChangeKind::Condition(Condition::Unhurt)),
+        ]
+    );
+    let seen = perceived(&world, stranger, hostile);
+    assert_eq!(
+        (seen.disposition, seen.health),
+        (
+            Some(Disposition::Hostile),
+            PerceivedHealth::Condition(Condition::Unhurt)
+        )
+    );
+}
+
+#[test]
+fn the_skeleton_run_through_an_ellipsis_replays_identically() {
+    let (world, _, _) = skeleton_death();
+    let mut replay = World::skeleton(SKELETON_SEED);
+    for &action in world.command_log() {
+        assert_eq!(replay.submit(action), Ok(()), "{action:?}");
+    }
+    assert_eq!(replay, world);
+}
+
+/// The victim stands on the start tile and waits. The striker stands east
+/// of it and strikes it. Both have speed 1, the victim is due first (R8),
+/// and the four strikes hit: the victim dies at 300 (A6).
+struct Duel {
+    world: World,
+    victim: EntityId,
+    striker: EntityId,
+}
+
+/// The time of the victim's death in a duel.
+const DIED: u64 = 300;
+
+fn duel() -> Duel {
+    let mut world = World::new(seed_of_hits(4), Speed::new(1));
+    let victim = world.awaited();
+    let striker = world.create_entity(Speed::new(1), at(2, 1), Controller::Player);
+    play(
+        &mut world,
+        |world| {
+            if world.awaited() == striker {
+                Action::Attack(Direction::West)
+            } else {
+                Action::Wait
+            }
+        },
+        |world| !world.is_embodied(victim),
+    );
+    assert_eq!(death_time(&world, victim), DIED);
+    Duel {
+        world,
+        victim,
+        striker,
+    }
+}
+
+#[test]
+fn with_no_entity_due_at_the_arrival_the_stranger_takes_its_first_turn_then() {
+    let Duel {
+        mut world,
+        victim,
+        striker,
+    } = duel();
+
+    // R6: the striker waits for 50 up to 9950 after the death, then moves
+    // east for 100, past the arrival.
+    play(
+        &mut world,
+        |_| Action::Wait,
+        |world| world.clock() == Time::new(DIED + ELLIPSIS - 50),
+    );
+    assert_eq!(world.awaited(), striker);
+    assert_eq!(world.submit(Action::Move(Direction::East)), Ok(()));
+
+    let stranger = world.stranger_of(victim).expect("the stranger arrived");
+    assert_eq!(world.awaited(), stranger);
+    assert_eq!(world.clock(), Time::new(DIED + ELLIPSIS));
+    assert_eq!(
+        world.perceived_changes_of(stranger).collect::<Vec<_>>(),
+        [change(
+            DIED + ELLIPSIS,
+            stranger,
+            ChangeKind::Arrival(START)
+        )]
+    );
+}
+
+#[test]
+fn time_stops_at_each_turn_of_the_living_character_until_its_waits_reach_the_arrival() {
+    let Duel {
+        mut world,
+        victim,
+        striker,
+    } = duel();
+
+    // D7, D19, R2: the striker struck for 100. The world awaits it at each
+    // of its waits, and the stranger does not exist until the clock reaches
+    // the end of the ellipsis.
+    let mut turns = Vec::new();
+    while world.stranger_of(victim).is_none() {
+        assert_eq!(world.awaited(), striker);
+        turns.push(world.clock().units());
+        assert_eq!(world.submit(Action::Wait), Ok(()));
+        assert!(turns.len() < MOST_TURNS, "no arrival in {MOST_TURNS} turns");
+    }
+    let expected: Vec<u64> = (DIED + 100..DIED + ELLIPSIS).step_by(50).collect();
+    assert_eq!(turns, expected);
+    assert_eq!(world.clock(), Time::new(DIED + ELLIPSIS));
+}
+
+#[test]
+fn the_arrival_comes_before_the_living_character_due_then_and_the_stranger_after_it() {
+    let Duel {
+        mut world,
+        victim,
+        striker,
+    } = duel();
+    play(
+        &mut world,
+        |_| Action::Wait,
+        |world| world.stranger_of(victim).is_some(),
+    );
+    let stranger = world.stranger_of(victim).expect("the stranger arrived");
+
+    // D9: the striker became due at the arrival time after the death. The
+    // arrival comes first, then the striker, then the stranger.
+    assert_eq!(world.awaited(), striker);
+    assert_eq!(world.submit(Action::Wait), Ok(()));
+    assert_eq!(world.awaited(), stranger);
+    let arrived = DIED + ELLIPSIS;
+    let changes = world.perceived_changes();
+    assert_eq!(
+        changes[changes.len() - 3..],
+        [
+            act(arrived - 50, striker, Outcome::Waited),
+            change(arrived, stranger, ChangeKind::Arrival(START)),
+            act(arrived, striker, Outcome::Waited),
+        ]
+    );
+}
+
+#[test]
+fn the_tile_of_the_arrival_is_chosen_at_the_arrival_not_at_the_death() {
+    let Duel {
+        mut world,
+        victim,
+        striker,
+    } = duel();
+
+    // D8: the victim left the start tile free at its death. The striker
+    // steps onto it, so the stranger takes the nearest free tile: east of
+    // it, where the striker stood.
+    assert_eq!(world.awaited(), striker);
+    assert_eq!(world.submit(Action::Move(Direction::West)), Ok(()));
+    play(
+        &mut world,
+        |_| Action::Wait,
+        |world| world.stranger_of(victim).is_some(),
+    );
+    let stranger = world.stranger_of(victim).expect("the stranger arrived");
+    assert_eq!(world.position(striker), START);
+    assert_eq!(world.position(stranger), at(2, 1));
+    assert_eq!(
+        world.perceived_changes_of(stranger).next(),
+        Some(change(
+            DIED + ELLIPSIS,
+            stranger,
+            ChangeKind::Arrival(at(2, 1))
+        ))
+    );
+}
+
+#[test]
+fn a_stranger_recognizes_no_corpse_of_a_death_during_the_ellipsis() {
+    let Duel {
+        mut world,
+        victim,
+        striker,
+    } = duel();
+    // Two neutral creatures, created after the death, at speed 1. The
+    // striker hunts the first during the ellipsis, the second after the
+    // arrival.
+    let early = world.create_entity(Speed::new(1), at(7, 1), Controller::Wander);
+    let late = world.create_entity(Speed::new(1), at(7, 4), Controller::Wander);
+    let hunter = |target| {
+        move |world: &World| {
+            if world.awaited() == striker {
+                hunt(world, target)
+            } else {
+                Action::Wait
+            }
+        }
+    };
+    play(&mut world, hunter(early), |world| !world.is_embodied(early));
+    let early_died = death_time(&world, early);
+    assert!(early_died < DIED + ELLIPSIS, "{early_died}");
+    play(
+        &mut world,
+        |_| Action::Wait,
+        |world| world.stranger_of(victim).is_some(),
+    );
+    let stranger = world.stranger_of(victim).expect("the stranger arrived");
+    play(&mut world, hunter(late), |world| !world.is_embodied(late));
+    assert_eq!(deaths(&world), [victim, early, late]);
+
+    // D4, D11: the stranger perceived alive only the late creature. The
+    // striker perceived all three.
+    let corpses = |viewer| {
+        perception::snapshot(&world, viewer)
+            .corpses
+            .into_iter()
+            .map(|corpse: PerceivedCorpse| (corpse.died, corpse.entity))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        corpses(stranger),
+        [
+            (Died::Character, None),
+            (Died::Creature, None),
+            (Died::Creature, Some(late)),
+        ]
+    );
+    assert_eq!(
+        corpses(striker),
+        [
+            (Died::Character, Some(victim)),
+            (Died::Creature, Some(early)),
+            (Died::Creature, Some(late)),
+        ]
+    );
+}

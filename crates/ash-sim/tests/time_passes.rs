@@ -5,7 +5,7 @@ use ash_core::tile::Direction;
 use ash_core::time::{ActionCost, Time};
 use ash_sim::action::{Action, Offer};
 use ash_sim::perception::{ChangeKind, Outcome, PerceivedChange};
-use ash_sim::scheduler::Scheduler;
+use ash_sim::scheduler::{Entry, Scheduler};
 use ash_sim::world::World;
 
 const SEED: u64 = 7;
@@ -73,7 +73,7 @@ fn speed_divides_the_cost_the_awaited_character_sees() {
 
 #[test]
 fn same_time_tie_resolves_in_due_order() {
-    let (first, second, early) = (EntityId::new(2), EntityId::new(1), EntityId::new(3));
+    let [first, second, early] = [2, 1, 3].map(|id| Entry::Turn(EntityId::new(id)));
     let mut scheduler = Scheduler::default();
     scheduler.schedule(first, Time::new(100));
     scheduler.schedule(early, Time::new(50));

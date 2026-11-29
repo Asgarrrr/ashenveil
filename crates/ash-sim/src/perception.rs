@@ -186,26 +186,21 @@ pub fn snapshot(world: &World, character: EntityId) -> Snapshot {
 
 /// D4, R16: every corpse, in the order of the deaths, as `character`
 /// perceives it. It recognizes the corpse of an entity it perceived alive:
-/// one that died after its creation or its arrival. A stranger arrived at
-/// the death it follows, so it recognizes the corpses of the later deaths
-/// alone (D11). A character that no death created recognizes every corpse.
-/// Read from saved state, never from the perceived changes (F6).
+/// one that died after its creation or its arrival. A stranger recognizes
+/// the corpses of the deaths after its arrival alone (D11), from the rank
+/// recorded then. A character that no death created recognizes every
+/// corpse. Read from saved state, never from the perceived changes (F6).
 fn perceived_corpses(world: &World, character: EntityId) -> Vec<PerceivedCorpse> {
-    let corpses = world.corpses();
-    let arrival = world.followed(character).map(|dead| {
-        match corpses.iter().position(|corpse| corpse.entity == dead) {
-            Some(rank) => rank,
-            None => ash_core::invariant!("the dead character {dead:?} left no corpse"),
-        }
-    });
-    corpses
+    let first_recognized = world.first_recognized_corpse(character);
+    world
+        .corpses()
         .into_iter()
-        .enumerate()
-        .map(|(rank, corpse)| PerceivedCorpse {
+        .zip(0_u64..)
+        .map(|(corpse, rank)| PerceivedCorpse {
             position: corpse.position,
             died: corpse.died,
-            entity: arrival
-                .is_none_or(|arrival| rank > arrival)
+            entity: first_recognized
+                .is_none_or(|first| rank >= first)
                 .then_some(corpse.entity),
         })
         .collect()
