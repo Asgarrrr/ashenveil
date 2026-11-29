@@ -530,3 +530,32 @@ Choices behind the rows:
   the default healing time. A fix batch adds a test for each, each red on
   its bug. The server test builds a turn by hand: no public way creates a
   character with another healing time.
+- 2026-11-29, recorded (found in S2): the measured list of broken files
+  missed three: `crates/ash-sim/tests/healing.rs` (it reads the stranger
+  before the arrival), `crates/ash-sim/src/action.rs` (it compares the
+  scheduler's head to an entity) and `web/tests/web_model.test.js` (it
+  decodes the re-recorded `stranger.json`).
+- 2026-11-29, recorded (found in S2): D12 changes three claims of the
+  existing tests. A creature heals during the ellipsis, so the stranger on
+  the skeleton world needs two hits where one sufficed. In the crowd test,
+  the hostile creature kills two more characters during the ellipsis: the
+  viewers drop from 6 to 4, and the three strangers take START, (2, 1) and
+  (1, 2) in the order of their arrivals. In the chain test, the striker is
+  awaited before the second stranger arrives.
+- 2026-11-29, recorded (found in S2): no hosted world reaches a reply
+  during an ellipsis. For a reply, the server's guard in `report` cannot
+  change the output: the driven character is the one it drove, so no
+  snapshot follows, and a dead character has no turn. The guard matters
+  for a greeting alone, which a unit test pins.
+- 2026-11-29, recorded (found in S2, challenge, review and bug injection):
+  the invariant check of `advance` runs once per call, not per entry: a
+  lethal hit schedules its arrival in the same effects, so no entry the
+  loop runs can break it. 12 of 65 injected bugs passed. Seven change no
+  behavior. Five were real gaps, in paths reachable only through internal
+  calls (no character embodied with an arrival pending, an entity created
+  after time zero); a fix batch adds a test for each, each red on its bug.
+  One survivor stays: the character scan made always true only hangs a
+  test that holds a creature. The review restored three weakened claims: a
+  whole list of the provoked creature's strikes on the stranger, the D8
+  claim of the crowd test, and per-creature spans in place of raw change
+  counts.
