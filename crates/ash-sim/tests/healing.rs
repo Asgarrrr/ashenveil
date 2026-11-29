@@ -240,6 +240,67 @@ fn waiting_at_full_hit_points_adds_no_waiting_time() {
     );
 }
 
+#[test]
+fn a_hit_between_waits_keeps_the_waiting_time() {
+    let mut pair = Pair::new();
+    let first = pair.first;
+    pair.play(Action::Wait, Action::Wait);
+    pair.strike_then_wait();
+    for _ in 2..=10 {
+        pair.play(Action::Wait, Action::Wait);
+    }
+
+    // H4: the 2nd hit, after 10 waits, leaves their 500 time units.
+    assert_eq!(pair.world.awaited(), pair.second);
+    assert_eq!(pair.world.submit(Action::Attack(Direction::West)), Ok(()));
+    assert_eq!(hit_points(&pair.world, first), (4, 10));
+    assert_eq!(healing(&pair.turn_of_first()), (1000, 500, 5500));
+
+    // So the hit point comes on the 20th wait counted from the 1st, and 5
+    // of 10 is no longer badly wounded (A10, H6).
+    for wait in 11..20 {
+        let (time, changes) = pair.play(Action::Wait, Action::Wait);
+        assert_eq!(changes, [waited(time, first)], "wait {wait}");
+    }
+    let (time, changes) = pair.play(Action::Wait, Action::Wait);
+    assert_eq!(
+        changes,
+        [
+            waited(time, first),
+            regained(time, first, 5),
+            PerceivedChange {
+                time,
+                entity: first,
+                kind: ChangeKind::Condition(Condition::Wounded),
+            },
+        ]
+    );
+}
+
+#[test]
+fn a_stranger_arrives_with_the_healing_numbers_of_a_new_character() {
+    let mut pair = Pair::new();
+    pair.play(Action::Wait, Action::Wait);
+    // The four hits of the seed kill the first, at 10 of 10 (A6, A8).
+    for _ in 0..4 {
+        while pair.world.awaited() != pair.second {
+            pair.play(Action::Wait, Action::Wait);
+        }
+        assert_eq!(pair.world.submit(Action::Attack(Direction::West)), Ok(()));
+    }
+    let stranger = pair
+        .world
+        .stranger_of(pair.first)
+        .expect("a stranger follows the first");
+    while pair.world.awaited() != stranger {
+        assert_eq!(pair.world.submit(Action::Wait), Ok(()));
+    }
+
+    // H2, D6: a character's healing time, and no waiting time yet.
+    let turn = perception::turn(&pair.world, stranger).expect("its turn");
+    assert_eq!(healing(&turn), (1000, 0, 0));
+}
+
 /// A6: a seed whose first draw hits. The creature, hostile, then strikes
 /// the character four times and hits twice (A13). It waits twelve times
 /// while the character lives.

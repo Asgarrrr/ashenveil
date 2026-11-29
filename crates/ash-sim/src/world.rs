@@ -1022,15 +1022,30 @@ mod tests {
         world.perceived_changes[seen..].to_vec()
     }
 
+    /// `entity` waits once, at its speed, its controller aside: the effects
+    /// of the wait alone, applied (H3 to H5).
+    fn heal_by_waiting(world: &mut World, entity: EntityId) {
+        let cost = Action::Wait.cost(world.speed(entity));
+        let effects = healing::waited(world, entity, cost);
+        world.apply(Effects {
+            in_order: effects,
+            rng_after: world.rng.clone(),
+        });
+    }
+
     /// H2: the healing time a creation names stays through a change of
-    /// disposition, which writes the controller alone. The creature waits
-    /// at speed 2, 25 each (R6), so 40 waits make 1000 (H4).
+    /// disposition, which writes the controller alone, and the waiting time
+    /// adds up across it (H4). The creature waits at speed 2, 25 each (R6),
+    /// so 40 waits make 1000.
     #[test]
-    fn a_creature_keeps_the_healing_time_of_its_creation_through_a_change_of_disposition() {
+    fn a_creature_keeps_its_healing_numbers_through_a_change_of_disposition() {
         let mut world = World::new(0, Speed::new(1));
         let east = TilePosition { x: 2, y: 1, z: 0 };
         let wounded = Health { current: 5, max: 6 };
         let creature = create(&mut world, 2, east, Controller::Wander, wounded, 1000);
+        for _ in 0..20 {
+            heal_by_waiting(&mut world, creature);
+        }
         world.apply(Effects {
             in_order: alloc::vec![Effect::ChangeDisposition {
                 entity: creature,
@@ -1040,22 +1055,75 @@ mod tests {
         });
         assert_eq!(world.controller(creature), Controller::Aggression);
         assert_eq!(world.healing_time(creature).get(), 1000);
+        assert_eq!(world.waiting_time(creature), 500);
 
-        let cost = Action::Wait.cost(world.speed(creature));
-        let wait = |world: &mut World| {
-            let effects = healing::waited(world, creature, cost);
-            world.apply(Effects {
-                in_order: effects,
-                rng_after: world.rng.clone(),
-            });
-        };
-        for count in 1..40 {
-            wait(&mut world);
+        for count in 21..40 {
+            heal_by_waiting(&mut world, creature);
             assert_eq!(world.health(creature), wounded, "wait {count}");
         }
-        wait(&mut world);
+        heal_by_waiting(&mut world, creature);
         assert_eq!(world.health(creature), Health { current: 6, max: 6 });
         assert_eq!(world.waiting_time(creature), 0);
+    }
+
+    /// H2: a creature created hostile has the healing time of a creature,
+    /// as a neutral one has.
+    #[test]
+    fn a_creature_created_hostile_has_a_healing_time_of_100() {
+        let mut world = World::new(0, Speed::new(1));
+        let east = TilePosition { x: 2, y: 1, z: 0 };
+        let creature = world.create_entity(Speed::new(2), east, Controller::Aggression);
+        assert_eq!(world.healing_time(creature).get(), 100);
+    }
+
+    /// H2, H4: a neutral creature, created with the healing time of a
+    /// creature and struck to 5 of 6, regains its hit point on its 4th wait
+    /// of 25, which keeps no remainder.
+    #[test]
+    fn a_struck_creature_regains_a_hit_point_on_its_4th_wait() {
+        let mut world = World::new(0, Speed::new(1));
+        let east = TilePosition { x: 2, y: 1, z: 0 };
+        let creature = world.create_entity(Speed::new(2), east, Controller::Wander);
+        let wounded = Health { current: 5, max: 6 };
+        world.apply(Effects {
+            in_order: alloc::vec![Effect::Damage {
+                entity: creature,
+                health: wounded,
+            }],
+            rng_after: world.rng.clone(),
+        });
+        for count in 1..4 {
+            heal_by_waiting(&mut world, creature);
+            assert_eq!(world.health(creature), wounded, "wait {count}");
+        }
+        heal_by_waiting(&mut world, creature);
+        assert_eq!(world.health(creature), Health { current: 6, max: 6 });
+        assert_eq!(world.waiting_time(creature), 0);
+    }
+
+    /// H2, H7, H10: the turn of a character carries the healing time of its
+    /// creation, 100 here, and its time to full hit points counts with it.
+    #[test]
+    fn the_turn_of_a_character_carries_the_healing_time_of_its_creation() {
+        let mut world = World::new(0, Speed::new(1));
+        let east = TilePosition { x: 2, y: 1, z: 0 };
+        let health = Health {
+            current: 7,
+            max: 10,
+        };
+        let character = create(&mut world, 1, east, Controller::Player, health, 100);
+        while world.awaited() != character {
+            assert_eq!(world.submit(Action::Wait), Ok(()));
+        }
+        let turn = crate::perception::turn(&world, character).expect("its turn");
+        assert_eq!(
+            (
+                turn.healing_time,
+                turn.waiting_time,
+                turn.time_to_full_hit_points
+            ),
+            (100, 0, 300)
+        );
     }
 
     /// H2, H4: a character created with a healing time of 100 regains its
