@@ -696,6 +696,9 @@ for (const [entity, disposition] of [
     page.socket.receive(waited(0, RESTER), turned(25, entity, disposition), restTurn(1, [WAIT]));
     assert.deepEqual(page.socket.sent, [hello(0), waitOf(RESTER)]);
     assert.equal(page.status, "Rest stopped: a change of disposition.");
+    // A held rest key is no new press: the reason stays on show.
+    page.press("KeyR", { repeat: true });
+    assert.equal(page.status, "Rest stopped: a change of disposition.");
 
     // H9: the change came before the new order, so it stops nothing.
     page.press("KeyR");
