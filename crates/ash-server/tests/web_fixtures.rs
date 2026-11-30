@@ -32,9 +32,8 @@ const CHARACTER: EntityId = EntityId::new(0);
 const HOSTILE: EntityId = EntityId::new(1);
 const NEUTRAL: EntityId = EntityId::new(2);
 
-/// The skeleton world of `seed` after each of `commands` it accepts.
-fn played(seed: u64, commands: &[Action]) -> World {
-    let mut world = World::skeleton(seed);
+/// `world` after each of `commands` it accepts.
+fn played(mut world: World, commands: &[Action]) -> World {
     for &command in commands {
         // A refused command advances nothing, as on the server (R10).
         let _ = world.submit(action::to_sim(command));
@@ -77,7 +76,7 @@ const WALK: [Action; 4] = [
 /// the run (ADR 0006, Consequences).
 fn walk_token() -> ResumeToken {
     token::token_where(|seed| {
-        let world = played(seed, &WALK);
+        let world = played(World::skeleton(seed), &WALK);
         let character = acts(&world, CHARACTER);
         let bumps = |creature| {
             acts(&world, creature)
@@ -127,8 +126,8 @@ fn bump_and_attack_token() -> ResumeToken {
                 })
         };
         let stepped = [Outcome::Stepped(SouthEast); 2];
-        let bumped = played(seed, &[TWO_STEPS[0], TWO_STEPS[1], Action::Move(NorthWest)]);
-        let before = played(seed, &TWO_STEPS);
+        let before = played(World::skeleton(seed), &TWO_STEPS);
+        let bumped = played(before.clone(), &[Action::Move(NorthWest)]);
         let attacks: Vec<Action> = before
             .offers()
             .into_iter()
@@ -136,7 +135,7 @@ fn bump_and_attack_token() -> ResumeToken {
             .filter(|action| matches!(action, Action::Attack(_)))
             .collect();
         let attack = Action::Attack(NorthWest);
-        let attacked = played(seed, &[TWO_STEPS[0], TWO_STEPS[1], attack, attack]);
+        let attacked = played(before, &[attack, attack]);
         outcomes(&bumped) == [stepped[0], stepped[1], Outcome::Bumped(NEUTRAL)]
             && first(&bumped, |outcome| matches!(outcome, Outcome::Bumped(_)))
                 == Some((CHARACTER, Outcome::Bumped(NEUTRAL)))
@@ -176,7 +175,7 @@ const DEATH: [Action; 5] = [
 /// creature. A predicate on the run (ADR 0006, Consequences).
 fn death_token() -> ResumeToken {
     token::token_where(|seed| {
-        let world = played(seed, &DEATH);
+        let world = played(World::skeleton(seed), &DEATH);
         let character: Vec<Outcome> = acts(&world, CHARACTER)
             .into_iter()
             .map(|(_, outcome)| outcome)
