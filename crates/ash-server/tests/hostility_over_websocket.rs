@@ -5,7 +5,8 @@
 //!
 //! The client only moves. It chases the hostile creature until a move
 //! strikes it, then the neutral creature until a move bumps it, planning
-//! each command on a replay of the accepted commands.
+//! each command on the simulation; it sends them and checks each reply
+//! against a replay of the accepted commands.
 
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::thread;
@@ -14,9 +15,10 @@ use std::time::Duration;
 use ash_core::entity::EntityId;
 use ash_core::tile::TilePosition;
 use ash_protocol::message::{
-    Action, ChangeKind, ClientMessage, Disposition, Offer, Outcome, PerceivedChange,
-    PerceivedEntity, ResumeToken, ServerMessage, Snapshot,
+    Action, ChangeKind, ClientMessage, Disposition, Outcome, PerceivedChange, PerceivedEntity,
+    ResumeToken, ServerMessage, Snapshot,
 };
+use ash_sim::action::Action as SimAction;
 use ash_sim::world::World;
 use tungstenite::{Message, WebSocket};
 
@@ -40,42 +42,49 @@ const MOST_COMMANDS: usize = 200;
 /// creature, then into the neutral creature, while the character lives: a
 /// predicate on the run (ADR 0006, Consequences).
 fn token() -> ResumeToken {
-    token::token_where(|seed| {
-        let mut world = World::skeleton(seed);
-        let character = world.awaited();
-        let (hostile, neutral) = (EntityId::new(1), EntityId::new(2));
-        let (mut struck, mut bumped) = (false, false);
-        for _ in 0..MOST_COMMANDS {
-            if !world.is_embodied(character) {
-                return false;
-            }
-            if struck && bumped {
-                return true;
-            }
-            let offers: Vec<Offer> = world
-                .offers()
-                .into_iter()
-                .map(|offer| Offer {
-                    action: action::to_wire(offer.action),
-                    cost: offer.cost,
-                })
-                .collect();
-            let from = world.position(character);
-            let target = if struck { neutral } else { hostile };
-            let action = chase(&offers, from, world.position(target));
-            let ahead = match action {
-                Action::Move(direction) => snapshot_entities(&world)
-                    .iter()
-                    .find(|perceived| perceived.position == from.step(direction))
-                    .map(|perceived| perceived.entity),
-                Action::Wait | Action::Attack(_) => None,
-            };
-            assert_eq!(world.submit(action::to_sim(action)), Ok(()), "{action:?}");
-            struck |= ahead == Some(hostile);
-            bumped |= ahead == Some(neutral);
+    token::token_where(|seed| play(seed).is_some())
+}
+
+/// One command of the test, and the entity that stood on the tile its move
+/// enters, if any.
+type Step = (Action, Option<EntityId>);
+
+/// The play of the test on the skeleton world of `seed`, the chase: the
+/// character moves toward the hostile creature until a move enters its
+/// tile, then toward the neutral creature until a move enters its tile.
+/// `None` on a world where the play fails.
+fn play(seed: u64) -> Option<Vec<Step>> {
+    let mut world = World::skeleton(seed);
+    let character = world.awaited();
+    let (hostile, neutral) = (EntityId::new(1), EntityId::new(2));
+    let (mut struck, mut bumped) = (false, false);
+    let mut steps = Vec::new();
+    for _ in 0..MOST_COMMANDS {
+        if !world.is_embodied(character) {
+            return None;
         }
-        false
-    })
+        if struck && bumped {
+            return Some(steps);
+        }
+        let from = world.position(character);
+        let target = if struck { neutral } else { hostile };
+        let action = chase(&world, from, world.position(target));
+        // Read from the snapshot: on the way to the neutral creature, a
+        // move may strike the hostile one again, and kill it (A8).
+        let ahead = match action {
+            SimAction::Move(direction) => ash_sim::perception::snapshot(&world, character)
+                .entities
+                .iter()
+                .find(|perceived| perceived.position == from.step(direction))
+                .map(|perceived| perceived.entity),
+            SimAction::Wait | SimAction::Attack(_) => None,
+        };
+        assert_eq!(world.submit(action), Ok(()), "{action:?}");
+        struck |= ahead == Some(hostile);
+        bumped |= ahead == Some(neutral);
+        steps.push((action::to_wire(action), ahead));
+    }
+    None
 }
 
 fn start_server() -> SocketAddr {
@@ -151,30 +160,33 @@ fn snapshot_entities(world: &World) -> Vec<PerceivedEntity> {
         .collect()
 }
 
-/// The offered move that brings `from` closest to `target`: the move onto
-/// its tile once adjacent. A wait when no move is offered.
-fn chase(offers: &[Offer], from: TilePosition, target: TilePosition) -> Action {
+/// The move `world` offers that brings `from` closest to `target`: the move
+/// onto its tile once adjacent. A wait when no move is offered.
+fn chase(world: &World, from: TilePosition, target: TilePosition) -> SimAction {
     let distance = |position: TilePosition| {
         position
             .x
             .abs_diff(target.x)
             .max(position.y.abs_diff(target.y))
     };
-    offers
-        .iter()
+    world
+        .offers()
+        .into_iter()
         .filter_map(|offer| match offer.action {
-            Action::Move(direction) => Some(direction),
-            Action::Wait | Action::Attack(_) => None,
+            SimAction::Move(direction) => Some(direction),
+            SimAction::Wait | SimAction::Attack(_) => None,
         })
         .min_by_key(|&direction| distance(from.step(direction)))
-        .map_or(Action::Wait, Action::Move)
+        .map_or(SimAction::Wait, SimAction::Move)
 }
 
 #[test]
 fn the_client_perceives_dispositions_and_strikes_the_hostile_creature_by_moving_into_it() {
     let address = start_server();
     let token = token();
-    let mut replay = World::skeleton(ash_server::world_seed(token));
+    let seed = ash_server::world_seed(token);
+    let steps = play(seed).expect("the world of the token plays the test");
+    let mut replay = World::skeleton(seed);
     let character = replay.awaited();
     let mut socket = connect(address, token);
 
@@ -201,10 +213,7 @@ fn the_client_perceives_dispositions_and_strikes_the_hostile_creature_by_moving_
 
     let (mut struck, mut bumped) = (false, false);
     let mut next = receive(&mut socket);
-    for _ in 0..MOST_COMMANDS {
-        if struck && bumped {
-            return;
-        }
+    for (action, ahead) in steps {
         let offers = match next {
             Some(ServerMessage::Awaited {
                 time,
@@ -228,18 +237,6 @@ fn the_client_perceives_dispositions_and_strikes_the_hostile_creature_by_moving_
             .map(|offer| (action::to_wire(offer.action), offer.cost.units()))
             .collect();
         assert_eq!(parts, expected);
-        let from = replay.position(character);
-        let target = if struck { neutral } else { hostile };
-        let action = chase(&offers, from, replay.position(target));
-        // Read from the snapshot: on the way to the neutral creature, a
-        // move may strike the hostile one again, and kill it (A8).
-        let ahead = match action {
-            Action::Move(direction) => snapshot_entities(&replay)
-                .iter()
-                .find(|perceived| perceived.position == from.step(direction))
-                .map(|perceived| perceived.entity),
-            Action::Wait | Action::Attack(_) => None,
-        };
         send(
             &mut socket,
             ClientMessage::Command {
@@ -286,5 +283,5 @@ fn the_client_perceives_dispositions_and_strikes_the_hostile_creature_by_moving_
         }
         next = then;
     }
-    panic!("no strike and bump by a move in {MOST_COMMANDS} commands");
+    assert!(struck && bumped, "no strike and bump by a move");
 }
