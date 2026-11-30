@@ -13,7 +13,6 @@
 //! 5 #########
 //! ```
 
-use ash_core::draw::{self, Purpose};
 use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::{Direction, TilePosition};
 use ash_core::time::Time;
@@ -25,17 +24,20 @@ use ash_sim::perception::{
 };
 use ash_sim::world::World;
 
+#[path = "draw/seed.rs"]
+#[expect(dead_code, reason = "this test needs several seeds, never one")]
+mod seed;
+#[path = "draw/strike.rs"]
+mod strike;
+
+use seed::seeds_where;
+use strike::strikes;
+
 /// Character turns after which a hunt that has not hit its target fails.
 const HUNT_TURNS: usize = 2_000;
 
 /// The speed of the hunting character.
 const CHARACTER_SPEED: u64 = 2;
-
-/// A6: whether the draw of `seed` for the attack number `index` of
-/// `attacker` hits.
-fn strikes(seed: u64, attacker: EntityId, index: u64) -> bool {
-    draw::draw(seed, Purpose::Attack, attacker, index) % 100 < 70
-}
 
 /// A6: whether, on `seed`, the second hit of the character on the hostile
 /// creature comes before the fourth hit of the creature on it, which kills
@@ -43,12 +45,15 @@ fn strikes(seed: u64, attacker: EntityId, index: u64) -> bool {
 /// most once more than the character.
 fn the_hunt_ends_first(seed: u64, character: EntityId, hostile: EntityId) -> bool {
     let mut hits = 0;
-    let last = (0..)
-        .find(|&index| {
-            hits += u64::from(strikes(seed, character, index));
-            hits == 2
-        })
-        .expect("a second hit");
+    // A hunt strikes at most once a turn: a second hit later than
+    // `HUNT_TURNS` strikes serves no hunt of the test.
+    let strikes_of_a_hunt = 0..u64::try_from(HUNT_TURNS).expect("a count of turns");
+    let Some(last) = strikes_of_a_hunt.into_iter().find(|&index| {
+        hits += u64::from(strikes(seed, character, index));
+        hits == 2
+    }) else {
+        return false;
+    };
     (0..=last.saturating_add(1))
         .filter(|&index| strikes(seed, hostile, index))
         .count()
@@ -220,8 +225,8 @@ fn the_first_hit_moves_a_creature_from_unhurt_to_wounded_perceived_right_after_t
 #[test]
 fn the_lethal_hit_adds_no_condition_change() {
     let (_, character, [hostile, _]) = world_with_creatures(0);
-    let seeds = (0..).filter(|&seed| the_hunt_ends_first(seed, character, hostile));
-    for seed in seeds.take(24) {
+    let seeds: [u64; 24] = seeds_where(|seed| the_hunt_ends_first(seed, character, hostile));
+    for seed in seeds {
         let (mut world, character, [hostile, _]) = world_with_creatures(seed);
 
         let (first, _) = hunt_until_hit(&mut world, character, hostile);

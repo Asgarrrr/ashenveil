@@ -21,16 +21,13 @@ use ash_sim::controller::Controller;
 use ash_sim::perception::{ChangeKind, Outcome, PerceivedChange};
 use ash_sim::world::World;
 
+#[path = "draw/seed.rs"]
+mod seed;
+
+use seed::seed_where;
+
 /// Any seed: the claims of the tests that use it hold on every seed.
 const SEED: u64 = 13;
-
-/// The first seed that `wanted` accepts. Ids do not depend on the seed, so
-/// a world built from any seed names the entities a predicate reads.
-fn seed_where(wanted: impl Fn(u64) -> bool) -> u64 {
-    (0..)
-        .find(|&seed| wanted(seed))
-        .expect("a seed the test wants")
-}
 
 fn at(x: u32, y: u32) -> TilePosition {
     TilePosition { x, y, z: 0 }
@@ -143,7 +140,7 @@ fn only_moves(outcomes: &[Outcome]) -> bool {
 
 /// The first seed whose run of `after_moves` shows a creature wait, and a
 /// creature that only moves between two character moves: a predicate on
-/// the run (amendment 4).
+/// the run.
 fn moves_and_waits_seed() -> u64 {
     seed_where(|seed| {
         let (world, _, creature) = after_moves(seed);

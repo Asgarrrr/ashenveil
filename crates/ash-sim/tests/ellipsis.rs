@@ -14,7 +14,6 @@
 //! 5 #########
 //! ```
 
-use ash_core::draw::{self, Purpose};
 use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::{Direction, TilePosition};
 use ash_core::time::Time;
@@ -26,6 +25,14 @@ use ash_sim::perception::{
     self, ChangeKind, Outcome, PerceivedChange, PerceivedCorpse, PerceivedEntity, PerceivedHealth,
 };
 use ash_sim::world::World;
+
+#[path = "draw/seed.rs"]
+mod seed;
+#[path = "draw/strike.rs"]
+mod strike;
+
+use seed::seed_where;
+use strike::strikes;
 
 /// D18: a stranger has 10 hit points and a healing time of 1000.
 const ELLIPSIS: u64 = 10_000;
@@ -50,20 +57,6 @@ fn change(time: u64, entity: EntityId, kind: ChangeKind) -> PerceivedChange {
 
 fn act(time: u64, entity: EntityId, outcome: Outcome) -> PerceivedChange {
     change(time, entity, ChangeKind::Act(outcome))
-}
-
-/// A6: whether the draw of `seed` for the attack number `index` of
-/// `attacker` hits.
-fn strikes(seed: u64, attacker: EntityId, index: u64) -> bool {
-    draw::draw(seed, Purpose::Attack, attacker, index) % 100 < 70
-}
-
-/// The first seed that `wanted` accepts. Ids do not depend on the seed, so
-/// a world built from any seed names the entities a predicate reads.
-fn seed_where(wanted: impl Fn(u64) -> bool) -> u64 {
-    (0..)
-        .find(|&seed| wanted(seed))
-        .expect("a seed the test wants")
 }
 
 /// The time of the death of `entity`.

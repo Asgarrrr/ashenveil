@@ -26,6 +26,14 @@ use ash_sim::perception::{
 };
 use ash_sim::world::World;
 
+#[path = "draw/seed.rs"]
+mod seed;
+#[path = "draw/strike.rs"]
+mod strike;
+
+use seed::seed_where;
+use strike::strikes;
+
 /// Turns after which a fight that has not ended fails.
 const MOST_TURNS: usize = 2_000;
 
@@ -53,12 +61,6 @@ fn condition(time: u64, entity: EntityId, condition: Condition) -> PerceivedChan
     change(time, entity, ChangeKind::Condition(condition))
 }
 
-/// A6: whether the draw of `seed` for the attack number `index` of
-/// `attacker` hits.
-fn strikes(seed: u64, attacker: EntityId, index: u64) -> bool {
-    draw::draw(seed, Purpose::Attack, attacker, index) % 100 < 70
-}
-
 /// A13: the attack, of two in the order of the offers, that the first draw
 /// of `seed` for the pick of `creature` designates.
 fn first_pick_of_two(seed: u64, creature: EntityId) -> u64 {
@@ -72,14 +74,6 @@ fn provoked_neighbour(seed: u64) -> (World, EntityId, EntityId) {
     let character = world.awaited();
     let creature = world.create_entity(Speed::new(2), at(2, 1), Controller::Wander);
     (world, character, creature)
-}
-
-/// The first seed that `wanted` accepts. Ids do not depend on the seed, so
-/// a world built from any seed names the entities a predicate reads.
-fn seed_where(wanted: impl Fn(u64) -> bool) -> u64 {
-    (0..)
-        .find(|&seed| wanted(seed))
-        .expect("a seed the test wants")
 }
 
 /// What `viewer` perceives of `entity`, which is in the world.

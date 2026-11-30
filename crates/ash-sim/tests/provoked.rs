@@ -14,7 +14,6 @@
 //! 5 #########
 //! ```
 
-use ash_core::draw::{self, Purpose};
 use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::{Direction, TilePosition};
 use ash_sim::action::{Action, Refused};
@@ -22,6 +21,14 @@ use ash_sim::combat::Condition;
 use ash_sim::controller::{Controller, Disposition};
 use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange};
 use ash_sim::world::World;
+
+#[path = "draw/seed.rs"]
+mod seed;
+#[path = "draw/strike.rs"]
+mod strike;
+
+use seed::seed_where;
+use strike::strikes;
 
 /// Turns after which a fight that has not ended fails.
 const MOST_TURNS: usize = 2_000;
@@ -61,22 +68,17 @@ fn passage(seed: u64) -> Passage {
 /// A6: whether the first strike of the hunter of `passage(seed)` hits. Ids
 /// do not depend on the seed.
 fn first_strike_hits(seed: u64) -> bool {
-    let hunter = passage(0).hunter;
-    draw::draw(seed, Purpose::Attack, hunter, 0) % 100 < 70
+    strikes(seed, passage(0).hunter, 0)
 }
 
 /// The first seed whose first strike of the hunter misses.
 fn miss_seed() -> u64 {
-    (0..)
-        .find(|&seed| !first_strike_hits(seed))
-        .expect("a seed of a miss")
+    seed_where(|seed| !first_strike_hits(seed))
 }
 
 /// The first seed whose first strike of the hunter hits.
 fn hit_seed() -> u64 {
-    (0..)
-        .find(|&seed| first_strike_hits(seed))
-        .expect("a seed of a hit")
+    seed_where(first_strike_hits)
 }
 
 /// Every other character waits until the world awaits the hunter. A wait

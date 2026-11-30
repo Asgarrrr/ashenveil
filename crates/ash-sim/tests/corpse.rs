@@ -13,7 +13,6 @@
 //! 5 #########
 //! ```
 
-use ash_core::draw::{self, Purpose};
 use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::{Direction, TilePosition};
 use ash_sim::action::Action;
@@ -22,22 +21,16 @@ use ash_sim::death::Died;
 use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange, PerceivedCorpse};
 use ash_sim::world::World;
 
+#[path = "draw/seed.rs"]
+mod seed;
+#[path = "draw/strike.rs"]
+mod strike;
+
+use seed::seed_where;
+use strike::strikes;
+
 /// Turns after which a fight that has not ended fails.
 const MOST_TURNS: usize = 2_000;
-
-/// A6: whether the draw of `seed` for the attack number `index` of
-/// `attacker` hits.
-fn strikes(seed: u64, attacker: EntityId, index: u64) -> bool {
-    draw::draw(seed, Purpose::Attack, attacker, index) % 100 < 70
-}
-
-/// The first seed that `wanted` accepts. Ids do not depend on the seed, so
-/// a world built from any seed names the entities a predicate reads.
-fn seed_where(wanted: impl Fn(u64) -> bool) -> u64 {
-    (0..)
-        .find(|&seed| wanted(seed))
-        .expect("a seed the test wants")
-}
 
 fn at(x: u32, y: u32) -> TilePosition {
     TilePosition { x, y, z: 0 }
@@ -259,7 +252,7 @@ fn hunt_in_passage(seed: u64) -> Passage {
 #[test]
 fn two_deaths_on_one_tile_leave_two_corpses_in_the_order_of_the_deaths() {
     // The first seed where the hostile creature does not kill the hunter: a
-    // predicate on the run (amendment 4).
+    // predicate on the run.
     let seed = seed_where(|seed| {
         let cast = hunt_in_passage(seed);
         cast.world.is_embodied(cast.hunter)

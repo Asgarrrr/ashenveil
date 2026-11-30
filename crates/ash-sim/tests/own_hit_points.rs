@@ -15,8 +15,7 @@
 //! 5 #########
 //! ```
 
-use ash_core::draw::{self, Purpose};
-use ash_core::entity::{EntityId, Speed};
+use ash_core::entity::Speed;
 use ash_core::tile::{Direction, TilePosition};
 use ash_core::time::Time;
 use ash_sim::action::Action;
@@ -25,19 +24,13 @@ use ash_sim::controller::Controller;
 use ash_sim::perception::{ChangeKind, Outcome, PerceivedChange};
 use ash_sim::world::World;
 
-/// A6: whether the draw of `seed` for the attack number `index` of
-/// `attacker` hits.
-fn strikes(seed: u64, attacker: EntityId, index: u64) -> bool {
-    draw::draw(seed, Purpose::Attack, attacker, index) % 100 < 70
-}
+#[path = "draw/seed.rs"]
+mod seed;
+#[path = "draw/strike.rs"]
+mod strike;
 
-/// The first seed that `wanted` accepts. Ids do not depend on the seed, so
-/// a world built from any seed names the entities a predicate reads.
-fn seed_where(wanted: impl Fn(u64) -> bool) -> u64 {
-    (0..)
-        .find(|&seed| wanted(seed))
-        .expect("a seed the test wants")
-}
+use seed::seed_where;
+use strike::strikes;
 
 /// Turns after which a fight and the ellipsis after it, 200 waits of the
 /// striker, have not ended fails.

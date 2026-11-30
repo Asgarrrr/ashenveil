@@ -13,7 +13,7 @@
 //! 5 #########
 //! ```
 
-use ash_core::draw::{self, Purpose};
+use ash_core::draw::Purpose;
 use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::{Direction, TilePosition};
 use ash_core::time::Time;
@@ -22,6 +22,14 @@ use ash_sim::combat::Condition;
 use ash_sim::controller::Controller;
 use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange};
 use ash_sim::world::World;
+
+#[path = "draw/seed.rs"]
+mod seed;
+#[path = "draw/strike.rs"]
+mod strike;
+
+use seed::{seed_where, seeds_where};
+use strike::strikes;
 
 /// Character turns after which a hunt that has not killed its target fails.
 const HUNT_TURNS: usize = 2_000;
@@ -151,16 +159,8 @@ fn hunt(world: &mut World, target: EntityId) {
     panic!("{target:?} is still in the world after {HUNT_TURNS} turns");
 }
 
-/// The first seed that `wanted` accepts. Ids do not depend on the seed, so
-/// a world built from any seed names the entities a predicate reads.
-fn seed_where(wanted: impl Fn(u64) -> bool) -> u64 {
-    (0..)
-        .find(|&seed| wanted(seed))
-        .expect("a seed the test wants")
-}
-
 /// Whether `character` kills each of `prey`, in order, while it lives: the
-/// hunts of `hunt`, with no failure. A predicate on the run (amendment 4).
+/// hunts of `hunt`, with no failure. A predicate on the run.
 fn outlives_its_hunts(mut world: World, character: EntityId, prey: &[EntityId]) -> bool {
     for &target in prey {
         for _ in 0..HUNT_TURNS {
@@ -180,10 +180,10 @@ fn outlives_its_hunts(mut world: World, character: EntityId, prey: &[EntityId]) 
     world.is_embodied(character)
 }
 
-/// The seeds where the character of `world_with_creatures` kills `prey`
-/// while it lives, each in its own world.
-fn seeds_of_hunts(prey: &'static [usize]) -> impl Iterator<Item = u64> {
-    (0..).filter(move |&seed| {
+/// The first `N` seeds where the character of `world_with_creatures` kills
+/// `prey` while it lives, each in its own world.
+fn seeds_of_hunts<const N: usize>(prey: &[usize]) -> [u64; N] {
+    seeds_where(|seed| {
         prey.iter().all(|&prey| {
             let (world, character, creatures) = world_with_creatures(seed);
             outlives_its_hunts(world, character, &[creatures[prey]])
@@ -191,20 +191,15 @@ fn seeds_of_hunts(prey: &'static [usize]) -> impl Iterator<Item = u64> {
     })
 }
 
-/// A6: whether the draw of `seed` for the attack number `index` of
-/// `attacker` hits.
-fn strikes(seed: u64, attacker: EntityId, index: u64) -> bool {
-    draw::draw(seed, Purpose::Attack, attacker, index) % 100 < 70
+/// The first `N` seeds where the first strike of `first` and of `second`
+/// both hit.
+fn seeds_of_two_hits<const N: usize>(first: EntityId, second: EntityId) -> [u64; N] {
+    seeds_where(|seed| strikes(seed, first, 0) && strikes(seed, second, 0))
 }
 
-/// The seeds where the first strike of `first` and of `second` both hit.
-fn seeds_of_two_hits(first: EntityId, second: EntityId) -> impl Iterator<Item = u64> {
-    (0..).filter(move |&seed| strikes(seed, first, 0) && strikes(seed, second, 0))
-}
-
-/// The seeds of `ambush` whose two strikes hit: the creature dies at time
-/// zero. Ids do not depend on the seed.
-fn ambush_seeds() -> impl Iterator<Item = u64> {
+/// The first `N` seeds of `ambush` whose two strikes hit: the creature dies
+/// at time zero. Ids do not depend on the seed.
+fn ambush_seeds<const N: usize>() -> [u64; N] {
     let (_, cast) = ambush(0, Action::Wait, true);
     seeds_of_two_hits(cast.first, cast.second)
 }
@@ -278,7 +273,7 @@ fn strike_a_character(seed: u64, hits: usize) -> (World, EntityId) {
 #[test]
 fn a_creature_dies_at_its_second_hit_and_its_death_is_perceived_right_after() {
     let mut misses_per_hunt = Vec::new();
-    for seed in seeds_of_hunts(&[0, 1]).take(24) {
+    for seed in seeds_of_hunts::<24>(&[0, 1]) {
         // The hostile creature, then the neutral one: an attack strikes
         // either (A3), and both have 6 hit points (A7).
         for prey in 0..2 {
@@ -377,7 +372,7 @@ fn each_kill_in_one_world_removes_the_creature_it_names_and_is_perceived() {
 
 #[test]
 fn the_world_runs_on_past_the_scheduler_entry_of_the_dead_creature() {
-    for seed in seeds_of_hunts(&[0]).take(8) {
+    for seed in seeds_of_hunts::<8>(&[0]) {
         let (mut world, character, [hostile, neutral]) = world_with_creatures(seed);
         hunt(&mut world, hostile);
         let seen = world.perceived_changes().len();
@@ -434,7 +429,7 @@ fn the_world_runs_on_past_the_scheduler_entry_of_the_dead_creature() {
 #[test]
 fn at_a_tie_the_entry_of_the_dead_creature_acts_nothing_and_draws_nothing() {
     let mut first_and_second_strikes = Vec::new();
-    for seed in ambush_seeds().take(64) {
+    for seed in ambush_seeds::<64>() {
         let (mut world, cast) = ambush(seed, Action::Attack(Direction::West), true);
         let third = cast.third.expect("the ambush has a third character");
 
@@ -526,7 +521,7 @@ fn at_a_tie_with_a_living_creature_the_entry_of_the_dead_creature_draws_nothing(
         (world, [first, second, dead, living, third])
     };
     let (_, [first, second, ..]) = cast(0);
-    for seed in seeds_of_two_hits(first, second).take(64) {
+    for seed in seeds_of_two_hits::<64>(first, second) {
         let (mut world, [_, second, dead, living, third]) = cast(seed);
         assert_eq!(world.submit(Action::Move(Direction::East)), Ok(()));
         assert_eq!(world.submit(Action::Attack(Direction::West)), Ok(()));
@@ -586,7 +581,7 @@ fn at_a_tie_with_a_living_creature_the_entry_of_the_dead_creature_draws_nothing(
 
 #[test]
 fn a_lethal_hit_made_by_a_move_kills_like_an_explicit_attack() {
-    let seed = ambush_seeds().next().expect("a seed of two hits");
+    let [seed] = ambush_seeds();
     let (by_attack, _) = ambush(seed, Action::Attack(Direction::West), false);
     // A1: the second character moves into the hostile creature instead.
     let (by_move, cast) = ambush(seed, Action::Move(Direction::West), false);
@@ -599,7 +594,7 @@ fn a_lethal_hit_made_by_a_move_kills_like_an_explicit_attack() {
 
 #[test]
 fn the_tile_of_the_dead_creature_is_free() {
-    let seed = ambush_seeds().next().expect("a seed of two hits");
+    let [seed] = ambush_seeds();
     let (mut world, cast) = ambush(seed, Action::Attack(Direction::West), false);
     assert_eq!(embodied(&world), [cast.first, cast.second]);
 
@@ -631,7 +626,7 @@ fn the_tile_of_the_dead_creature_is_free() {
 
 #[test]
 fn an_entity_created_after_a_death_gets_an_id_never_issued_before() {
-    let seed = ambush_seeds().next().expect("a seed of two hits");
+    let [seed] = ambush_seeds();
     // F2: the dead creature is the last entity created, then not the last.
     // A count of the entities would give the id of the dead creature, then
     // the id of the third character.
@@ -744,9 +739,7 @@ fn the_run_replays_identically() {
         world
     };
     // A seed where the character outlives its hunt: one death.
-    let seed = seeds_of_hunts(&[0])
-        .next()
-        .expect("a hunt the character outlives");
+    let [seed] = seeds_of_hunts(&[0]);
     let first = run(seed);
     let deaths = first
         .perceived_changes()

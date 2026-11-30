@@ -22,6 +22,11 @@ use ash_sim::controller::{Controller, Disposition};
 use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange};
 use ash_sim::world::World;
 
+#[path = "draw/seed.rs"]
+mod seed;
+
+use seed::seed_where;
+
 /// Any seed: the claims of the tests that use it hold on every seed.
 const SEED: u64 = 32;
 
@@ -465,10 +470,8 @@ fn a_diagonal_move_past_a_wall_corner_into_the_hostile_creature_is_refused() {
 
 #[test]
 fn the_run_replays_identically() {
-    // The first seed that serves `run`: a predicate on the run (amendment 4).
-    let seed = (0..)
-        .find(|&seed| run(seed).is_some())
-        .expect("a seed that serves the run");
+    // The first seed that serves `run`: a predicate on the run.
+    let seed = seed_where(|seed| run(seed).is_some());
     let (first, _) = run(seed).expect("the seed serves the run");
     // The character struck the hostile creature by moves alone: the log
     // keeps the moves it submitted, and holds one attack, the last command.
