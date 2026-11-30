@@ -380,7 +380,7 @@ mod tests {
         for (remainder, outcome) in [(69, Outcome::Hit(target)), (70, Outcome::Missed(target))] {
             let seed = seed_leaving(attacker, remainder);
             let mut draws = Draws::new(seed, attacker, [0; 3]);
-            let mut after_one_draw = draws.clone();
+            let mut after_one_draw = Draws::new(seed, attacker, [0; 3]);
             after_one_draw.next(Purpose::Attack);
 
             assert_eq!(

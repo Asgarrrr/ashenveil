@@ -89,7 +89,10 @@ fn threefry2x64_20(counter: [u64; 2], key: [u64; 2]) -> [u64; 2] {
 /// The draws of one subject, in index order for each purpose, from its saved
 /// counts (ADR 0006, clause 5). The effects of a turn carry the handle, and
 /// `apply` installs the counts it consumed: no rule writes an index.
-#[derive(Clone, Debug, PartialEq, Eq)]
+///
+/// No `Clone`: a controller could draw on a copy, read the value, and then
+/// choose whether to draw it on its own handle.
+#[derive(PartialEq, Eq)]
 pub struct Draws {
     seed: u64,
     subject: EntityId,
@@ -137,6 +140,18 @@ impl Draws {
     }
 }
 
+/// Every field but the seed: a rule that prints its handle must not read
+/// the seed through it (ADR 0006, clause 5).
+impl core::fmt::Debug for Draws {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Draws")
+            .field("subject", &self.subject)
+            .field("saved", &self.saved)
+            .field("after", &self.after)
+            .finish_non_exhaustive()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -173,6 +188,20 @@ mod tests {
     #[test]
     fn each_purpose_keeps_its_explicit_code() {
         assert_eq!(Purpose::ALL.map(Purpose::code), [1, 2, 3]);
+    }
+
+    /// ADR 0006, clause 5: no rule holds the seed. A rule can print the
+    /// handle it holds, so the debug form shows no seed, in any notation.
+    #[test]
+    fn the_debug_form_of_a_handle_shows_no_seed() {
+        for seed in [u64::MAX, 0xa409_3822_299f_31d0] {
+            let draws = Draws::new(seed, EntityId::new(7), [0; 3]);
+            for shown in [format!("{draws:?}"), format!("{draws:#?}")] {
+                for notation in [format!("{seed}"), format!("{seed:x}"), format!("{seed:X}")] {
+                    assert!(!shown.contains(&notation), "{shown}");
+                }
+            }
+        }
     }
 
     /// Each pinned key word serves as a seed. Changing one of the purpose,
