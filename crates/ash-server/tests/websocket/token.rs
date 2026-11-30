@@ -6,8 +6,9 @@
 use ash_protocol::message::ResumeToken;
 
 /// The tokens a search tries. A predicate that none of them accepts fails
-/// the test by name instead of hanging it.
-const SEARCHED: u128 = 100_000;
+/// the test by name, in under a minute for a predicate on a run, instead
+/// of hanging it.
+const SEARCHED: u128 = 10_000;
 
 /// The first token whose world seed `wanted` accepts.
 pub fn token_where(wanted: impl Fn(u64) -> bool) -> ResumeToken {
