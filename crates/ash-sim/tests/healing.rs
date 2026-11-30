@@ -15,6 +15,7 @@
 //! 5 #########
 //! ```
 
+use ash_core::draw::{self, Purpose};
 use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::{Direction, TilePosition};
 use ash_core::time::Time;
@@ -24,11 +25,22 @@ use ash_sim::controller::{Controller, Disposition};
 use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange, PerceivedHealth, Turn};
 use ash_sim::world::World;
 
-/// A6: the first four draws of seed 2 hit.
-const SEED: u64 = 2;
-
 /// Where the second character stands, east of the start tile.
 const EAST_OF_START: TilePosition = TilePosition { x: 2, y: 1, z: 0 };
+
+/// A6: whether the draw of `seed` for the attack number `index` of
+/// `attacker` hits.
+fn strikes(seed: u64, attacker: EntityId, index: u64) -> bool {
+    draw::draw(seed, Purpose::Attack, attacker, index) % 100 < 70
+}
+
+/// The first seed that `wanted` accepts. Ids do not depend on the seed, so
+/// a world built from any seed names the entities a predicate reads.
+fn seed_where(wanted: impl Fn(u64) -> bool) -> u64 {
+    (0..)
+        .find(|&seed| wanted(seed))
+        .expect("a seed the test wants")
+}
 
 /// A world of two characters at speed 1: the first on the start tile, the
 /// second east of it. A wait costs 50, a move and an attack 100 (R6, A5).
@@ -39,8 +51,17 @@ struct Pair {
 }
 
 impl Pair {
+    /// The pair on the first seed whose first four strikes of the second
+    /// hit (A6).
     fn new() -> Self {
-        let mut world = World::new(SEED, Speed::new(1));
+        let second = Self::on(0).second;
+        Self::on(seed_where(|seed| {
+            (0..4).all(|index| strikes(seed, second, index))
+        }))
+    }
+
+    fn on(seed: u64) -> Self {
+        let mut world = World::new(seed, Speed::new(1));
         let first = world.awaited();
         let second = world.create_entity(Speed::new(1), EAST_OF_START, Controller::Player);
         Self {
@@ -288,6 +309,8 @@ fn a_stranger_arrives_with_the_healing_numbers_of_a_new_character() {
         }
         assert_eq!(pair.world.submit(Action::Attack(Direction::West)), Ok(()));
     }
+    // Without the death, the waits below would never end.
+    assert!(!pair.world.is_embodied(pair.first), "the first survives");
     // D19: the second waits through the ellipsis.
     while pair.world.stranger_of(pair.first).is_none() {
         assert_eq!(pair.world.submit(Action::Wait), Ok(()));
@@ -304,11 +327,6 @@ fn a_stranger_arrives_with_the_healing_numbers_of_a_new_character() {
     let turn = perception::turn(&pair.world, stranger).expect("its turn");
     assert_eq!(healing(&turn), (1000, 0, 0));
 }
-
-/// A6: a seed whose first draw hits. The creature, hostile, then strikes
-/// the character four times and hits twice (A13). It waits twelve times
-/// while the character lives.
-const CREATURE_SEED: u64 = 283;
 
 /// Turns of the character after which a creature that has not healed fails.
 const MOST_TURNS: usize = 500;
@@ -331,9 +349,39 @@ fn waits_of(creature: EntityId, changes: &[PerceivedChange]) -> Vec<PerceivedCha
         .collect()
 }
 
+/// The character strikes the creature, then steps south twice, then waits
+/// until the creature has waited `waits` times, or for `MOST_TURNS` turns.
+fn strike_and_step_away(world: &mut World, creature: EntityId, waits: usize) {
+    assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
+    for _ in 0..2 {
+        assert_eq!(world.submit(Action::Move(Direction::South)), Ok(()));
+    }
+    for _ in 0..MOST_TURNS {
+        if waits_of(creature, world.perceived_changes()).len() >= waits {
+            return;
+        }
+        assert_eq!(world.submit(Action::Wait), Ok(()));
+    }
+}
+
+/// The first seed whose first strike of the character hits (A6), and whose
+/// run keeps the character alive up to the 12th wait of the creature, now
+/// hostile (A13).
+fn creature_seed() -> u64 {
+    let (_, character, creature) = creature_world(0);
+    seed_where(|seed| {
+        if !strikes(seed, character, 0) {
+            return false;
+        }
+        let (mut world, ..) = creature_world(seed);
+        strike_and_step_away(&mut world, creature, 12);
+        world.is_embodied(character)
+    })
+}
+
 #[test]
 fn a_wounded_creature_regains_its_hit_points_on_its_12th_wait() {
-    let (mut world, character, creature) = creature_world(CREATURE_SEED);
+    let (mut world, character, creature) = creature_world(creature_seed());
 
     // The character hits the creature once, then steps away twice.
     assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
@@ -427,7 +475,8 @@ fn the_run_replays_identically() {
     assert_eq!(replay, pair.world);
 
     // A creature healed by its own choices, drawn from the seed.
-    let (mut world, _, _) = creature_world(CREATURE_SEED);
+    let seed = creature_seed();
+    let (mut world, _, _) = creature_world(seed);
     assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
     for _ in 0..2 {
         assert_eq!(world.submit(Action::Move(Direction::South)), Ok(()));
@@ -435,7 +484,7 @@ fn the_run_replays_identically() {
     for _ in 0..MOST_TURNS / 10 {
         assert_eq!(world.submit(Action::Wait), Ok(()));
     }
-    let (mut replay, _, _) = creature_world(CREATURE_SEED);
+    let (mut replay, _, _) = creature_world(seed);
     for &action in world.command_log() {
         assert_eq!(replay.submit(action), Ok(()), "{action:?}");
     }
