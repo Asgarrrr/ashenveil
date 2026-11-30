@@ -1,7 +1,7 @@
 //! Acceptance of spec 0003, slice S4, over WebSocket: the controller
 //! follows the stranger, which knows nothing of the past (D6, D10, D11).
 //!
-//! On the test entry, the world of `TOKEN` holds the client's character on
+//! On the test entry, the world of `token()` holds the client's character on
 //! the start tile (1, 1), and a second character east of it that the server
 //! drives: whenever the world awaits it, it attacks west, toward the start
 //! tile, or waits when no entity stands there. The test plays the same rule
@@ -30,10 +30,29 @@ use tungstenite::{Message, WebSocket};
 mod action;
 #[path = "websocket/change.rs"]
 mod change;
+#[path = "websocket/strike.rs"]
+mod strike;
+#[path = "websocket/token.rs"]
+mod token;
 
 type Socket = WebSocket<TcpStream>;
 
-const TOKEN: ResumeToken = ResumeToken(0x0003_0004);
+/// The second character, created after the client's (F2).
+const SECOND: EntityId = EntityId::new(1);
+
+/// The token of a world where, among the first 17 strikes of the second
+/// character, one each 100 while it finds an entity to strike (A6): its
+/// fourth hit is strike 7, at 700, and strike 8 hits the stranger at its
+/// arrival; its eighth hit, the fourth on the stranger, is strike 15, at
+/// 11 400, and strike 16 misses the second stranger at its arrival.
+fn token() -> ResumeToken {
+    token::token_where(|seed| {
+        let hits: Vec<u64> = (0..17)
+            .filter(|&index| strike::strikes(seed, SECOND, index))
+            .collect();
+        hits.len() == 8 && hits[3] == 7 && hits[4] == 8 && hits[7] == 15
+    })
+}
 /// The waits after which a character that has not died fails the test.
 const MOST_WAITS: usize = 200;
 
@@ -45,11 +64,12 @@ const EAST_OF_START: TilePosition = TilePosition { x: 2, y: 1, z: 0 };
 fn start_server() -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a free local port");
     let address = listener.local_addr().expect("a bound address");
-    thread::spawn(move || ash_server::serve_with_struck_character(listener, TOKEN));
+    let token = token();
+    thread::spawn(move || ash_server::serve_with_struck_character(listener, token));
     address
 }
 
-/// Connects with `TOKEN`, having received `received` perceived changes.
+/// Connects with `token()`, having received `received` perceived changes.
 fn connect(address: SocketAddr, received: usize) -> Socket {
     let stream = TcpStream::connect(address).expect("the server accepts");
     // A missing reply fails the test instead of hanging it.
@@ -62,7 +82,7 @@ fn connect(address: SocketAddr, received: usize) -> Socket {
     send(
         &mut socket,
         ClientMessage::Hello {
-            token: TOKEN,
+            token: token(),
             received,
         },
     );
@@ -106,9 +126,10 @@ fn reply(socket: &mut Socket) -> Vec<ServerMessage> {
 /// The world of the test entry, replayed: the client's character on the
 /// start tile, then the second character east of it, both at speed 1.
 fn replay() -> (World, EntityId, EntityId) {
-    let mut world = World::new(ash_server::world_seed(TOKEN), Speed::new(1));
+    let mut world = World::new(ash_server::world_seed(token()), Speed::new(1));
     let first = world.awaited();
     let second = world.create_entity(Speed::new(1), EAST_OF_START, Controller::Player);
+    assert_eq!(second, SECOND);
     (world, first, second)
 }
 
