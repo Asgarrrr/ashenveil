@@ -12,7 +12,7 @@ use std::thread;
 use std::time::Duration;
 
 use ash_core::entity::EntityId;
-use ash_core::tile::{Direction, TilePosition};
+use ash_core::tile::Direction;
 use ash_core::time::Time;
 use ash_protocol::message::{
     Action, ChangeKind as WireKind, ClientMessage, Died, Offer, Outcome as WireOutcome,
@@ -26,6 +26,8 @@ use tungstenite::{Message, WebSocket};
 
 #[path = "websocket/action.rs"]
 mod action;
+#[path = "websocket/approach.rs"]
+mod approach;
 #[path = "websocket/change.rs"]
 mod change;
 #[path = "websocket/disposition.rs"]
@@ -103,7 +105,7 @@ fn play(seed: u64) -> Option<Play> {
             });
         }
         let seen = world.perceived_changes_of(first).count();
-        let action = toward_the_hostile(&world, first, hostile);
+        let action = approach::toward_the_hostile(&world, first, hostile);
         assert_eq!(world.submit(action::to_sim(action)), Ok(()), "{action:?}");
         let hit = world.perceived_changes_of(first).skip(seen).any(|change| {
             (change.entity, change.kind) == (hostile, ChangeKind::Act(Outcome::Hit(first)))
@@ -309,31 +311,6 @@ impl Session {
             time_to_full_hit_points: turn.time_to_full_hit_points,
         }
     }
-}
-
-/// The offered move that brings `driven` closest to `hostile`; a wait once
-/// it stands next to it, or when no move is offered.
-fn toward_the_hostile(world: &World, driven: EntityId, hostile: EntityId) -> Action {
-    let from = world.position(driven);
-    let target = world.position(hostile);
-    let distance = |position: TilePosition| {
-        position
-            .x
-            .abs_diff(target.x)
-            .max(position.y.abs_diff(target.y))
-    };
-    if distance(from) == 1 {
-        return Action::Wait;
-    }
-    world
-        .offers()
-        .into_iter()
-        .filter_map(|offer| match offer.action {
-            ash_sim::action::Action::Move(direction) => Some(direction),
-            ash_sim::action::Action::Wait | ash_sim::action::Action::Attack(_) => None,
-        })
-        .min_by_key(|&direction| distance(from.step(direction)))
-        .map_or(Action::Wait, Action::Move)
 }
 
 fn perceived(change: PerceivedChange) -> ServerMessage {

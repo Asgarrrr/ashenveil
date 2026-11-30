@@ -13,13 +13,11 @@ use std::thread;
 use std::time::Duration;
 
 use ash_core::entity::EntityId;
-use ash_core::tile::TilePosition;
 use ash_core::time::Time;
 use ash_protocol::message::{
     Action, ClientMessage, Died, Offer, PerceivedCorpse, PerceivedEntity, ResumeToken,
     ServerMessage, Snapshot,
 };
-use ash_sim::action::Action as SimAction;
 use ash_sim::controller::Disposition as SimDisposition;
 use ash_sim::death::Died as SimDied;
 use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange};
@@ -28,6 +26,8 @@ use tungstenite::{Message, WebSocket};
 
 #[path = "websocket/action.rs"]
 mod action;
+#[path = "websocket/approach.rs"]
+mod approach;
 #[path = "websocket/change.rs"]
 mod change;
 #[path = "websocket/disposition.rs"]
@@ -75,7 +75,7 @@ fn play(seed: u64) -> Option<Vec<Action>> {
                 });
             return last.then_some(commands);
         }
-        let action = toward_the_hostile(&world, first, hostile);
+        let action = approach::toward_the_hostile(&world, first, hostile);
         assert_eq!(world.submit(action::to_sim(action)), Ok(()), "{action:?}");
         commands.push(action);
     }
@@ -141,31 +141,6 @@ fn reply(socket: &mut Socket) -> Vec<ServerMessage> {
             None => panic!("the server sent {messages:?}, then nothing"),
         }
     }
-}
-
-/// The offered move that brings `first` closest to `hostile`; a wait once
-/// it stands next to it, or when no move is offered.
-fn toward_the_hostile(world: &World, first: EntityId, hostile: EntityId) -> Action {
-    let from = world.position(first);
-    let target = world.position(hostile);
-    let distance = |position: TilePosition| {
-        position
-            .x
-            .abs_diff(target.x)
-            .max(position.y.abs_diff(target.y))
-    };
-    if distance(from) == 1 {
-        return Action::Wait;
-    }
-    world
-        .offers()
-        .into_iter()
-        .filter_map(|offer| match offer.action {
-            SimAction::Move(direction) => Some(direction),
-            SimAction::Wait | SimAction::Attack(_) => None,
-        })
-        .min_by_key(|&direction| distance(from.step(direction)))
-        .map_or(Action::Wait, Action::Move)
 }
 
 fn perceived(change: PerceivedChange) -> ServerMessage {
