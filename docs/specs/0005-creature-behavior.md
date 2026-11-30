@@ -1,0 +1,653 @@
+# 0005 — Creature behavior
+
+## Status
+
+Draft. Proposed on 2026-11-30. The human approves the slicing, the map,
+the readings of the sources and the declared gaps.
+
+## Context
+
+One simulation controller drives every creature. A creature holds an
+intention, acts on what it senses and believes, warns, pursues, gives up
+and forgets. The map grows so that a pursuit has room. The human approved
+the design on 2026-11-30: `docs/design/creature-behavior.md` is new, and
+`docs/design/attack.md`, `docs/design/death.md` and
+`docs/design/action-and-time.md` send to it. ADR 0006 and ADR 0007 come
+first: keyed draws, and the own state as the third input of a controller.
+
+Every behavior traces back to a rule. "C25" is creature behavior rule 25,
+"A3" is attack rule 3, "D12" is death rule 12, "H9" is healing rule 9 and
+"R14" is action and time rule 14. "F4" and "F6" are the points of
+`docs/plans/0003-ecs-brainstorm.md` that ADR 0001 freezes.
+
+The slicing keeps the eight slices of
+`docs/plans/0008-bestiary-brainstorm.md`, in their order. S1 and S3 are
+refactors with a checkpoint: the suite is green, the player sees nothing
+new, and each carries one new assertion.
+
+Constraints found in the code, with the slice that treats each:
+
+- The world holds one sequential generator (`crates/ash-sim/src/world.rs`,
+  field `rng`), and `Effects` carries its state after the draws
+  (`effect.rs`, `rng_after`). Three sites draw: `wander::pick_evenly`,
+  `aggression::choose` and `combat::attack`. `World::rng` is public. S1.
+- `crates/ash-protocol/tests/decode_any_bytes.rs` fuzzes with the
+  sequential generator of `ash-core`. ADR 0006 lets a test hold one. S1.
+- 30 test files name a seed. Six calls of `World::new` or
+  `World::skeleton` hold a literal seed chosen for its outcome, and the
+  unit tests of `combat.rs` hold others. S1.
+- The disposition is derived from the controller
+  (`controller.rs`, `Controller::disposition`), and a provocation changes
+  the controller (`Effect::ChangeDisposition`, `Controller::of`). S3.
+- The aggression finds a character as "the entity with no disposition"
+  (`aggression.rs`). The species says it from S3 on. 16 files create an
+  entity with `Controller::Aggression` or `Controller::Wander`. S3.
+- The maximum hit points come from the controller (`combat.rs`,
+  `Health::full`), and the healing time from "what the world creates"
+  (spec 0004). C34 gives both to the species. S3.
+- Every character perceives every change of disposition
+  (`world.rs`, `perceived_changes_of`), and `Perception` names no viewer
+  (`perception.rs`). C5 lets two characters perceive two dispositions of
+  one creature: the change must name its character. S3 lays it down; S4
+  makes two characters differ.
+- `Map::moves_from` scans the reached tiles for each neighbour
+  (`map.rs`). The cost grows with the square of the floor tiles: 26 today,
+  406 on the map of S2. Today one arrival calls it. From S4, each turn of
+  a creature counts a distance. S2 makes the walk linear.
+- 17 test files name `Disposition::Hostile`. Many read the being hostile
+  by nature as hostile from the start, such as
+  `crates/ash-sim/tests/ellipsis.rs`. From S4 it starts neutral, and its
+  speed changes the timing of every test of the skeleton world. S4.
+- A creature chooses on `Perception::whole_map`, the view of a character
+  (`world.rs`, `advance`). C14 gives a creature its senses. S5.
+- The wire holds two dispositions, as codes 1 and 2, and five outcomes
+  (`crates/ash-protocol/src/message.rs`). The page types the disposition
+  as `"hostile" | "neutral"` (`web/src/protocol.ts`). S6.
+- The page sizes its canvas from the snapshot (`web/src/draw.ts`), so a
+  larger map needs no change of the page. `World::new` loads the map
+  too. 14 test files and `registry.rs` build `World::skeleton`; the
+  recorded web fixtures hold its map. S2.
+- A rest stops on any change of disposition and closes only for a hostile
+  creature within reach (`web/src/rest.ts`). Both already fit the design:
+  the first warn stops a rest, a warning creature closes none. No slice
+  changes a rule of the rest. Most claims on the rest would pass before
+  their slice: the slices name them guards.
+
+Nothing was measured on a throwaway build. The lists of broken tests are
+estimates; each slice records the true list as an amendment.
+
+Readings of the sources, to confirm with the approval:
+
+- ADR 0006, clause 2: the purpose codes are attack 1, roam 2, target 3
+  and step 4. S1 declares the first three; S4 adds step.
+- ADR 0006, consequences: a draw maps to a range of `n` values by its
+  remainder modulo `n`. A hit is a remainder modulo 100 below the hit
+  chance, as today.
+- C22, C25, C27: a pick among one candidate consumes no index. Today the
+  aggression draws even for one attack (A13); no odds change. S1 applies
+  it, so S3 keeps the same choices from the same draws.
+- C2, C34: a creation names a species and receives its parameters: hit
+  points, healing time, speed, regards, ranking of drives, distances,
+  patience, give-up time and duration. A test authors a deviation on the
+  entity it creates.
+- S3 only: the disposition of a creature is derived from its regard
+  toward the species of the characters, threat or not. It changes at the
+  attack, as today. S4 derives it from the intention (C5). A character
+  shows no disposition, whatever it remembers (C37).
+- C34, C35: the being hostile by nature holds an alert distance of 6 / 8,
+  equal to its critical distance. S6 gives it, with the alert distance of
+  the neutral creature; S7 reads its exit value (C33).
+- C6: the change of disposition is stamped with the time of the
+  creature's turn. It comes right before the perceived action of that
+  turn.
+- C14, sight: the line joins the centers of the two tiles. A wall blocks
+  it when the line crosses the inside of its tile. A line that passes
+  exactly through a corner point is blocked only when both tiles it
+  passes between are walls. The rule is geometric, so it is the same in
+  both directions. The reach counts tiles, a diagonal as one.
+- C14, contact: the eight neighbouring tiles, across a wall corner too,
+  as the attack reaches them (A3, #37).
+- C18, C39: the belief is written in the effects of the creature's turn,
+  after the writes of its choice, by a rule that reads its senses.
+- C23, C25: a creature counts a distance from its own tile, by
+  `Map::moves_from`.
+- C29, C37: no warn is ever offered to a character, so the actions a
+  client can send do not change. The wire gains the warned outcome and
+  the warning disposition only.
+- C33: an attack counts for the give-up time whether it hits or misses.
+- C34, C36: the being hostile by nature takes speed 1 in S4, with its
+  pursuit. Before S4 it keeps speed 2.
+- C38: the layout and the start tiles below.
+
+The map of S2: 30 by 20, 406 floor tiles, every one reached from the
+start tile. The old room keeps its coordinates and gains two doors, at
+(8, 4) and (4, 5). The character starts at (1, 1), as today (D8). The
+being hostile by nature starts at (27, 2), 26 moves away, at the far end
+of the hall. The neutral creature starts at (20, 9), in the corridor.
+
+```text
+##############################
+#.......#....................#
+#....#..#....................#
+#.....#.#.........##.........#
+#.................##.........#
+####.####....................#
+#.......#....................#
+#.......#....................#
+#.......#######.##############
+#.......#....................#
+#.......#.##################.#
+#.......#.#................#.#
+#.......#.#................#.#
+#.........#.......##.......#.#
+#.......#.#.......##.........#
+#.......#.#................#.#
+#.......#.#................#.#
+#.......#.##################.#
+#.......#....................#
+##############################
+```
+
+Declared gaps:
+
+- The designs describe the world after S8. Between two slices the game
+  holds a part of them. S1 to S3: a creature behaves as before the
+  amendments of `attack.md`. S4: creatures sense the whole map, so a
+  being hostile by nature turns hostile through a wall. S4 and S5: no
+  creature warns; a provoked neutral creature strikes when adjacent and
+  is neutral otherwise. S4: a pursuit ends only when the target passes
+  the exit value or dies. S5 and S6: it also ends when the target is
+  lost, and never by a give-up. S3 to S7: a memory of a harm never fades.
+- A character keeps its perception of the whole map (C17). A character
+  sees a creature that does not sense it.
+- The server derives the world seed from the resume token
+  (`crates/ash-server/src/registry.rs`). ADR 0006, clause 5, assumes a
+  seed that no controller can derive. Issue #79 holds it; no slice treats
+  it.
+- Issue #37 stays open: an attack and the contact sense cross a wall
+  corner, a move does not. C25 holds the consequence.
+- Issue #61 grows: a larger map gives more steps, hence more perceived
+  changes for the server to walk.
+- The stale texts that the brainstorm lists (`healing.md` rule 11,
+  `death.md` rule 15 and its "26 floor tiles", `attack.md` player
+  experience, the glossary entry Rest) wait for the human.
+
+## References
+
+- Design: `docs/design/creature-behavior.md`, `docs/design/attack.md`,
+  `docs/design/death.md`, `docs/design/healing.md`,
+  `docs/design/action-and-time.md`.
+- Brainstorm records: `docs/plans/0008-bestiary-brainstorm.md` (sections
+  1 to 6, slice list, second-model read, decision session, design
+  session), `docs/plans/0003-ecs-brainstorm.md` (F4, F6).
+- ADRs: `docs/adr/0001-simulation-data-model.md`,
+  `docs/adr/0006-keyed-draws.md`, `docs/adr/0007-controller-inputs.md`.
+- Issues: #76 (S7 closes it), #37, #40, #61, #63, #79 (stay open).
+- Perf budget share: none: cold code. Three entities act on a fixed map.
+  S4 measures the time of an ellipsis, about 440 actions inside one
+  command, before and after pursuit.
+
+## Simplest alternative
+
+An `advisor` read the draft on 2026-11-30. Verdict: close to minimal,
+with S4 too large. Every proposal is adopted.
+
+Adopted from the `advisor`:
+
+- The linear walk of the map moves from S4 to S2. S2 makes the map 15
+  times larger and already changes `map.rs`.
+- The change of disposition names its character from S3, and the
+  perception of a character names its viewer. In S3 every character
+  still perceives the same disposition, so nothing the player sees moves.
+  S4 keeps the intention, the zones, the pursuit, the timing of C6 and
+  the speeds.
+- S2 changes nothing in the page: the canvas already takes its size from
+  the snapshot.
+- S7 proves issue #76 in the simulation. A page test of that claim passes
+  today.
+- S6 gives the being hostile by nature its alert distance, which S7
+  reads.
+- A claim that passes before its slice is named a guard.
+
+Kept from the draft, and not challenged:
+
+- The old room stays in the new map at the same coordinates. The tests of
+  the wall corners and of the arrival tile keep their tiles.
+- The warn changes no action that a client can send (C37).
+- The rest gains no rule.
+
+Rejected by the main session before the read:
+
+- S1 dropped, with draws kept on one stream. The human decided that
+  ADR 0006 comes before any slice: each later slice adds a draw site and
+  would re-pin every seeded test.
+- S4 and S5 merged. The second-model read of the brainstorm judged that
+  slice too large: own state, senses, belief and pursuit together.
+- The map as a parameter of each test, the old one kept for the suite. A
+  second map would hide the rules that only the larger one exercises:
+  sight lines, a pursuit, the arrival tile far from a creature.
+
+## Multiplayer impact
+
+- A disposition is toward one character (C5). Two characters can perceive
+  two dispositions of one creature, and each perceives the changes toward
+  itself alone.
+- The characters are one species (C2). A harm by one character makes the
+  creature regard every character as a threat (C11, C12). It recognizes
+  no individual.
+- With several threats a creature targets the nearest and keeps it (C27,
+  C28). Another character that steps closer does not take the target.
+- A creature ignores one entity, not a species (C33). It gives up on one
+  character and can still pursue another.
+- Every character that perceives a warner perceives its warn, with its
+  target named (C29).
+- A draw of a creature depends on no action of a character (C42, ADR
+  0006). What the creature senses still depends on them.
+- The own state belongs to the entity (ADR 0007, clause 6). No message
+  carries it to any controller (C41).
+- The server pushes nothing. In a shared world a controller learns of a
+  warn or of a change of disposition in the reply to its next command.
+
+## Slices
+
+Sequential. Inside a Rust slice, the first commit lays down the signatures
+with a failing acceptance test. S6 changes the protocol and ships the
+server and the client together. A unit test named below is no
+`cargo xtask accept` target: `cargo xtask verify` runs it.
+
+### - [ ] S1 — Keyed draws
+
+- Files: `crates/ash-core/src/draw.rs` (new), `crates/ash-core/src/lib.rs`,
+  `crates/ash-sim/src/{world,action,combat,wander,aggression,effect}.rs`,
+  `crates/ash-sim/tests/keyed_draws.rs` (new), every test that names a
+  seed or reads `World::rng`, `docs/plans/0003-ecs-brainstorm.md` (F6
+  table).
+- Behavior:
+  - A draw is a function of the world seed, a purpose, a subject and an
+    index (ADR 0006). The first function is Threefry2x64-20.
+  - The world keeps its seed and one saved count per subject and purpose
+    in use. The sequential generator leaves the world and every rule.
+    `rng.rs` stays for the tests that fuzz.
+  - A rule and a controller receive draws through a handle bound to one
+    subject. The effects carry the counts the handle consumed, and
+    `apply` installs them.
+  - The wander draws for the purpose roam. The aggression draws its pick
+    among attacks for the purpose target. An attack draws for the purpose
+    attack; its subject is the attacker (C42).
+  - A pick among one candidate consumes no index.
+  - Each seeded test finds its seed by a predicate on the draw it needs.
+- Invariants:
+  - No run consumes one key twice. A test build of the world checks it.
+  - A refusal consumes no index.
+  - No rule and no controller holds the seed.
+  - The odds do not change: the hit chance, and an even pick.
+  - The live world and the command-log replay never diverge.
+  - The seed and the draw counts are saved world state (F6).
+- Perf budget: none.
+- Acceptance:
+  - `cargo xtask accept keyed_draws` — two worlds from one seed play the
+    same commands. The second holds one more creature, created last,
+    which draws between the others. Each earlier entity receives the same
+    value at each purpose and index in both worlds.
+  - The same target: a refused move leaves every count as it was.
+  - The same target: over 5 000 time units of the skeleton world, no key
+    is consumed twice.
+  - The same target: the run replays identically from its seed and its
+    command log.
+  - A unit test of `draw.rs` pins the function on the known answers of
+    Random123.
+  - A unit test of `draw.rs`: two purposes, two subjects or two indices
+    give different draws on the pinned vectors.
+  - Checkpoint: every existing target is green, with its claims
+    unchanged.
+
+### - [ ] S2 — A larger map
+
+- Files: `crates/ash-sim/src/{map,world,death}.rs`,
+  `crates/ash-sim/tests/fixed_map.rs` (new), the tests that build
+  `World::skeleton` (14 files) and `crates/ash-server/src/registry.rs`,
+  each test of `World::new` that a door or the size reaches,
+  `crates/ash-server/tests/web_fixtures.rs`, the recorded web fixtures.
+- Behavior:
+  - The fixed map is the map of this spec (C38). The start tiles are
+    those named with it.
+  - A walk of the map from a tile takes a time linear in its tiles.
+  - The page shows the whole map, with no change of its code.
+- Invariants:
+  - The border is wall. Every floor tile is reached from the start tile.
+  - The map is at least 16 tiles in each direction (C38).
+  - The arrival tile follows D8 on the new map.
+- Perf budget: none.
+- Acceptance:
+  - `cargo xtask accept fixed_map` — the map is 30 by 20, and moves from
+    the start tile reach its 406 floor tiles.
+  - The same target: the way from (1, 1) to (6, 2) still takes 6 moves
+    around the wall corner (R11). A move through each door is allowed; a
+    diagonal move past a door post is refused.
+  - The same target: with the start tile held, the stranger arrives on
+    the nearest free tile, the first in row order (D8).
+  - The same target: the character walks from (1, 1) to (27, 2) in 26
+    moves.
+  - A unit test of `map.rs`: the walk from the start tile gives the same
+    count of moves to every tile as the walk it replaces.
+  - Exit: the human walks through the rooms, the corridor and the hall in
+    the browser.
+
+### - [ ] S3 — One controller
+
+- Files: `crates/ash-sim/src/{controller,world,action,combat,effect,perception,death}.rs`,
+  `crates/ash-sim/src/{species,regard,own_state,drive}.rs` (new),
+  `crates/ash-sim/src/{wander,aggression}.rs` (removed),
+  `crates/ash-sim/tests/regard.rs` (new),
+  `crates/ash-server/src/{registry,perception}.rs`, the files that create
+  an entity with `Controller::Aggression` or `Controller::Wander` (16
+  files), `docs/plans/0003-ecs-brainstorm.md` (F6 table).
+- Behavior:
+  - A controller is a player connection or the simulation (C1). One rule
+    chooses for every creature.
+  - Each entity has a species and receives its parameters at its creation
+    (C2). Three species: the characters, the being hostile by nature and
+    the neutral creature. The hit points and the healing time come from
+    the species (C34).
+  - An entity holds a regard toward each species, indifferent by default
+    (C9).
+  - An attack, hit or miss, leaves in its target a memory of a harm: the
+    species of the attacker and the time (C10, C11). A bump leaves none.
+    The memory lasts for good until S8.
+  - While it holds a memory, the entity regards that species as a threat
+    (C12).
+  - A creature attacks an adjacent entity whose species it regards as a
+    threat; among several it picks evenly, with a draw for the purpose
+    target. Otherwise it roams (C21, C22).
+  - The controller reads the perception, the offers and the own state of
+    its entity (ADR 0007). The own state exposes the regards and the
+    memories. No choice writes a field yet.
+  - The disposition follows the reading above: hostile when the creature
+    regards the species of the characters as a threat.
+  - A change of disposition names the character it is toward, and the
+    perception of a character names its viewer (C5). Every character
+    still perceives the same disposition of a creature.
+- Invariants:
+  - The two creatures behave as today: the same choices from the same
+    draws.
+  - The own state gives no access by entity id (ADR 0007, clause 2).
+  - A memory of a harm is written by the attack that the entity receives,
+    never by a choice (C39).
+  - The species, the regards and the memories are saved world state (F6).
+  - A change of controller changes no parameter (ADR 0007, clause 6).
+- Perf budget: none.
+- Acceptance:
+  - `cargo xtask accept regard` — a creature authored with the regard
+    threat toward the species of another creature attacks it when
+    adjacent. With the default regard it never does.
+  - The same target: the struck creature remembers the harm and strikes
+    back at its next turn. A bumped creature does not.
+  - The same target: a creature that a character strikes regards every
+    character as a threat, a second character included (C11).
+  - The same target: a character struck by a character shows no
+    disposition (C37).
+  - The same target: the run replays identically.
+  - Checkpoint: `aggression`, `provoked`, `hostility` and `creature` are
+    green with their claims unchanged.
+
+### - [ ] S4 — Intention and pursuit
+
+- Files: `crates/ash-sim/src/{world,action,combat,effect,perception,map,own_state,drive,species}.rs`,
+  `crates/ash-sim/src/intention.rs` (new),
+  `crates/ash-sim/tests/pursuit.rs` (new),
+  `crates/ash-server/src/perception.rs`, the tests that name
+  `Disposition::Hostile` (17 files) or time the skeleton world, the
+  recorded web fixtures.
+- Behavior:
+  - A creature holds at most one intention: a drive, a target, the time
+    it began, and whether it is to warn or to attack (C4). Only its
+    choice writes it, at its own turn. A choice carries the write, and
+    the rule that resolves it returns it first (ADR 0007, clause 3).
+  - An entity holds a critical distance, with an enter and an exit value
+    (C24). A sensed threat at the enter value or less sets the intention
+    to attack (C25). A target that the creature can attack is in the
+    critical zone, whatever the count of moves.
+  - With an intention to attack, the creature attacks an adjacent target.
+    Otherwise it takes one step along a shortest path; among several
+    steps it picks evenly, with a draw for the purpose step (C25).
+  - With several threats the creature targets the nearest, and keeps its
+    target while the intention lasts (C27, C28).
+  - The intention ends when the target passes the exit value, or when it
+    dies within the senses of the creature (C31). The creature then
+    chooses again at the same turn (C32).
+  - The disposition is derived from the intention, toward one character
+    (C5). Its change is perceived at the creature's turn, right before
+    the action of that turn (C6). An attack changes no disposition by
+    itself (C7).
+  - The being hostile by nature has speed 1 and the distances 6 / 8. The
+    neutral creature has 1 / 1 (C34).
+- Invariants:
+  - No disposition is stored: the snapshot and the changes derive it.
+  - A character perceives only the changes of disposition toward itself.
+  - An offer never reads the intention (ADR 0007, clause 4).
+  - A refused choice writes no intention.
+  - The intention is saved world state (F6).
+- Perf budget: none. The slice report gives the time of the `ellipsis`
+  target before and after.
+- Acceptance:
+  - `cargo xtask accept pursuit` — the being hostile by nature stands 7
+    moves from the character and is perceived neutral. The character
+    steps to 6. At the creature's next turn the character perceives the
+    change to hostile, then its step.
+  - The same target: its steps follow a shortest path around a wall.
+  - The same target: adjacent, it attacks. A character that flees in a
+    straight line at speed 1 is followed and never struck (C36).
+  - The same target: a character authored at speed 2 outruns it. Beyond
+    8 moves the creature turns neutral and roams. At 7 it stays hostile
+    (C24).
+  - The same target: a struck neutral creature shows no change at the
+    attack. At its next turn it turns hostile and strikes. When the
+    character steps back, it turns neutral and roams (C7, C32).
+  - Guard, green before the slice: a target adjacent across a wall
+    corner is struck (C25).
+  - The same target: of two characters, the one that is not the target
+    perceives the creature neutral and no change (C5).
+  - The same target: the run replays identically.
+  - Guard, green before the slice: `cargo xtask accept web_model` — a
+    change to neutral shows the creature neutral.
+
+### - [ ] S5 — Sight and belief
+
+- Files: `crates/ash-sim/src/{world,action,perception,own_state,drive,intention,species}.rs`,
+  `crates/ash-sim/src/{sense,belief}.rs` (new),
+  `crates/ash-sim/tests/belief.rs` (new),
+  `crates/ash-sim/tests/pursuit.rs`.
+- Behavior:
+  - A creature perceives the other entities through sight and contact
+    (C14). A sense gives a tile and a species, and a death within it
+    (C15). A creature still knows the terrain (C16).
+  - A creature that has not sensed a character is neutral to it (C8).
+  - A creature holds a belief about its target: a tile and a time (C18).
+    A rule writes it at each turn where the creature senses its target.
+  - A creature acts on its belief (C19). Out of its senses, it walks to
+    the believed tile, then searches there as the roam chooses.
+  - When the belief is older than the patience, the intention ends (C20,
+    C31). A target that died or left out of the senses is lost that way.
+  - The sight reaches and the patiences are those of C34.
+  - A character keeps its perception of the whole map (C17).
+- Invariants:
+  - No choice of a creature reads the true position of an entity that it
+    does not sense.
+  - Sight is the same in both directions, for every pair of floor tiles
+    of the map.
+  - The belief is written by a rule, never by the choice (C39).
+  - The belief is saved world state (F6).
+- Perf budget: none.
+- Acceptance:
+  - `cargo xtask accept belief` — the character rounds a corner and walks
+    on. The creature walks to the tile where it last saw the character,
+    not to the tile where the character stands.
+  - The same target: on that tile it searches, keeps its intention and
+    stays hostile. When its belief passes 600 time units it turns neutral
+    and roams.
+  - The same target: a being hostile by nature within 6 moves and behind
+    a wall stays neutral (C8).
+  - The same target: a character that strikes a creature from a tile out
+    of its sight is sensed by contact.
+  - The same target: for every pair of floor tiles, sight from one to the
+    other equals sight back.
+  - The same target: the run replays identically.
+
+### - [ ] S6 — Warn
+
+- Files: `crates/ash-sim/src/{action,perception,drive,intention,species}.rs`,
+  `crates/ash-sim/src/warn.rs` (new), `crates/ash-sim/tests/warn.rs` (new),
+  `crates/ash-protocol/src/message.rs`,
+  `crates/ash-protocol/tests/decode_any_bytes.rs`,
+  `crates/ash-server/src/perception.rs`,
+  `crates/ash-server/tests/warn_over_websocket.rs` (new),
+  `crates/ash-wasm/src/lib.rs`, `web/src/{protocol,model,draw}.ts`,
+  `web/tests/{web_model,rest}.test.js`, the recorded web fixtures.
+- Behavior:
+  - An entity holds an alert distance, with an enter and an exit value
+    (C24). The neutral creature has 3 / 4. The being hostile by nature
+    has 6 / 8, equal to its critical distance: it has no band and never
+    warns (C34, C35).
+  - The warn is an action. Its outcome, warned, names the warner and its
+    target. Its base cost is 50, divided by the speed. It heals nothing
+    (C29).
+  - The rules offer a warn from the senses and the parameters, never
+    from the intention (C30).
+  - In the band the creature stays in place and warns its target at each
+    turn (C25). When the target enters the critical zone, the intention
+    to warn ends and an intention to attack begins.
+  - A creature in the band that does not sense its target waits (C30).
+  - The disposition takes a third value, warning (C5). The wire and the
+    page carry it, and the warned outcome.
+- Invariants:
+  - No warn is offered to a character (C37).
+  - A creature does not flicker at an edge: it starts at the enter value
+    and stops only beyond the exit value (C24).
+  - A rest stops at the first warn, by its change of disposition, and not
+    at the next ones (H9).
+  - A warning creature closes no rest (H10).
+- Perf budget: none.
+- Acceptance:
+  - `cargo xtask accept warn` — a provoked neutral creature warns a
+    character 3 moves away, at each of its turns. It does not move.
+  - The same target: adjacent, it strikes. When the character steps back
+    one tile, it warns and does not follow (C26, C32).
+  - The same target: at 4 moves it still warns; at 5 it roams. Coming
+    back, the character is warned at 3, not at 4.
+  - The same target: a warn costs 25 at speed 2, and a warning creature
+    regains no hit point.
+  - The same target: a roaming creature holds the offer of a warn that it
+    does not take (C30).
+  - The same target: a target adjacent across a wall corner is struck,
+    not warned (C25). The being hostile by nature never warns (C35).
+  - `cargo xtask accept warn_over_websocket` — the reply holds the change
+    to warning, then the warned outcome with its target.
+  - `cargo xtask accept decode_any_bytes` — the decoder rejects an
+    unknown disposition and a warned outcome cut short.
+  - `cargo xtask accept web_model` — the model holds three dispositions.
+  - `cargo xtask accept rest` — a rest is open with a warning creature
+    on a tile that an offered attack points at (H10).
+  - Guards, red before the slice only because the decoder refuses the
+    warning value: the first warn stops a rest; a rest ordered after it
+    runs through the next warns (H9).
+
+### - [ ] S7 — Give-up
+
+- Files: `crates/ash-sim/src/{combat,own_state,drive,intention,species}.rs`,
+  `crates/ash-sim/tests/give_up.rs` (new).
+- Behavior:
+  - Each creature has a give-up time (C33). The being hostile by nature
+    has 800 (C34).
+  - A rule writes the time of the last attack that the creature makes
+    (C39).
+  - A pursuit is fruitless when the creature made no attack on its target
+    for its give-up time, from the start of the intention or from its
+    last attack. The intention ends, and the creature ignores that entity
+    (C31, C33). The choice writes the entities it ignores.
+  - The ignoring ends at a turn of the creature in two cases: it no
+    longer senses that entity within the exit value of its alert
+    distance, or that entity struck it since its last turn (C33).
+- Invariants:
+  - A creature forms no intention toward an entity that it ignores.
+  - A bump does not end the ignoring.
+  - The ignored entities and the time of the last attack are saved world
+    state (F6).
+- Perf budget: none.
+- Acceptance:
+  - `cargo xtask accept give_up` — in the hall, the character flees the
+    being hostile by nature for 800 time units without a strike. The
+    creature turns neutral and stays neutral while the character stands
+    next to it.
+  - The same target: the character is wounded and its offers hold an
+    attack on the creature, perceived neutral. That is what opens a rest
+    on the page (H10, issue #76).
+  - The same target: after one turn out of its senses, the creature turns
+    hostile again when it senses the character.
+  - The same target: a strike on the ignoring creature ends the ignoring
+    at its next turn; a bump does not.
+  - The same target: an attack by the creature, hit or miss, starts the
+    count again.
+  - The same target: over a long flight in the hall, the test bounds the
+    changes of disposition.
+  - The same target: the run replays identically.
+
+### - [ ] S8 — Fading memory
+
+- Files: `crates/ash-sim/src/{regard,drive,intention,species}.rs`,
+  `crates/ash-sim/tests/memory_of_a_harm.rs` (new),
+  `crates/ash-sim/tests/ellipsis.rs`.
+- Behavior:
+  - A memory of a harm lasts for the duration of its holder's species.
+    "Never fades" is a duration (C13). The neutral creature has 20 000
+    (C34).
+  - When the duration has passed, the regard returns to the base regard.
+    An intention toward that species ends (C31).
+  - A new harm by that species sets the time again (C11).
+  - A memory fades during an ellipsis as in play (D12).
+- Invariants:
+  - The moment of forgetting has no perceived change of its own (C13).
+  - The regard is derived from the base regard and the memory. No rule
+    stores it.
+- Perf budget: none.
+- Acceptance:
+  - `cargo xtask accept memory_of_a_harm` — a provoked neutral creature
+    warns a character within 3 moves before 20 000 time units have
+    passed, and does not react after.
+  - The same target: a creature that warns when its memory fades turns
+    neutral at its next turn.
+  - The same target: a second harm at 15 000 keeps the creature wary
+    until 35 000.
+  - The same target: the stranger of a character that provoked the
+    creature arrives after an ellipsis of 10 000 and is warned. A
+    stranger that arrives after 20 000 is not (D12).
+  - Milestone: the human plays a pursuit, a flight around a corner, a
+    give-up, a warn and a forgotten harm.
+
+## Glossary proposals
+
+None. The human approved the glossary batch of the design into
+`CONTEXT.md` on 2026-11-30, before any slice, as ADR 0006 and ADR 0007
+ask. The signatures commit of each slice uses these code names.
+
+| Term | Source | Code name | Slice |
+|---|---|---|---|
+| Draw, Purpose, Subject | ADR 0006 | module `ash_core::draw`, `Purpose` | S1 |
+| Species | C2 | `Species` | S3 |
+| Regard | C9 | `Regard` | S3 |
+| Memory of a harm | C11 | `MemoryOfAHarm` | S3, S8 |
+| Own state | C39, ADR 0007 | `OwnState` | S3 |
+| Drive | C21 | `Drive` | S3 |
+| Intention | C4 | `Intention` | S4 |
+| Critical distance | C24 | `critical_distance` | S4 |
+| Sense | C14 | module `sense` | S5 |
+| Belief | C18 | `Belief` | S5 |
+| Patience | C20 | `patience` | S5 |
+| Alert distance | C24 | `alert_distance` | S6 |
+| Warn | C29 | `Action::Warn`, `Outcome::Warned` | S6 |
+| Give-up time | C33 | `give_up_time` | S7 |
+
+Wander and Aggression leave the code in S3, as they left the glossary.
+
+## Proposed amendments
+
+(empty)
