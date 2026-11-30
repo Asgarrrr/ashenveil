@@ -21,6 +21,8 @@ use tungstenite::{Error, Message, WebSocket};
 
 use Direction::{East, South};
 
+#[path = "websocket/change.rs"]
+mod change;
 #[path = "websocket/token.rs"]
 mod token;
 
@@ -30,19 +32,28 @@ type Socket = WebSocket<TcpStream>;
 /// claims on it hold on every seed.
 const FAULTY: ResumeToken = ResumeToken(2);
 
-/// The token of a world other than `FAULTY`'s where the character steps
-/// east, east, then south, at 0, 100 and 200, onto tiles a creature can
-/// reach first: a predicate on the run (ADR 0006, Consequences).
+/// The steps of the character of the first world, at 0, 100 and 200.
+const STEPS: [Direction; 3] = [East, East, South];
+
+/// The play of the test on the skeleton world of `seed`: `STEPS`. Returns
+/// them when each lands on the tile it enters, a tile a creature can reach
+/// first; `None` otherwise.
+fn play(seed: u64) -> Option<[Direction; 3]> {
+    let mut world = World::skeleton(seed);
+    let character = world.awaited();
+    STEPS
+        .into_iter()
+        .all(|direction| {
+            let to = world.position(character).step(direction);
+            world.submit(SimAction::Move(direction)).is_ok() && world.position(character) == to
+        })
+        .then_some(STEPS)
+}
+
+/// The token of a world other than `FAULTY`'s where `play` holds: a
+/// predicate on the run (ADR 0006, Consequences).
 fn first_token() -> ResumeToken {
-    token::token_where(|seed| {
-        let mut world = World::skeleton(seed);
-        let character = world.awaited();
-        seed != ash_server::world_seed(FAULTY)
-            && [East, East, South].into_iter().all(|direction| {
-                let to = world.position(character).step(direction);
-                world.submit(SimAction::Move(direction)).is_ok() && world.position(character) == to
-            })
-    })
+    token::token_where(|seed| seed != ash_server::world_seed(FAULTY) && play(seed).is_some())
 }
 
 fn start_server() -> SocketAddr {
@@ -124,8 +135,15 @@ fn greeting(socket: &mut Socket) -> (TilePosition, Time) {
 }
 
 /// `character` moves toward `direction` at `time`: the server sends the
-/// perceived move, then the changes of the creature, then the next turn.
-fn walk(socket: &mut Socket, character: EntityId, direction: Direction, time: u64) {
+/// perceived move, then the changes of the creatures, as `replay` gives
+/// them (R17), then the next turn.
+fn walk(
+    socket: &mut Socket,
+    replay: &mut World,
+    character: EntityId,
+    direction: Direction,
+    time: u64,
+) {
     let action = Action::Move(direction);
     send(
         socket,
@@ -134,18 +152,28 @@ fn walk(socket: &mut Socket, character: EntityId, direction: Direction, time: u6
             action,
         },
     );
+    let seen = replay.perceived_changes_of(character).count();
+    assert_eq!(replay.submit(SimAction::Move(direction)), Ok(()));
+    let mut changes = Vec::new();
+    let mut next = receive(socket);
+    while let Some(ServerMessage::Perceived(change)) = next {
+        changes.push(change);
+        next = receive(socket);
+    }
     assert_eq!(
-        receive(socket),
-        Some(ServerMessage::Perceived(PerceivedChange {
+        changes.first(),
+        Some(&PerceivedChange {
             time: Time::new(time),
             entity: character,
             kind: ChangeKind::Act(Outcome::Stepped(direction)),
-        }))
+        })
     );
-    let mut next = receive(socket);
-    while let Some(ServerMessage::Perceived(_)) = next {
-        next = receive(socket);
-    }
+    let expected: Vec<PerceivedChange> = replay
+        .perceived_changes_of(character)
+        .skip(seen)
+        .map(change::to_wire)
+        .collect();
+    assert_eq!(changes, expected);
     match next {
         Some(ServerMessage::Awaited { entity, .. }) => assert_eq!(entity, character),
         other => panic!("expected the next turn, got {other:?}"),
@@ -156,11 +184,15 @@ fn walk(socket: &mut Socket, character: EntityId, direction: Direction, time: u6
 fn a_fault_quarantines_one_world_and_a_new_connection_takes_the_controller() {
     let address = start_server();
     let first_token = first_token();
-    let character = World::skeleton(ash_server::world_seed(first_token)).awaited();
+    let seed = ash_server::world_seed(first_token);
+    let [first_step, second_step, third_step] =
+        play(seed).expect("the world of the token plays the test");
+    let mut replay = World::skeleton(seed);
+    let character = replay.awaited();
 
     let mut first = connect(address, first_token);
     assert_eq!(greeting(&mut first), (at(1, 1), Time::ZERO));
-    walk(&mut first, character, East, 0);
+    walk(&mut first, &mut replay, character, first_step, 0);
 
     let mut faulty = connect(address, FAULTY);
     assert_eq!(greeting(&mut faulty), (at(1, 1), Time::ZERO));
@@ -179,7 +211,7 @@ fn a_fault_quarantines_one_world_and_a_new_connection_takes_the_controller() {
     );
 
     // Only the faulty world stops.
-    walk(&mut first, character, East, 100);
+    walk(&mut first, &mut replay, character, second_step, 100);
 
     // A quarantined world is never stepped again, even for a new connection.
     let mut again = connect(address, FAULTY);
@@ -192,5 +224,5 @@ fn a_fault_quarantines_one_world_and_a_new_connection_takes_the_controller() {
     assert_eq!(receive(&mut first), Some(ServerMessage::ControllerTaken));
     assert!(closed(&mut first), "the older connection stays open");
     assert_eq!(greeting(&mut second), (at(3, 1), Time::new(200)));
-    walk(&mut second, character, South, 200);
+    walk(&mut second, &mut replay, character, third_step, 200);
 }
