@@ -14,8 +14,8 @@
 //! 5 #########
 //! ```
 
+use ash_core::draw::{self, Purpose};
 use ash_core::entity::{EntityId, Speed};
-use ash_core::rng::Rng;
 use ash_core::tile::{Direction, TilePosition};
 use ash_core::time::Time;
 use ash_sim::action::Action;
@@ -29,10 +29,6 @@ use ash_sim::world::World;
 
 /// D18: a stranger has 10 hit points and a healing time of 1000.
 const ELLIPSIS: u64 = 10_000;
-
-/// A seed of the skeleton world where the character lands a hit on the
-/// hostile creature before it dies.
-const SKELETON_SEED: u64 = 1;
 
 /// Turns after which a play that has not ended fails.
 const MOST_TURNS: usize = 2_000;
@@ -56,18 +52,18 @@ fn act(time: u64, entity: EntityId, outcome: Outcome) -> PerceivedChange {
     change(time, entity, ChangeKind::Act(outcome))
 }
 
-/// A6: whether each successive draw of a world seeded with `seed` makes a
-/// strike hit.
-fn strikes(seed: u64) -> impl Iterator<Item = bool> {
-    let mut rng = Rng::new(seed);
-    core::iter::repeat_with(move || rng.next_u64() % 100 < 70)
+/// A6: whether the draw of `seed` for the attack number `index` of
+/// `attacker` hits.
+fn strikes(seed: u64, attacker: EntityId, index: u64) -> bool {
+    draw::draw(seed, Purpose::Attack, attacker, index) % 100 < 70
 }
 
-/// The first seed whose first `hits` strikes all hit.
-fn seed_of_hits(hits: usize) -> u64 {
-    (0..1_000)
-        .find(|&seed| strikes(seed).take(hits).all(|hit| hit))
-        .expect("a seed of consecutive hits")
+/// The first seed that `wanted` accepts. Ids do not depend on the seed, so
+/// a world built from any seed names the entities a predicate reads.
+fn seed_where(wanted: impl Fn(u64) -> bool) -> u64 {
+    (0..)
+        .find(|&seed| wanted(seed))
+        .expect("a seed the test wants")
 }
 
 /// The time of the death of `entity`.
@@ -183,11 +179,11 @@ fn creature(world: &World, viewer: EntityId, disposition: Disposition) -> Entity
         .unwrap_or_else(|| panic!("{viewer:?} perceives no {disposition:?} creature"))
 }
 
-/// The skeleton world after the death of its character: it walked to the
-/// hostile creature, struck it until one strike hit, then waited next to it
-/// until it died. Returns the world, the character and the creature.
-fn skeleton_death() -> (World, EntityId, EntityId) {
-    let mut world = World::skeleton(SKELETON_SEED);
+/// The skeleton world of `seed` after the death of its character: it walked
+/// to the hostile creature, struck it until one strike hit, then waited next
+/// to it until it died. Returns the world, the character and the creature.
+fn skeleton_death_on(seed: u64) -> (World, EntityId, EntityId) {
+    let mut world = World::skeleton(seed);
     let character = world.awaited();
     let hostile = creature(&world, character, Disposition::Hostile);
     play(
@@ -208,17 +204,34 @@ fn skeleton_death() -> (World, EntityId, EntityId) {
     (world, character, hostile)
 }
 
+/// The first seed of the skeleton world where the character lands a hit on
+/// the hostile creature before it dies: a predicate on the run (amendment
+/// 4).
+fn skeleton_seed() -> u64 {
+    seed_where(|seed| {
+        let (world, character, hostile) = skeleton_death_on(seed);
+        world.perceived_changes().iter().any(|change| {
+            (change.entity, change.kind) == (character, ChangeKind::Act(Outcome::Hit(hostile)))
+        })
+    })
+}
+
+/// `skeleton_death_on` the first seed of `skeleton_seed`.
+fn skeleton_death() -> (World, EntityId, EntityId) {
+    skeleton_death_on(skeleton_seed())
+}
+
 #[test]
 fn in_the_skeleton_world_the_controller_perceives_the_hit_the_death_then_the_arrival_10_000_later()
 {
     let (world, character, hostile) = skeleton_death();
     let stranger = world.stranger_of(character).expect("the stranger arrived");
-    assert_eq!(death_time(&world, character), 750);
+    let died = death_time(&world, character);
+    let arrival = died + ELLIPSIS;
 
     // D10, D17: the lethal hit, the death, then the arrival, stamped at the
-    // end of the ellipsis, and nothing from inside it. D9: the neutral
-    // creature, due then before the arrival came, bumps into the hostile
-    // one; then the world awaits the stranger.
+    // end of the ellipsis, and nothing from inside it. D9: the creatures due
+    // then act after the arrival; then the world awaits the stranger.
     let seen = controller(&world, character);
     let lethal = seen
         .iter()
@@ -226,28 +239,36 @@ fn in_the_skeleton_world_the_controller_perceives_the_hit_the_death_then_the_arr
         .expect("the lethal hit");
     let neutral = creature(&world, stranger, Disposition::Neutral);
     assert_eq!(
-        seen[lethal..],
-        [
-            act(750, hostile, Outcome::Hit(character)),
-            change(750, character, ChangeKind::Death),
-            change(10_750, stranger, ChangeKind::Arrival(START)),
-            act(10_750, neutral, Outcome::Bumped(hostile)),
-        ]
+        seen.get(lethal..lethal + 3),
+        Some(
+            &[
+                act(died, hostile, Outcome::Hit(character)),
+                change(died, character, ChangeKind::Death),
+                change(arrival, stranger, ChangeKind::Arrival(START)),
+            ][..]
+        )
+    );
+    let after = &seen[lethal + 3..];
+    assert!(
+        after.iter().all(|change| {
+            change.time == Time::new(arrival) && [hostile, neutral].contains(&change.entity)
+        }),
+        "{after:?}"
     );
     assert_eq!(world.awaited(), stranger);
-    assert_eq!(world.clock(), Time::new(10_750));
+    assert_eq!(world.clock(), Time::new(arrival));
 
     // D19: the world ran meanwhile. Only the creatures changed, each
-    // acting when due through the whole ellipsis: from 800, 50 after the
-    // death, to its last turn before the arrival, never more than 50 apart,
-    // the cost of a move at speed 2.
+    // acting when due through the whole ellipsis: from 50 after the death at
+    // the latest, to its last turn before the arrival, never more than 50
+    // apart, the cost of a move at speed 2.
     let inside = |entity| -> Vec<u64> {
         world
             .perceived_changes()
             .iter()
             .filter(|change| change.entity == entity)
             .map(|change| change.time.units())
-            .filter(|time| (751..10_750).contains(time))
+            .filter(|time| (died + 1..arrival).contains(time))
             .collect()
     };
     let span = |entity| {
@@ -261,17 +282,20 @@ fn in_the_skeleton_world_the_controller_perceives_the_hit_the_death_then_the_arr
             .max();
         (times.first().copied(), times.last().copied(), longest)
     };
-    assert_eq!(
-        [span(hostile), span(neutral)],
-        [
-            (Some(800), Some(10_725), Some(50)),
-            (Some(800), Some(10_700), Some(50)),
-        ]
-    );
+    for entity in [hostile, neutral] {
+        let (first, last, longest) = span(entity);
+        assert!(
+            first.is_some_and(|first| first <= died + 50)
+                && last.is_some_and(|last| last + 50 >= arrival)
+                && longest.is_some_and(|longest| longest <= 50),
+            "{entity:?}: {:?}",
+            span(entity)
+        );
+    }
     let others: Vec<PerceivedChange> = world
         .perceived_changes()
         .iter()
-        .filter(|change| (751..10_750).contains(&change.time.units()))
+        .filter(|change| (died + 1..arrival).contains(&change.time.units()))
         .filter(|change| ![hostile, neutral].contains(&change.entity))
         .copied()
         .collect();
@@ -283,15 +307,24 @@ fn a_creature_wounded_before_the_death_heals_during_the_ellipsis() {
     let (world, character, hostile) = skeleton_death();
     let stranger = world.stranger_of(character).expect("the stranger arrived");
 
-    // D12, H4: the hit left the creature wounded, before the death at 750.
-    // Its waits during the ellipsis made it unhurt before the arrival.
-    assert_eq!(death_time(&world, character), 750);
+    // D12, H4: the hit left the creature wounded, before the death. Its
+    // waits during the ellipsis made it unhurt before the arrival.
+    let died = death_time(&world, character);
+    let conditions = conditions_of(&world, hostile);
     assert_eq!(
-        conditions_of(&world, hostile),
+        conditions
+            .iter()
+            .map(|change| change.kind)
+            .collect::<Vec<_>>(),
         [
-            change(400, hostile, ChangeKind::Condition(Condition::Wounded)),
-            change(3125, hostile, ChangeKind::Condition(Condition::Unhurt)),
+            ChangeKind::Condition(Condition::Wounded),
+            ChangeKind::Condition(Condition::Unhurt),
         ]
+    );
+    assert!(conditions[0].time.units() < died, "{conditions:?}");
+    assert!(
+        (died + 1..died + ELLIPSIS).contains(&conditions[1].time.units()),
+        "{conditions:?}"
     );
     let seen = perceived(&world, stranger, hostile);
     assert_eq!(
@@ -306,7 +339,7 @@ fn a_creature_wounded_before_the_death_heals_during_the_ellipsis() {
 #[test]
 fn the_skeleton_run_through_an_ellipsis_replays_identically() {
     let (world, _, _) = skeleton_death();
-    let mut replay = World::skeleton(SKELETON_SEED);
+    let mut replay = World::skeleton(skeleton_seed());
     for &action in world.command_log() {
         assert_eq!(replay.submit(action), Ok(()), "{action:?}");
     }
@@ -326,9 +359,16 @@ struct Duel {
 const DIED: u64 = 300;
 
 fn duel() -> Duel {
-    let mut world = World::new(seed_of_hits(4), Speed::new(1));
-    let victim = world.awaited();
-    let striker = world.create_entity(Speed::new(1), at(2, 1), Controller::Player);
+    let cast = |seed| {
+        let mut world = World::new(seed, Speed::new(1));
+        let victim = world.awaited();
+        let striker = world.create_entity(Speed::new(1), at(2, 1), Controller::Player);
+        (world, victim, striker)
+    };
+    let (_, _, striker) = cast(0);
+    let (mut world, victim, striker) = cast(seed_where(|seed| {
+        (0..4).all(|index| strikes(seed, striker, index))
+    }));
     play(
         &mut world,
         |world| {
