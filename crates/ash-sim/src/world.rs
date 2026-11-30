@@ -1127,7 +1127,14 @@ mod tests {
             panic!("{controller:?}: the rules refuse the move");
         };
 
-        assert_eq!(effects.draws, Some(world.draws_of(mover)), "{controller:?}");
+        let Some(draws) = &effects.draws else {
+            panic!("{controller:?}: the effects of the move carry no handle");
+        };
+        assert_eq!(draws.subject(), mover, "{controller:?}");
+        assert!(
+            draws.consumed().all(|(_, indices)| indices.is_empty()),
+            "{controller:?}: a move consumed {draws:?}"
+        );
         let mut changes = Vec::new();
         let mut ends = Vec::new();
         for effect in effects.in_order {

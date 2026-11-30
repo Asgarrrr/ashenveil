@@ -8,15 +8,20 @@
 const SEARCHED: u64 = 1_000;
 
 /// The first `N` seeds that `wanted` accepts, in order.
+#[track_caller]
 pub fn seeds_where<const N: usize>(mut wanted: impl FnMut(u64) -> bool) -> [u64; N] {
     let found: Vec<u64> = (0..SEARCHED).filter(|&seed| wanted(seed)).take(N).collect();
     let count = found.len();
-    found
-        .try_into()
-        .unwrap_or_else(|_| panic!("{count} of the seeds below {SEARCHED} serve the test, not {N}"))
+    // A `match`, not a closure: a closure would report its own line in
+    // place of the test that asked for the seeds.
+    match found.try_into() {
+        Ok(seeds) => seeds,
+        Err(_) => panic!("{count} of the seeds below {SEARCHED} serve the test, not {N}"),
+    }
 }
 
 /// The first seed that `wanted` accepts.
+#[track_caller]
 pub fn seed_where(wanted: impl FnMut(u64) -> bool) -> u64 {
     let [seed] = seeds_where(wanted);
     seed

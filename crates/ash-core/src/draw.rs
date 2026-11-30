@@ -82,8 +82,8 @@ fn threefry2x64_20(counter: [u64; 2], key: [u64; 2]) -> [u64; 2] {
 /// `apply` installs the counts it consumed: no rule writes an index.
 ///
 /// No `Clone`: a controller could draw on a copy, read the value, and then
-/// choose whether to draw it on its own handle.
-#[derive(PartialEq, Eq)]
+/// choose whether to draw it on its own handle. No `PartialEq`: an equality
+/// would compare the seed, and no rule reads the seed.
 pub struct Draws {
     seed: u64,
     subject: EntityId,
@@ -202,6 +202,33 @@ mod tests {
                 first,
                 "seed {seed:x}: {purpose:?}, subject {subject}, index {index}"
             );
+        }
+    }
+
+    /// ADR 0006, clauses 3 to 5: a handle gives the draws of each purpose in
+    /// index order from its saved count, and reports the indices it
+    /// consumed. A draw at another index would consume a key twice.
+    #[test]
+    fn a_handle_gives_the_draws_of_a_purpose_in_index_order_from_its_saved_count() {
+        let (seed, subject) = (0xa409_3822_299f_31d0, EntityId::new(7));
+        let saved = |purpose: Purpose| purpose.code() * 10;
+        for drawn in Purpose::ALL {
+            let mut draws = Draws::new(seed, subject, saved);
+            let values = [0, 1, 2].map(|_| draws.next(drawn));
+
+            let from = saved(drawn);
+            assert_eq!(
+                values,
+                [0, 1, 2].map(|ahead| draw(seed, drawn, subject, from + ahead)),
+                "{drawn:?}"
+            );
+            let consumed: Vec<_> = draws.consumed().collect();
+            let expected = Purpose::ALL.map(|purpose| {
+                let count = saved(purpose);
+                let taken = if purpose == drawn { 3 } else { 0 };
+                (purpose, count..count + taken)
+            });
+            assert_eq!(consumed, expected, "{drawn:?}");
         }
     }
 

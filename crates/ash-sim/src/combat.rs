@@ -380,15 +380,17 @@ mod tests {
         for (remainder, outcome) in [(69, Outcome::Hit(target)), (70, Outcome::Missed(target))] {
             let seed = seed_leaving(attacker, remainder);
             let mut draws = Draws::new(seed, attacker, |_| 0);
-            let mut after_one_draw = Draws::new(seed, attacker, |_| 0);
-            after_one_draw.next(Purpose::Attack);
 
             assert_eq!(
                 attack(&world, attacker, Direction::East, &mut draws),
                 outcome,
                 "remainder {remainder}"
             );
-            assert_eq!(draws, after_one_draw, "remainder {remainder}");
+            let consumed: Vec<_> = draws
+                .consumed()
+                .filter(|(_, indices)| !indices.is_empty())
+                .collect();
+            assert_eq!(consumed, [(Purpose::Attack, 0..1)], "remainder {remainder}");
         }
     }
 
