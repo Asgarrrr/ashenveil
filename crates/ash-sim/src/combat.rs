@@ -395,8 +395,10 @@ mod tests {
     /// The first seed whose first draw for the attacks of `attacker` leaves
     /// `remainder` modulo 100. Ids do not depend on the seed.
     fn seed_leaving(attacker: EntityId, remainder: u64) -> u64 {
-        (0..)
-            .find(|&seed| draw::draw(seed, Purpose::Attack, attacker, 0) % 100 == remainder)
-            .expect("a seed of that remainder")
+        (0..10_000)
+            .find(|&seed| {
+                draw::below(draw::draw(seed, Purpose::Attack, attacker, 0), PERCENT) == remainder
+            })
+            .unwrap_or_else(|| panic!("no seed below 10 000 leaves {remainder}"))
     }
 }

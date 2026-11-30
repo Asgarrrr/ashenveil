@@ -640,13 +640,27 @@ mod tests {
     use crate::controller::Disposition;
     use crate::perception::Outcome;
 
-    /// A6: the first seed whose first draw for the attacks of `attacker`
-    /// hits. A test sets it on a world that has not drawn yet: the world
-    /// created with it would be the same.
-    fn seed_of_a_first_hit(attacker: EntityId) -> u64 {
-        (0..)
-            .find(|&seed| draw::draw(seed, Purpose::Attack, attacker, 0) % 100 < 70)
-            .expect("a seed whose first strike hits")
+    /// The seeds `reseed` tries. A predicate that none of them accepts fails
+    /// the test by name instead of hanging it.
+    const SEARCHED: u64 = 10_000;
+
+    /// A6: whether the first draw of `seed` for the attacks of `attacker`
+    /// hits: mapped to one of 100 values, it leaves less than 70.
+    fn first_strike_hits(seed: u64, attacker: EntityId) -> bool {
+        let percent = NonZeroU64::new(100).expect("100 is not zero");
+        draw::below(draw::draw(seed, Purpose::Attack, attacker, 0), percent) < 70
+    }
+
+    /// Gives `world` the first seed that `wanted` accepts. The world has not
+    /// drawn yet, so the world created from that seed would be the same.
+    fn reseed(world: &mut World, wanted: impl Fn(u64) -> bool) {
+        assert!(
+            world.draw_counts.is_empty(),
+            "the world drew before its seed"
+        );
+        world.seed = (0..SEARCHED)
+            .find(|&seed| wanted(seed))
+            .unwrap_or_else(|| panic!("no seed below {SEARCHED} serves the test"));
     }
 
     /// ADR 0006, clause 4: a handle installed after the counts it read moved
@@ -810,7 +824,7 @@ mod tests {
             // The target is a character, so the world stops at its turn.
             let mut world = World::new(0, Speed::new(1));
             let attacker = world.awaited();
-            world.seed = seed_of_a_first_hit(attacker);
+            reseed(&mut world, |seed| first_strike_hits(seed, attacker));
             world.apply(Effects {
                 in_order: alloc::vec![Effect::Create {
                     speed: Speed::new(1),
@@ -857,7 +871,7 @@ mod tests {
         // The target is a character, so the world stops at its turn.
         let mut world = World::new(0, Speed::new(1));
         let attacker = world.awaited();
-        world.seed = seed_of_a_first_hit(attacker);
+        reseed(&mut world, |seed| first_strike_hits(seed, attacker));
         let east = TilePosition { x: 2, y: 1, z: 0 };
         world.apply(Effects {
             in_order: alloc::vec![Effect::Create {
@@ -909,7 +923,7 @@ mod tests {
         // The target is a character, so the world stops at its turn.
         let mut world = World::new(0, Speed::new(1));
         let attacker = world.awaited();
-        world.seed = seed_of_a_first_hit(attacker);
+        reseed(&mut world, |seed| first_strike_hits(seed, attacker));
         let east = TilePosition { x: 2, y: 1, z: 0 };
         world.apply(Effects {
             in_order: alloc::vec![Effect::Create {
@@ -955,7 +969,7 @@ mod tests {
         // A hit removes 3 hit points (A6).
         let mut world = World::new(0, Speed::new(1));
         let attacker = world.awaited();
-        world.seed = seed_of_a_first_hit(attacker);
+        reseed(&mut world, |seed| first_strike_hits(seed, attacker));
         let east = TilePosition { x: 2, y: 1, z: 0 };
         world.apply(Effects {
             in_order: alloc::vec![Effect::Create {
@@ -1414,7 +1428,8 @@ mod tests {
     /// The character `victim` at 1 hit point of 10, east of the awaited
     /// character, which strikes it: its first strike hits (A6).
     fn strike_to_death_at_zero(world: &mut World, victim: EntityId) {
-        world.seed = seed_of_a_first_hit(world.awaited());
+        let attacker = world.awaited();
+        reseed(world, |seed| first_strike_hits(seed, attacker));
         assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
         assert!(!world.is_embodied(victim));
     }
@@ -1589,9 +1604,9 @@ mod tests {
         // R14: from (3, 1), the creature may wait, or move east, south-east,
         // south, south-west or west. Its first draw picks the second of the
         // six: a move east, which costs 50 (R6).
-        world.seed = (0..)
-            .find(|&seed| draw::draw(seed, Purpose::Roam, creature, 0) % 6 == 1)
-            .expect("a seed whose first roam moves east");
+        reseed(&mut world, |seed| {
+            draw::draw(seed, Purpose::Roam, creature, 0) % 6 == 1
+        });
         // The creature takes its turn at 50, right after the character's
         // wait then.
         assert_eq!(world.submit(Action::Wait), Ok(()));
