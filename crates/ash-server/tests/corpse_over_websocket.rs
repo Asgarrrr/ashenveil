@@ -9,6 +9,7 @@ use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::thread;
 use std::time::Duration;
 
+use ash_core::entity::EntityId;
 use ash_protocol::message::{
     Action, ClientMessage, Died, Direction, Disposition, PerceivedCorpse, ResumeToken,
     ServerMessage, Snapshot,
@@ -19,11 +20,10 @@ use tungstenite::{Message, WebSocket};
 
 #[path = "websocket/action.rs"]
 mod action;
+#[path = "websocket/token.rs"]
+mod token;
 
 type Socket = WebSocket<TcpStream>;
-
-/// The token of the web fixture `death.json`.
-const TOKEN: ResumeToken = ResumeToken(15);
 
 /// Two steps toward the hostile creature, then two strikes: both hit, and
 /// the second kills it.
@@ -34,6 +34,25 @@ const COMMANDS: [Action; 4] = [
     Action::Attack(Direction::SouthEast),
 ];
 
+/// The token of a world where the simulation accepts each of `COMMANDS`,
+/// and they kill the hostile creature and no other entity: a predicate on
+/// the run (amendment 4).
+fn token() -> ResumeToken {
+    token::token_where(|seed| {
+        let mut world = World::skeleton(seed);
+        let hostile = EntityId::new(1);
+        COMMANDS
+            .into_iter()
+            .all(|action| world.submit(action::to_sim(action)).is_ok())
+            && world
+                .perceived_changes()
+                .iter()
+                .filter(|change| change.kind == ChangeKind::Death)
+                .map(|change| change.entity)
+                .eq([hostile])
+    })
+}
+
 fn start_server() -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a free local port");
     let address = listener.local_addr().expect("a bound address");
@@ -41,7 +60,7 @@ fn start_server() -> SocketAddr {
     address
 }
 
-/// Connects with `TOKEN`, having received `received` perceived changes of
+/// Connects with `token()`, having received `received` perceived changes of
 /// its world.
 fn connect(address: SocketAddr, received: u64) -> Socket {
     let stream = TcpStream::connect(address).expect("the server accepts");
@@ -54,7 +73,7 @@ fn connect(address: SocketAddr, received: u64) -> Socket {
     send(
         &mut socket,
         ClientMessage::Hello {
-            token: TOKEN,
+            token: token(),
             received,
         },
     );
@@ -100,7 +119,7 @@ fn snapshot(message: Option<ServerMessage>) -> Snapshot {
 #[test]
 fn the_snapshot_of_a_later_connection_holds_the_corpse_of_the_killed_creature() {
     let address = start_server();
-    let mut replay = World::skeleton(ash_server::world_seed(TOKEN));
+    let mut replay = World::skeleton(ash_server::world_seed(token()));
     let character = replay.awaited();
     let mut socket = connect(address, 0);
 

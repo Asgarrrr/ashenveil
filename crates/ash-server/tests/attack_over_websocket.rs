@@ -21,12 +21,59 @@ use tungstenite::{Message, WebSocket};
 mod action;
 #[path = "websocket/change.rs"]
 mod change;
+#[path = "websocket/token.rs"]
+mod token;
 
 type Socket = WebSocket<TcpStream>;
 
-const TOKEN: ResumeToken = ResumeToken(0xa77a_c4ed_0000_0001);
 /// The fight gives up after this many commands.
 const MOST_COMMANDS: usize = 200;
+/// The hostile creature of the skeleton world, created after the character
+/// (F2).
+const CREATURE: EntityId = EntityId::new(1);
+
+/// The token of a world where the fight of the test shows the client a hit
+/// and a miss before the creature dies at its second hit, and before the
+/// character dies: a predicate on the run (amendment 4).
+fn token() -> ResumeToken {
+    token::token_where(|seed| {
+        let mut world = World::skeleton(seed);
+        let character = world.awaited();
+        let mut strikes = Vec::new();
+        for _ in 0..MOST_COMMANDS {
+            if strikes.contains(&Outcome::Hit(CREATURE))
+                && strikes.contains(&Outcome::Missed(CREATURE))
+            {
+                return true;
+            }
+            let Some(target) = standing(&world, CREATURE) else {
+                return false;
+            };
+            if !world.is_embodied(character) {
+                return false;
+            }
+            let offers: Vec<Offer> = world
+                .offers()
+                .into_iter()
+                .map(|offer| Offer {
+                    action: action::to_wire(offer.action),
+                    cost: offer.cost,
+                })
+                .collect();
+            let action = strike_or_chase(&offers, world.position(character), target);
+            let seen = world.perceived_changes_of(character).count();
+            assert_eq!(world.submit(action::to_sim(action)), Ok(()), "{action:?}");
+            strikes.extend(
+                changes_since(&world, character, seen)
+                    .iter()
+                    .map(change_parts)
+                    .filter(|&(entity, _)| entity == character)
+                    .filter_map(|(_, outcome)| outcome),
+            );
+        }
+        false
+    })
+}
 
 fn start_server() -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a free local port");
@@ -154,10 +201,11 @@ fn offer_parts(offer: &Offer) -> (Action, u64) {
 #[test]
 fn the_client_perceives_its_strikes_as_hits_and_misses() {
     let address = start_server();
-    let mut replay = World::skeleton(ash_server::world_seed(TOKEN));
+    let token = token();
+    let mut replay = World::skeleton(ash_server::world_seed(token));
     let character = replay.awaited();
-    let creature = EntityId::new(1);
-    let mut socket = connect(address, TOKEN);
+    let creature = CREATURE;
+    let mut socket = connect(address, token);
     assert!(matches!(
         receive(&mut socket),
         Some(ServerMessage::Snapshot(_))

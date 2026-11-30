@@ -27,12 +27,58 @@ mod change;
 mod disposition;
 #[path = "websocket/health.rs"]
 mod health;
+#[path = "websocket/token.rs"]
+mod token;
 
 type Socket = WebSocket<TcpStream>;
 
-const TOKEN: ResumeToken = ResumeToken(0xc0ff_ee00_5eed_0007);
 /// The chase gives up after this many commands.
 const MOST_COMMANDS: usize = 200;
+/// The neutral creature of the skeleton world, created last (F2).
+const NEUTRAL: EntityId = EntityId::new(2);
+
+/// The token of a world where the chase of the test ends in a bump between
+/// the character and the neutral creature, after more than two acts of the
+/// creature, while the character lives: a predicate on the run (amendment
+/// 4).
+fn token() -> ResumeToken {
+    token::token_where(|seed| {
+        let mut world = World::skeleton(seed);
+        let character = world.awaited();
+        for _ in 0..MOST_COMMANDS {
+            let changes = changes_since(&world, 0);
+            let bumped = changes.iter().any(|change| match change_parts(change) {
+                (mover, Some(Outcome::Bumped(bumped))) => {
+                    [mover, bumped] == [character, NEUTRAL]
+                        || [mover, bumped] == [NEUTRAL, character]
+                }
+                _ => false,
+            });
+            if bumped {
+                let acts = changes
+                    .iter()
+                    .filter(|change| change.entity == NEUTRAL)
+                    .filter(|change| matches!(change.kind, ChangeKind::Act(_)))
+                    .count();
+                return acts > 2;
+            }
+            if !world.is_embodied(character) {
+                return false;
+            }
+            let offers: Vec<Offer> = world
+                .offers()
+                .into_iter()
+                .map(|offer| Offer {
+                    action: action::to_wire(offer.action),
+                    cost: offer.cost,
+                })
+                .collect();
+            let action = chase(&offers, world.position(character), world.position(NEUTRAL));
+            assert_eq!(world.submit(action::to_sim(action)), Ok(()), "{action:?}");
+        }
+        false
+    })
+}
 
 fn start_server() -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a free local port");
@@ -155,9 +201,10 @@ fn change_parts(change: &PerceivedChange) -> (EntityId, Option<Outcome>) {
 #[test]
 fn the_client_perceives_the_creature_only_through_what_a_character_may_perceive() {
     let address = start_server();
-    let mut replay = World::skeleton(ash_server::world_seed(TOKEN));
+    let token = token();
+    let mut replay = World::skeleton(ash_server::world_seed(token));
     let character = replay.awaited();
-    let mut socket = connect(address, TOKEN);
+    let mut socket = connect(address, token);
 
     // R16, R18: the snapshot gives each entity an id, a position, a health
     // and, for a creature, a disposition.
@@ -188,6 +235,7 @@ fn the_client_perceives_the_creature_only_through_what_a_character_may_perceive(
         }
         other => panic!("expected the character, then two creatures, the last neutral: {other:?}"),
     };
+    assert_eq!(creature, NEUTRAL);
     // R13: a bump between the character and the creature, either way.
     let bump_between_them = |change: &PerceivedChange| match change_parts(change) {
         (mover, Some(Outcome::Bumped(bumped))) => {

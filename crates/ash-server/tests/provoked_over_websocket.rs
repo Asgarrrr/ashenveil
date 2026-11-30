@@ -15,6 +15,7 @@ use ash_protocol::message::{
     Action, ChangeKind, ClientMessage, Direction, Disposition, Outcome, PerceivedChange,
     ResumeToken, ServerMessage, Snapshot,
 };
+use ash_sim::perception::{ChangeKind as SimKind, Outcome as SimOutcome};
 use ash_sim::world::World;
 use tungstenite::{Message, WebSocket};
 
@@ -22,11 +23,10 @@ use tungstenite::{Message, WebSocket};
 mod action;
 #[path = "websocket/change.rs"]
 mod change;
+#[path = "websocket/token.rs"]
+mod token;
 
 type Socket = WebSocket<TcpStream>;
-
-/// The token of the web fixture `attack.json`.
-const TOKEN: ResumeToken = ResumeToken(19);
 
 /// Two steps toward the neutral creature, then an attack on it.
 const COMMANDS: [Action; 3] = [
@@ -35,6 +35,28 @@ const COMMANDS: [Action; 3] = [
     Action::Attack(Direction::NorthWest),
 ];
 
+/// The token of a world where the simulation accepts each of `COMMANDS`,
+/// and the attack strikes the neutral creature: a predicate on the run
+/// (amendment 4).
+fn token() -> ResumeToken {
+    token::token_where(|seed| {
+        let mut world = World::skeleton(seed);
+        let character = world.awaited();
+        let neutral = EntityId::new(2);
+        COMMANDS
+            .into_iter()
+            .all(|action| world.submit(action::to_sim(action)).is_ok())
+            && world.perceived_changes().iter().any(|change| {
+                change.entity == character
+                    && matches!(
+                        change.kind,
+                        SimKind::Act(SimOutcome::Hit(target) | SimOutcome::Missed(target))
+                            if target == neutral
+                    )
+            })
+    })
+}
+
 fn start_server() -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a free local port");
     let address = listener.local_addr().expect("a bound address");
@@ -42,7 +64,7 @@ fn start_server() -> SocketAddr {
     address
 }
 
-/// Connects with `TOKEN`, having received `received` perceived changes of
+/// Connects with `token()`, having received `received` perceived changes of
 /// its world.
 fn connect(address: SocketAddr, received: u64) -> Socket {
     let stream = TcpStream::connect(address).expect("the server accepts");
@@ -55,7 +77,7 @@ fn connect(address: SocketAddr, received: u64) -> Socket {
     send(
         &mut socket,
         ClientMessage::Hello {
-            token: TOKEN,
+            token: token(),
             received,
         },
     );
@@ -106,7 +128,7 @@ fn disposition(message: Option<ServerMessage>, creature: EntityId) -> Option<Dis
 #[test]
 fn the_change_of_disposition_reaches_the_client_and_a_later_snapshot_shows_it() {
     let address = start_server();
-    let mut replay = World::skeleton(ash_server::world_seed(TOKEN));
+    let mut replay = World::skeleton(ash_server::world_seed(token()));
     let character = replay.awaited();
     let mut socket = connect(address, 0);
 
