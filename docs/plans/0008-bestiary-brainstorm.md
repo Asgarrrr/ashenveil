@@ -511,3 +511,67 @@ follows each.
    births.* Traces are the third document of the research order, outside
    this one by the human's scope. Births stay an open question for stage 3
    or 4: until then a population only decreases.
+
+## Decision session: ADRs 0006 and 0007 (2026-11-30)
+
+Items 1 and 2 of "Before any slice". Four passes on Fable: an `advisor`
+and a `researcher` on each ADR. One throwaway prototype, outside the
+repository. The human delegated the open rulings to the main session, and
+accepts each ADR by copying it into `docs/adr/`.
+
+Numbers. The methodology reserves 0002 to 0005 (partitions, wire format,
+save format, content). Keyed draws take 0006; controller inputs take 0007.
+
+**ADR 0006, keyed draws.** What the passes changed in "a function of the
+seed, the entity, the purpose and an index":
+
+- The entity becomes a subject, named by a value fixed at its creation.
+  Today the only subject is an entity, named by its identity.
+- The index is a saved count of draws per subject and purpose. An index
+  from the turn or the time would move every pinned first attack whenever
+  a slice changes its timing.
+- Draws come through a handle bound to one subject. No rule holds the seed.
+- The contract is frozen; the function is a mechanism. First function:
+  Threefry2x64-20, pinned by the known answers of Random123.
+- The guarantee is narrower than convergence 6 of the synthesis: a birth
+  still moves the identity, hence the draws, of every entity born later.
+- S1 makes each seeded test find its seed by a predicate. A later change
+  of function or of subject name then re-pins nothing.
+
+Prototype: `~/Documents/Projects/ashenveil-lab/keyed-draws/`, seven
+candidates and two negative controls. The home-made battery rejects both
+controls and separates no real candidate, so the choice rests on published
+tests. Dossier 09 is corrected on two points: Threefry and Philox need no
+hashing of sequential keys, and the SplitMix64 finalizer alone fails
+PractRand at 2^19 bytes on a unit counter.
+
+Dissent kept: a name derived from the creation (parent name and birth
+ordinal) would stay local across births. Deferred to the ADR on partitions;
+the wording of 0006 allows it with no new ADR.
+
+**ADR 0007, controller inputs.** It supersedes the text of decision 5. The
+read half stands. The write half is bounded:
+
+- A choice writes only the fields that the schema declares writable by a
+  choice. The rule that resolves returns the writes. A refused choice
+  writes nothing.
+- An offer says what the rules allow, never what the entity wants: it never
+  reads a field that a choice writes.
+- Any other rule writes to an own state only a fact about that entity, or
+  what that entity perceives at that time.
+- ADR 0007 restates point 4 of ADR 0001 whole.
+
+Carried to `docs/design/creature-behavior.md`:
+
+- Section 4, "a warn is offered to an entity whose intention is to warn",
+  contradicts clause 4 of ADR 0007: the choice writes the intention, so the
+  warn is no offer on the turn the intention forms. The design states the
+  offer from the perception and the parameters.
+- Section 6: the design rules, field by field, on who writes the own
+  state. The intention is written by the choice. A belief may be written
+  by a rule, from the senses.
+- The glossary batch gains Draw, Purpose and Subject.
+
+Found outside both ADRs: the server derives the world seed from the resume
+token of the client (`crates/ash-server/src/registry.rs`). ADR 0006
+assumes a seed that no controller can derive. No issue is open yet.
