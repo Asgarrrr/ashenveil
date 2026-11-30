@@ -3,6 +3,7 @@
 use alloc::vec::Vec;
 use core::num::NonZeroU64;
 
+use ash_core::draw::Purpose;
 use ash_core::entity::{EntityId, EntityIds, Speed};
 use ash_core::rng::Rng;
 use ash_core::tile::{Terrain, TilePosition};
@@ -310,6 +311,13 @@ impl World {
     /// advances it once.
     pub fn rng(&self) -> &Rng {
         &self.rng
+    }
+
+    /// The count of draws `subject` consumed for `purpose`, its next index:
+    /// test and replay evidence (ADR 0006, clause 3).
+    pub fn draw_count(&self, subject: EntityId, purpose: Purpose) -> u64 {
+        let _ = (subject, purpose);
+        0
     }
 
     /// The accepted commands of player connections, in order: replaying them

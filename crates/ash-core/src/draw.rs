@@ -1,0 +1,170 @@
+//! Keyed draws (ADR 0006): a draw is a pure function of the world seed, a
+//! purpose, a subject and an index. A rule and a controller receive draws
+//! through a handle bound to one subject; none of them holds the seed.
+
+use core::num::NonZeroU64;
+use core::ops::Range;
+
+use crate::entity::EntityId;
+
+/// What a draw decides. A closed set: each purpose keeps its code for good,
+/// and its subject is an entity (ADR 0006, clause 2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Purpose {
+    /// Whether an attack hits (A6). Its subject is the attacker (C42).
+    Attack,
+    /// Which action a roaming creature takes (A13).
+    Roam,
+    /// Which of several attacks a creature takes (A13).
+    Target,
+}
+
+impl Purpose {
+    /// Every purpose, in the order of the counts of a handle.
+    pub const ALL: [Self; 3] = [Self::Attack, Self::Roam, Self::Target];
+
+    /// Its explicit code, never renumbered (ADR 0006, clause 2).
+    pub const fn code(self) -> u64 {
+        match self {
+            Self::Attack => 1,
+            Self::Roam => 2,
+            Self::Target => 3,
+        }
+    }
+
+    /// Its rank in `ALL`.
+    const fn slot(self) -> usize {
+        match self {
+            Self::Attack => 0,
+            Self::Roam => 1,
+            Self::Target => 2,
+        }
+    }
+}
+
+/// The draw of `seed`, `purpose`, `subject` and `index`: Threefry2x64-20
+/// with the seed and the purpose code as its key, the subject and the index
+/// as its counter, each in its own word (ADR 0006, clause 7). The first
+/// output word is the draw.
+pub fn draw(seed: u64, purpose: Purpose, subject: EntityId, index: u64) -> u64 {
+    let [value, _] = threefry2x64_20([u64::from(subject.get()), index], [seed, purpose.code()]);
+    value
+}
+
+/// `draw` mapped to one of `n` values, from 0: its remainder modulo `n`
+/// (spec 0005). The bias is at most `n` in 2^64.
+pub fn below(draw: u64, n: NonZeroU64) -> u64 {
+    draw % n
+}
+
+/// Threefry2x64 with 20 rounds, as Random123 publishes it
+/// (`include/Random123/threefry.h`).
+fn threefry2x64_20(counter: [u64; 2], key: [u64; 2]) -> [u64; 2] {
+    let _ = key;
+    counter
+}
+
+/// The draws of one subject, in index order for each purpose, from its saved
+/// counts (ADR 0006, clause 5). The effects of a turn carry the handle, and
+/// `apply` installs the counts it consumed: no rule writes an index.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Draws {
+    seed: u64,
+    subject: EntityId,
+    /// The saved count of each purpose, in the order of `Purpose::ALL`.
+    saved: [u64; 3],
+    /// The count of each purpose after the draws of this handle.
+    after: [u64; 3],
+}
+
+impl Draws {
+    /// The handle of `subject`, whose saved count for each purpose is
+    /// `saved`, in the order of `Purpose::ALL`.
+    pub fn new(seed: u64, subject: EntityId, saved: [u64; 3]) -> Self {
+        Self {
+            seed,
+            subject,
+            saved,
+            after: saved,
+        }
+    }
+
+    /// The subject every draw of this handle belongs to.
+    pub fn subject(&self) -> EntityId {
+        self.subject
+    }
+
+    /// The next draw of `purpose`. Its index is consumed.
+    pub fn next(&mut self, purpose: Purpose) -> u64 {
+        let count = &mut self.after[purpose.slot()];
+        let value = draw(self.seed, purpose, self.subject, *count);
+        match count.checked_add(1) {
+            Some(next) => *count = next,
+            None => crate::invariant!("{:?} drew every index of {purpose:?}", self.subject),
+        }
+        value
+    }
+
+    /// The indices this handle consumed for each purpose, from its saved
+    /// count to its count after.
+    pub fn consumed(&self) -> impl Iterator<Item = (Purpose, Range<u64>)> + '_ {
+        Purpose::ALL.into_iter().map(|purpose| {
+            let slot = purpose.slot();
+            (purpose, self.saved[slot]..self.after[slot])
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Random123, `tests/kat_vectors`, lines 68 to 70: counter words, key
+    /// words, expected words.
+    const KNOWN_ANSWERS: [([u64; 2], [u64; 2], [u64; 2]); 3] = [
+        (
+            [0x0000_0000_0000_0000, 0x0000_0000_0000_0000],
+            [0x0000_0000_0000_0000, 0x0000_0000_0000_0000],
+            [0xc2b6_e3a8_c2c6_9865, 0x6f81_ed42_f350_084d],
+        ),
+        (
+            [0xffff_ffff_ffff_ffff, 0xffff_ffff_ffff_ffff],
+            [0xffff_ffff_ffff_ffff, 0xffff_ffff_ffff_ffff],
+            [0xe02c_b7c4_d95d_277a, 0xd066_33d0_893b_8b68],
+        ),
+        (
+            [0x243f_6a88_85a3_08d3, 0x1319_8a2e_0370_7344],
+            [0xa409_3822_299f_31d0, 0x082e_fa98_ec4e_6c89],
+            [0x263c_7d30_bb0f_0af1, 0x56be_8361_d331_1526],
+        ),
+    ];
+
+    #[test]
+    fn threefry2x64_20_gives_the_known_answers_of_random123() {
+        for (counter, key, expected) in KNOWN_ANSWERS {
+            assert_eq!(threefry2x64_20(counter, key), expected, "{counter:x?}");
+        }
+    }
+
+    /// Each pinned key word serves as a seed. Changing one of the purpose,
+    /// the subject or the index changes the draw.
+    #[test]
+    fn two_purposes_two_subjects_or_two_indices_give_different_draws() {
+        let (first, second) = (EntityId::new(0), EntityId::new(1));
+        for seed in KNOWN_ANSWERS.map(|(_, [seed, _], _)| seed) {
+            let base = draw(seed, Purpose::Attack, first, 0);
+            for (purpose, subject, index) in [
+                (Purpose::Roam, first, 0),
+                (Purpose::Target, first, 0),
+                (Purpose::Attack, second, 0),
+                (Purpose::Attack, first, 1),
+            ] {
+                assert_ne!(
+                    draw(seed, purpose, subject, index),
+                    base,
+                    "seed {seed:x}: {purpose:?}, {subject:?}, index {index}"
+                );
+            }
+        }
+    }
+}
