@@ -2,8 +2,9 @@
 //! a creature only through its position, its disposition, its condition and
 //! perceived changes (R18, A10).
 //!
-//! The client chases the neutral creature until a bump, planning each
-//! command on a replay of the accepted commands.
+//! The client chases the neutral creature until a bump. A play on the
+//! simulation plans the commands; the client sends them and checks each
+//! reply against a replay of the accepted commands.
 
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::thread;
@@ -13,9 +14,11 @@ use ash_core::entity::EntityId;
 use ash_core::tile::TilePosition;
 use ash_core::time::Time;
 use ash_protocol::message::{
-    Action, ChangeKind, ClientMessage, Disposition, Offer, Outcome, PerceivedChange,
-    PerceivedEntity, PerceivedHealth, ResumeToken, ServerMessage, Snapshot,
+    Action, ChangeKind, ClientMessage, Disposition, Outcome, PerceivedChange, PerceivedEntity,
+    PerceivedHealth, ResumeToken, ServerMessage, Snapshot,
 };
+use ash_sim::action::Action as SimAction;
+use ash_sim::perception::{ChangeKind as SimKind, Outcome as SimOutcome};
 use ash_sim::world::World;
 use tungstenite::{Message, WebSocket};
 
@@ -42,42 +45,42 @@ const NEUTRAL: EntityId = EntityId::new(2);
 /// creature, while the character lives: a predicate on the run (ADR 0006,
 /// Consequences).
 fn token() -> ResumeToken {
-    token::token_where(|seed| {
-        let mut world = World::skeleton(seed);
-        let character = world.awaited();
-        for _ in 0..MOST_COMMANDS {
-            let changes = changes_since(&world, 0);
-            let bumped = changes.iter().any(|change| match change_parts(change) {
-                (mover, Some(Outcome::Bumped(bumped))) => {
-                    [mover, bumped] == [character, NEUTRAL]
-                        || [mover, bumped] == [NEUTRAL, character]
-                }
-                _ => false,
-            });
-            if bumped {
-                let acts = changes
-                    .iter()
-                    .filter(|change| change.entity == NEUTRAL)
-                    .filter(|change| matches!(change.kind, ChangeKind::Act(_)))
-                    .count();
-                return acts > 2;
+    token::token_where(|seed| play(seed).is_some())
+}
+
+/// The play of the test on the skeleton world of `seed`, the chase: the
+/// character takes the offered action that brings it closest to the
+/// neutral creature. Returns the commands up to the bump that the token
+/// asks for; `None` on a world where the play fails.
+fn play(seed: u64) -> Option<Vec<Action>> {
+    let mut world = World::skeleton(seed);
+    let character = world.awaited();
+    let mut commands = Vec::new();
+    for _ in 0..MOST_COMMANDS {
+        let changes = world.perceived_changes();
+        let bumped = changes.iter().any(|change| match change.kind {
+            SimKind::Act(SimOutcome::Bumped(bumped)) => {
+                [change.entity, bumped] == [character, NEUTRAL]
+                    || [change.entity, bumped] == [NEUTRAL, character]
             }
-            if !world.is_embodied(character) {
-                return false;
-            }
-            let offers: Vec<Offer> = world
-                .offers()
-                .into_iter()
-                .map(|offer| Offer {
-                    action: action::to_wire(offer.action),
-                    cost: offer.cost,
-                })
-                .collect();
-            let action = chase(&offers, world.position(character), world.position(NEUTRAL));
-            assert_eq!(world.submit(action::to_sim(action)), Ok(()), "{action:?}");
+            _ => false,
+        });
+        if bumped {
+            let acts = changes
+                .iter()
+                .filter(|change| change.entity == NEUTRAL)
+                .filter(|change| matches!(change.kind, SimKind::Act(_)))
+                .count();
+            return (acts > 2).then_some(commands);
         }
-        false
-    })
+        if !world.is_embodied(character) {
+            return None;
+        }
+        let action = chase(&world, world.position(character), world.position(NEUTRAL));
+        assert_eq!(world.submit(action), Ok(()), "{action:?}");
+        commands.push(action::to_wire(action));
+    }
+    None
 }
 
 fn start_server() -> SocketAddr {
@@ -139,23 +142,54 @@ fn changes_since(world: &World, seen: usize) -> Vec<PerceivedChange> {
         .collect()
 }
 
-/// The offered action that brings `character` closest to `target`: a move
+/// The action `world` offers that brings `from` closest to `target`: a move
 /// onto it once adjacent, which bumps.
-fn chase(offers: &[Offer], from: TilePosition, target: TilePosition) -> Action {
+fn chase(world: &World, from: TilePosition, target: TilePosition) -> SimAction {
     let distance = |position: TilePosition| {
         position
             .x
             .abs_diff(target.x)
             .max(position.y.abs_diff(target.y))
     };
-    offers
-        .iter()
+    world
+        .offers()
+        .into_iter()
         .map(|offer| offer.action)
         .min_by_key(|action| match action {
-            Action::Move(direction) => distance(from.step(*direction)),
-            Action::Wait | Action::Attack(_) => distance(from),
+            SimAction::Move(direction) => distance(from.step(*direction)),
+            SimAction::Wait | SimAction::Attack(_) => distance(from),
         })
-        .unwrap_or(Action::Wait)
+        .unwrap_or(SimAction::Wait)
+}
+
+/// The turn `message` is. It must be the character's, at the character's
+/// own costs (R9, R18), offering what the simulation offers, attacks
+/// included (R14).
+fn turn(message: &Option<ServerMessage>, replay: &World, character: EntityId) {
+    let Some(ServerMessage::Awaited {
+        time,
+        entity,
+        offers,
+        ..
+    }) = message
+    else {
+        panic!("expected the character's turn, got {message:?}");
+    };
+    assert_eq!((*time, *entity), (replay.clock(), character));
+    for offer in offers {
+        let cost = match offer.action {
+            Action::Move(_) | Action::Attack(_) => 100,
+            Action::Wait => 50,
+        };
+        assert_eq!(offer.cost.units(), cost, "{offer:?}");
+    }
+    let offered: Vec<Action> = offers.iter().map(|offer| offer.action).collect();
+    let expected: Vec<Action> = replay
+        .offers()
+        .into_iter()
+        .map(|offer| action::to_wire(offer.action))
+        .collect();
+    assert_eq!(offered, expected);
 }
 
 /// One entity of a snapshot: who, where, its disposition, and its hit points
@@ -202,7 +236,9 @@ fn change_parts(change: &PerceivedChange) -> (EntityId, Option<Outcome>) {
 fn the_client_perceives_the_creature_only_through_what_a_character_may_perceive() {
     let address = start_server();
     let token = token();
-    let mut replay = World::skeleton(ash_server::world_seed(token));
+    let seed = ash_server::world_seed(token);
+    let commands = play(seed).expect("the world of the token plays the test");
+    let mut replay = World::skeleton(seed);
     let character = replay.awaited();
     let mut socket = connect(address, token);
 
@@ -246,45 +282,8 @@ fn the_client_perceives_the_creature_only_through_what_a_character_may_perceive(
 
     let mut received = Vec::new();
     let mut next = receive(&mut socket);
-    for _ in 0..MOST_COMMANDS {
-        // R9, R18: every turn the client learns is the character's, at the
-        // character's own costs.
-        let offers = match next {
-            Some(ServerMessage::Awaited {
-                time,
-                entity,
-                offers,
-                ..
-            }) => {
-                assert_eq!((time, entity), (replay.clock(), character));
-                offers
-            }
-            other => panic!("expected the character's turn, got {other:?}"),
-        };
-        for offer in &offers {
-            let cost = match offer.action {
-                Action::Move(_) | Action::Attack(_) => 100,
-                Action::Wait => 50,
-            };
-            assert_eq!(offer.cost.units(), cost, "{offer:?}");
-        }
-        // R14: the offers are the simulation's, attacks included.
-        let offered: Vec<Action> = offers.iter().map(|offer| offer.action).collect();
-        let expected: Vec<Action> = replay
-            .offers()
-            .into_iter()
-            .map(|offer| action::to_wire(offer.action))
-            .collect();
-        assert_eq!(offered, expected);
-        if received.iter().any(bump_between_them) {
-            break;
-        }
-
-        let action = chase(
-            &offers,
-            replay.position(character),
-            replay.position(creature),
-        );
+    for action in commands {
+        turn(&next, &replay, character);
         send(
             &mut socket,
             ClientMessage::Command {
@@ -300,6 +299,7 @@ fn the_client_perceives_the_creature_only_through_what_a_character_may_perceive(
         received.extend(changes);
         next = then;
     }
+    turn(&next, &replay, character);
 
     // R13: the client perceived a bump between the two entities.
     assert!(
