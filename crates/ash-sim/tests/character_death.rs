@@ -448,6 +448,7 @@ struct Crowd {
     victim: EntityId,
     striker: EntityId,
     west_of_first: EntityId,
+    east_of_first: EntityId,
     north_of_second: EntityId,
     west_of_third: EntityId,
     first: EntityId,
@@ -465,7 +466,7 @@ fn crowd(seed: u64) -> Crowd {
     let striker = character(&mut world, 2, 1);
     let west_of_first = character(&mut world, 4, 1);
     let first = creature(&mut world, 5, 1);
-    character(&mut world, 6, 1);
+    let east_of_first = character(&mut world, 6, 1);
     let north_of_second = character(&mut world, 7, 2);
     let second = creature(&mut world, 7, 3);
     let third = creature(&mut world, 7, 4);
@@ -475,6 +476,7 @@ fn crowd(seed: u64) -> Crowd {
         victim,
         striker,
         west_of_first,
+        east_of_first,
         north_of_second,
         west_of_third,
         first,
@@ -565,22 +567,13 @@ fn crowd_to_the_death(seed: u64) -> Option<(Crowd, Before)> {
     died.then_some((crowd, (before, seen)))
 }
 
-/// The characters that `viewer` perceives.
-fn characters_seen_by(world: &World, viewer: EntityId) -> Vec<EntityId> {
-    perception::snapshot(world, viewer)
-        .entities
-        .iter()
-        .filter(|perceived| perceived.disposition.is_none())
-        .map(|perceived| perceived.entity)
-        .collect()
-}
-
-/// The first seed whose crowd run is the scenario of the test below
-/// (amendment 4). The hostile creature kills the characters north of it and
-/// west of the third creature before the victim dies, then every other
-/// character, and the strangers of those two outlive the ellipsis. At each
-/// arrival, no entity but a stranger holds one of the three tiles nearest
-/// the start tile: the arrivals choose among free tiles (D8).
+/// The first seed whose crowd run is the scenario of the test below: a
+/// predicate on the run. The hostile creature kills the characters north of
+/// it and west of the third creature before the victim dies, then every
+/// other character of the crowd, and the strangers of those three outlive
+/// the ellipsis. At each arrival, no entity but a stranger holds one of the
+/// three tiles nearest the start tile: the arrivals choose among free tiles
+/// (D8).
 fn crowd_seed() -> u64 {
     let nearest = [START, at(2, 1), at(1, 2)];
     seed_where(|seed| {
@@ -610,7 +603,20 @@ fn crowd_seed() -> u64 {
         else {
             return false;
         };
-        characters_seen_by(&crowd.world, last) == [north, west, last]
+        let crowd_characters = [
+            crowd.victim,
+            crowd.striker,
+            crowd.west_of_first,
+            crowd.east_of_first,
+            crowd.north_of_second,
+            crowd.west_of_third,
+        ];
+        !crowd_characters
+            .into_iter()
+            .any(|character| crowd.world.is_embodied(character))
+            && [north, west, last]
+                .into_iter()
+                .all(|stranger| crowd.world.is_embodied(stranger))
     })
 }
 

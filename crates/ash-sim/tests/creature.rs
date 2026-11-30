@@ -265,13 +265,13 @@ fn after_waits(seed: u64) -> (World, EntityId, EntityId) {
 
 #[test]
 fn the_creature_wanders_only_through_actions_the_rules_allow() {
-    // The first seed whose run shows the creature bump into the character:
-    // a predicate on the run (amendment 4).
+    // The first seed whose run shows the creature bump into an entity: a
+    // predicate on the run. The character is the only other entity.
     let seed = seed_where(|seed| {
-        let (world, character, creature) = after_waits(seed);
+        let (world, _, creature) = after_waits(seed);
         acts_of(&world, creature)
             .iter()
-            .any(|&(_, outcome)| outcome == Outcome::Bumped(character))
+            .any(|&(_, outcome)| matches!(outcome, Outcome::Bumped(_)))
     });
     let (world, character, creature) = after_waits(seed);
 

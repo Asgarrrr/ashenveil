@@ -275,11 +275,13 @@ fn the_wander_never_attacks_the_character_next_to_it() {
         }
         (world, character, creature)
     };
-    // The first seed whose run shows the creature bump into the character:
-    // a predicate on the run (amendment 4).
+    // The first seed whose run shows the creature bump into an entity: a
+    // predicate on the run. The character is the only other entity.
     let seed = seed_where(|seed| {
-        let (world, character, creature) = after_waits(seed);
-        outcomes_of(&world, creature).contains(&Outcome::Bumped(character))
+        let (world, _, creature) = after_waits(seed);
+        outcomes_of(&world, creature)
+            .iter()
+            .any(|outcome| matches!(outcome, Outcome::Bumped(_)))
     });
     let (world, character, creature) = after_waits(seed);
     let creature_outcomes = outcomes_of(&world, creature);
