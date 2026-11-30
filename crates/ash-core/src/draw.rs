@@ -180,6 +180,31 @@ mod tests {
         assert_eq!(Purpose::ALL.map(Purpose::code), [1, 2, 3]);
     }
 
+    /// ADR 0006, clause 7: the key is the seed, then the purpose code; the
+    /// counter is the subject, then the index; the draw is the first output
+    /// word. Each case gives its four words distinct values, so a swap of
+    /// two words, or the second output word, gives another draw.
+    #[test]
+    fn a_draw_is_the_first_word_of_threefry_on_the_seed_code_subject_and_index() {
+        for (seed, purpose, subject, index) in [
+            (
+                0xa409_3822_299f_31d0,
+                Purpose::Attack,
+                0x243f_6a88,
+                0x1319_8a2e,
+            ),
+            (u64::MAX, Purpose::Roam, 7, 0),
+            (0, Purpose::Target, 1, 2),
+        ] {
+            let [first, _] = threefry2x64_20([u64::from(subject), index], [seed, purpose.code()]);
+            assert_eq!(
+                draw(seed, purpose, EntityId::new(subject), index),
+                first,
+                "seed {seed:x}: {purpose:?}, subject {subject}, index {index}"
+            );
+        }
+    }
+
     /// ADR 0006, clause 5: no rule holds the seed. A rule can print the
     /// handle it holds, so the debug form shows no seed, in any notation.
     #[test]
