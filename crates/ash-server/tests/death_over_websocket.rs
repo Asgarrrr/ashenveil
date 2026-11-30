@@ -38,7 +38,7 @@ const COMMANDS_AFTER: usize = 40;
 
 /// The token of a world where the hunt of the test kills the hostile
 /// creature before the creature kills the character (A13): a predicate on
-/// the run (amendment 4).
+/// the run (ADR 0006, Consequences).
 fn token() -> ResumeToken {
     token::token_where(|seed| {
         let mut world = World::skeleton(seed);

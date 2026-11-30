@@ -37,7 +37,7 @@ const COMMANDS: [Action; 3] = [
 
 /// The token of a world where the simulation accepts each of `COMMANDS`,
 /// and the attack strikes the neutral creature: a predicate on the run
-/// (amendment 4).
+/// (ADR 0006, Consequences).
 fn token() -> ResumeToken {
     token::token_where(|seed| {
         let mut world = World::skeleton(seed);

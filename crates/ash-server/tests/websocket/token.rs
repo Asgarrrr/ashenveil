@@ -1,7 +1,7 @@
 //! The resume token of a test that needs an outcome of the draws of its
 //! world. The world a token starts draws from `world_seed(token)`, so the
-//! test finds its token by a predicate on that seed (spec 0005, amendment
-//! 3), never by a literal chosen for its outcome.
+//! test finds its token by a predicate on that seed (ADR 0006,
+//! Consequences), never by a literal chosen for its outcome.
 
 use ash_protocol::message::ResumeToken;
 

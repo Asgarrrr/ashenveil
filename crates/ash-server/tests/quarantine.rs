@@ -32,7 +32,7 @@ const FAULTY: ResumeToken = ResumeToken(2);
 
 /// The token of a world other than `FAULTY`'s where the character steps
 /// east, east, then south, at 0, 100 and 200, onto tiles a creature can
-/// reach first: a predicate on the run (amendment 4).
+/// reach first: a predicate on the run (ADR 0006, Consequences).
 fn first_token() -> ResumeToken {
     token::token_where(|seed| {
         let mut world = World::skeleton(seed);

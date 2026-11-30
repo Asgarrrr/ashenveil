@@ -74,7 +74,7 @@ const WALK: [Action; 4] = [
 /// The token of the walk fixture: the character steps east, north is a
 /// wall, it waits, then steps southeast; a creature bumps into it on the
 /// way (A13), and one creature stands next to it at the end. A predicate on
-/// the run (amendment 4).
+/// the run (ADR 0006, Consequences).
 fn walk_token() -> ResumeToken {
     token::token_where(|seed| {
         let world = played(seed, &WALK);
@@ -105,7 +105,8 @@ const TWO_STEPS: [Action; 2] = [Action::Move(SouthEast), Action::Move(SouthEast)
 /// bump of its recording. An attack there instead is the only attack
 /// offered (A3) and the first strike of its recording; it hits and makes
 /// the creature hostile (A4), the creature strikes the character (A13),
-/// then a second attack misses. A predicate on the run (amendment 4).
+/// then a second attack misses. A predicate on the run (ADR 0006,
+/// Consequences).
 fn bump_and_attack_token() -> ResumeToken {
     token::token_where(|seed| {
         let outcomes = |world: &World| -> Vec<Outcome> {
@@ -172,7 +173,7 @@ const DEATH: [Action; 5] = [
 /// The token of the death fixture: both attacks hit the hostile creature,
 /// the second kills it (A8), it strikes the character in between (A13),
 /// then the character steps onto the tile it left, next to the neutral
-/// creature. A predicate on the run (amendment 4).
+/// creature. A predicate on the run (ADR 0006, Consequences).
 fn death_token() -> ResumeToken {
     token::token_where(|seed| {
         let world = played(seed, &DEATH);

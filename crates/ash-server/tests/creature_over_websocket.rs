@@ -39,8 +39,8 @@ const NEUTRAL: EntityId = EntityId::new(2);
 
 /// The token of a world where the chase of the test ends in a bump between
 /// the character and the neutral creature, after more than two acts of the
-/// creature, while the character lives: a predicate on the run (amendment
-/// 4).
+/// creature, while the character lives: a predicate on the run (ADR 0006,
+/// Consequences).
 fn token() -> ResumeToken {
     token::token_where(|seed| {
         let mut world = World::skeleton(seed);

@@ -34,7 +34,7 @@ const CREATURE: EntityId = EntityId::new(1);
 
 /// The token of a world where the fight of the test shows the client a hit
 /// and a miss before the creature dies at its second hit, and before the
-/// character dies: a predicate on the run (amendment 4).
+/// character dies: a predicate on the run (ADR 0006, Consequences).
 fn token() -> ResumeToken {
     token::token_where(|seed| {
         let mut world = World::skeleton(seed);

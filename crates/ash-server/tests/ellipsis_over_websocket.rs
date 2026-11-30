@@ -47,7 +47,7 @@ const MOST_COMMANDS: usize = 200;
 /// The token of a world where the character of the test dies, and no
 /// entity is due at the arrival, after it, before the stranger: the arrival
 /// is the last change its controller perceives. A predicate on the run
-/// (amendment 4).
+/// (ADR 0006, Consequences).
 fn token() -> ResumeToken {
     // Each connection of the test names it: the search runs once.
     static TOKEN: OnceLock<ResumeToken> = OnceLock::new();

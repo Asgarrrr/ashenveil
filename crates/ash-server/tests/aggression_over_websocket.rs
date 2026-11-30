@@ -42,7 +42,7 @@ const MOST_COMMANDS: usize = 200;
 /// The token of a world where the character of the test dies, and the
 /// neutral creature, due at the time of the stranger's arrival, acts before
 /// the stranger (D9): the last change its controller perceives before the
-/// stranger's turn. A predicate on the run (amendment 4).
+/// stranger's turn. A predicate on the run (ADR 0006, Consequences).
 fn token() -> ResumeToken {
     token::token_where(|seed| {
         let mut world = World::skeleton(seed);

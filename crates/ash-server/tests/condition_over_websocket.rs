@@ -36,7 +36,7 @@ const MOST_COMMANDS: usize = 300;
 
 /// The token of a world where a strike of the hunt of the test hits the
 /// hostile creature while the character lives, before and after that
-/// strike: a predicate on the run (amendment 4).
+/// strike: a predicate on the run (ADR 0006, Consequences).
 fn token() -> ResumeToken {
     token::token_where(|seed| {
         let mut world = World::skeleton(seed);

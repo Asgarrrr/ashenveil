@@ -38,7 +38,7 @@ const MOST_COMMANDS: usize = 200;
 
 /// The token of a world where the chase of the test moves into the hostile
 /// creature, then into the neutral creature, while the character lives: a
-/// predicate on the run (amendment 4).
+/// predicate on the run (ADR 0006, Consequences).
 fn token() -> ResumeToken {
     token::token_where(|seed| {
         let mut world = World::skeleton(seed);
