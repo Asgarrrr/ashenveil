@@ -7,6 +7,7 @@
 //! message the server must send.
 
 use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::sync::OnceLock;
 use std::thread;
 use std::time::Duration;
 
@@ -32,18 +33,47 @@ mod change;
 mod disposition;
 #[path = "websocket/health.rs"]
 mod health;
+#[path = "websocket/token.rs"]
+mod token;
 
 type Socket = WebSocket<TcpStream>;
-
-/// The token of a world where no entity is due at the arrival, after it,
-/// before the stranger.
-const TOKEN: ResumeToken = ResumeToken(6);
 
 /// D18: a stranger has 10 hit points and a healing time of 1000.
 const ELLIPSIS: u64 = 10_000;
 
 /// The commands after which a character that has not died fails the test.
 const MOST_COMMANDS: usize = 200;
+
+/// The token of a world where the character of the test dies, and no
+/// entity is due at the arrival, after it, before the stranger: the arrival
+/// is the last change its controller perceives. A predicate on the run
+/// (amendment 4).
+fn token() -> ResumeToken {
+    // Each connection of the test names it: the search runs once.
+    static TOKEN: OnceLock<ResumeToken> = OnceLock::new();
+    *TOKEN.get_or_init(|| {
+        token::token_where(|seed| {
+            let mut world = World::skeleton(seed);
+            let first = world.awaited();
+            let hostile = EntityId::new(1);
+            for _ in 0..MOST_COMMANDS {
+                if let Some(stranger) = world.stranger_of(first) {
+                    return world
+                        .perceived_changes_of(first)
+                        .chain(world.perceived_changes_of(stranger))
+                        .last()
+                        .is_some_and(|change| {
+                            change.entity == stranger
+                                && matches!(change.kind, ChangeKind::Arrival(_))
+                        });
+                }
+                let action = toward_the_hostile(&world, first, hostile);
+                assert_eq!(world.submit(action::to_sim(action)), Ok(()), "{action:?}");
+            }
+            false
+        })
+    })
+}
 
 fn start_server() -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a free local port");
@@ -52,7 +82,7 @@ fn start_server() -> SocketAddr {
     address
 }
 
-/// Connects with `TOKEN`, having received `received` perceived changes.
+/// Connects with `token()`, having received `received` perceived changes.
 fn connect(address: SocketAddr, received: usize) -> Socket {
     let stream = TcpStream::connect(address).expect("the server accepts");
     // A missing reply fails the test instead of hanging it.
@@ -65,7 +95,7 @@ fn connect(address: SocketAddr, received: usize) -> Socket {
     send(
         &mut socket,
         ClientMessage::Hello {
-            token: TOKEN,
+            token: token(),
             received,
         },
     );
@@ -106,6 +136,31 @@ fn reply(socket: &mut Socket) -> Vec<ServerMessage> {
     }
 }
 
+/// The offered move that brings `first` closest to `hostile`; a wait once
+/// it stands next to it, or when no move is offered.
+fn toward_the_hostile(world: &World, first: EntityId, hostile: EntityId) -> Action {
+    let from = world.position(first);
+    let target = world.position(hostile);
+    let distance = |position: TilePosition| {
+        position
+            .x
+            .abs_diff(target.x)
+            .max(position.y.abs_diff(target.y))
+    };
+    if distance(from) == 1 {
+        return Action::Wait;
+    }
+    world
+        .offers()
+        .into_iter()
+        .filter_map(|offer| match offer.action {
+            SimAction::Move(direction) => Some(direction),
+            SimAction::Wait | SimAction::Attack(_) => None,
+        })
+        .min_by_key(|&direction| distance(from.step(direction)))
+        .map_or(Action::Wait, Action::Move)
+}
+
 fn perceived(change: PerceivedChange) -> ServerMessage {
     ServerMessage::Perceived(change::to_wire(change))
 }
@@ -123,7 +178,7 @@ impl Session {
     /// Opens the session: the greeting is the snapshot of the character and
     /// its turn.
     fn open(address: SocketAddr) -> Self {
-        let world = World::skeleton(ash_server::world_seed(TOKEN));
+        let world = World::skeleton(ash_server::world_seed(token()));
         let first = world.awaited();
         let hostile = perception::snapshot(&world, first)
             .entities
@@ -169,32 +224,6 @@ impl Session {
         let reply = reply(&mut self.socket);
         assert_eq!(self.world.submit(action::to_sim(action)), Ok(()));
         reply
-    }
-
-    /// The offered move that brings the first character closest to the
-    /// hostile creature; a wait once it stands next to it, or when no move
-    /// is offered.
-    fn toward_the_hostile(&self) -> Action {
-        let from = self.world.position(self.first);
-        let target = self.world.position(self.hostile);
-        let distance = |position: TilePosition| {
-            position
-                .x
-                .abs_diff(target.x)
-                .max(position.y.abs_diff(target.y))
-        };
-        if distance(from) == 1 {
-            return Action::Wait;
-        }
-        self.world
-            .offers()
-            .into_iter()
-            .filter_map(|offer| match offer.action {
-                SimAction::Move(direction) => Some(direction),
-                SimAction::Wait | SimAction::Attack(_) => None,
-            })
-            .min_by_key(|&direction| distance(from.step(direction)))
-            .map_or(Action::Wait, Action::Move)
     }
 
     /// The snapshot of `character` as the server must send it.
@@ -256,7 +285,7 @@ impl Session {
     fn until_dead(&mut self) -> (usize, Vec<ServerMessage>) {
         for _ in 0..MOST_COMMANDS {
             let seen = self.controller().len();
-            let action = self.toward_the_hostile();
+            let action = toward_the_hostile(&self.world, self.first, self.hostile);
             let reply = self.command(action);
             if !self.world.is_embodied(self.first) {
                 return (seen, reply);
@@ -284,7 +313,6 @@ fn the_lethal_reply_holds_the_hit_the_death_the_arrival_10_000_later_and_the_str
         .find(|change| change.entity == first && change.kind == ChangeKind::Death)
         .map(|change| change.time.units())
         .expect("the character died");
-    assert_eq!(died, 700);
     let arrival = session.world.position(stranger);
     let mut expected = session.changes_since(seen);
     expected.push(session.snapshot(stranger));
@@ -311,9 +339,9 @@ fn the_lethal_reply_holds_the_hit_the_death_the_arrival_10_000_later_and_the_str
         ]
     );
     // D19: the world ran meanwhile. Each creature acted when due through
-    // the whole ellipsis: from 750, 50 after the death, to 10 675, its last
-    // turn before the arrival, never more than 50 apart, the cost of a move
-    // at speed 2.
+    // the whole ellipsis: from 50 after the death at the latest, to 25
+    // before the arrival, its last turn before it, never more than 50
+    // apart, the cost of a move at speed 2.
     let neutral = perception::snapshot(&session.world, stranger)
         .entities
         .iter()
@@ -338,10 +366,16 @@ fn the_lethal_reply_holds_the_hit_the_death_the_arrival_10_000_later_and_the_str
             .max();
         (times.first().copied(), times.last().copied(), longest)
     };
-    assert_eq!(
-        [span(session.hostile), span(neutral)],
-        [(Some(750), Some(10_675), Some(50)); 2]
-    );
+    for entity in [session.hostile, neutral] {
+        let (first_act, last_act, longest) = span(entity);
+        assert!(
+            first_act.is_some_and(|time| time <= died + 50)
+                && last_act == Some(died + ELLIPSIS - 25)
+                && longest.is_some_and(|gap| gap <= 50),
+            "{entity:?}: {:?}",
+            span(entity)
+        );
+    }
 }
 
 #[test]

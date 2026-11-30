@@ -31,15 +31,44 @@ mod change;
 mod disposition;
 #[path = "websocket/health.rs"]
 mod health;
+#[path = "websocket/token.rs"]
+mod token;
 
 type Socket = WebSocket<TcpStream>;
 
-/// The token of a world whose seed is 2: there, the neutral creature is due
-/// at the time of the stranger's arrival, and acts before the stranger (D9).
-const TOKEN: ResumeToken = ResumeToken(2);
-
 /// The commands after which a character that has not died fails the test.
 const MOST_COMMANDS: usize = 200;
+
+/// The token of a world where the character of the test dies, and the
+/// neutral creature, due at the time of the stranger's arrival, acts before
+/// the stranger (D9): the last change its controller perceives before the
+/// stranger's turn. A predicate on the run (amendment 4).
+fn token() -> ResumeToken {
+    token::token_where(|seed| {
+        let mut world = World::skeleton(seed);
+        let first = world.awaited();
+        let (hostile, neutral) = (EntityId::new(1), EntityId::new(2));
+        for _ in 0..MOST_COMMANDS {
+            if let Some(stranger) = world.stranger_of(first) {
+                let controller: Vec<PerceivedChange> = world
+                    .perceived_changes_of(first)
+                    .chain(world.perceived_changes_of(stranger))
+                    .collect();
+                return matches!(
+                    controller[..],
+                    [.., arrival, act] if arrival.entity == stranger
+                        && matches!(arrival.kind, ChangeKind::Arrival(_))
+                        && act.entity == neutral
+                        && act.time == arrival.time
+                        && matches!(act.kind, ChangeKind::Act(_))
+                );
+            }
+            let action = toward_the_hostile(&world, first, hostile);
+            assert_eq!(world.submit(action::to_sim(action)), Ok(()), "{action:?}");
+        }
+        false
+    })
+}
 
 fn start_server() -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a free local port");
@@ -48,7 +77,7 @@ fn start_server() -> SocketAddr {
     address
 }
 
-fn connect(address: SocketAddr) -> Socket {
+fn connect(address: SocketAddr, token: ResumeToken) -> Socket {
     let stream = TcpStream::connect(address).expect("the server accepts");
     // A missing reply fails the test instead of hanging it.
     stream
@@ -56,13 +85,7 @@ fn connect(address: SocketAddr) -> Socket {
         .expect("a read timeout");
     let (mut socket, _) =
         tungstenite::client(format!("ws://{address}/"), stream).expect("a WebSocket handshake");
-    send(
-        &mut socket,
-        ClientMessage::Hello {
-            token: TOKEN,
-            received: 0,
-        },
-    );
+    send(&mut socket, ClientMessage::Hello { token, received: 0 });
     socket
 }
 
@@ -115,7 +138,8 @@ impl Session {
     /// Opens the session: the greeting is the snapshot of the character and
     /// its turn.
     fn open(address: SocketAddr) -> Self {
-        let world = World::skeleton(ash_server::world_seed(TOKEN));
+        let token = token();
+        let world = World::skeleton(ash_server::world_seed(token));
         let first = world.awaited();
         let creature = |disposition| {
             perception::snapshot(&world, first)
@@ -129,7 +153,7 @@ impl Session {
             creature(SimDisposition::Hostile),
             creature(SimDisposition::Neutral),
         );
-        let mut socket = connect(address);
+        let mut socket = connect(address, token);
         let greeting = reply(&mut socket);
         let session = Self {
             socket,
@@ -184,30 +208,9 @@ impl Session {
         reply
     }
 
-    /// The offered move that brings the driven character closest to the
-    /// hostile creature; a wait once it stands next to it, or when no move
-    /// is offered.
+    /// `toward_the_hostile` for the driven character.
     fn toward_the_hostile(&self) -> Action {
-        let from = self.world.position(self.driven());
-        let target = self.world.position(self.hostile);
-        let distance = |position: TilePosition| {
-            position
-                .x
-                .abs_diff(target.x)
-                .max(position.y.abs_diff(target.y))
-        };
-        if distance(from) == 1 {
-            return Action::Wait;
-        }
-        self.world
-            .offers()
-            .into_iter()
-            .filter_map(|offer| match offer.action {
-                ash_sim::action::Action::Move(direction) => Some(direction),
-                ash_sim::action::Action::Wait | ash_sim::action::Action::Attack(_) => None,
-            })
-            .min_by_key(|&direction| distance(from.step(direction)))
-            .map_or(Action::Wait, Action::Move)
+        toward_the_hostile(&self.world, self.driven(), self.hostile)
     }
 
     /// The snapshot of `character` as the server must send it.
@@ -263,6 +266,31 @@ impl Session {
             time_to_full_hit_points: turn.time_to_full_hit_points,
         }
     }
+}
+
+/// The offered move that brings `driven` closest to `hostile`; a wait once
+/// it stands next to it, or when no move is offered.
+fn toward_the_hostile(world: &World, driven: EntityId, hostile: EntityId) -> Action {
+    let from = world.position(driven);
+    let target = world.position(hostile);
+    let distance = |position: TilePosition| {
+        position
+            .x
+            .abs_diff(target.x)
+            .max(position.y.abs_diff(target.y))
+    };
+    if distance(from) == 1 {
+        return Action::Wait;
+    }
+    world
+        .offers()
+        .into_iter()
+        .filter_map(|offer| match offer.action {
+            ash_sim::action::Action::Move(direction) => Some(direction),
+            ash_sim::action::Action::Wait | ash_sim::action::Action::Attack(_) => None,
+        })
+        .min_by_key(|&direction| distance(from.step(direction)))
+        .map_or(Action::Wait, Action::Move)
 }
 
 fn perceived(change: PerceivedChange) -> ServerMessage {
@@ -332,10 +360,17 @@ fn the_lethal_reply_holds_the_act_of_the_neutral_creature_before_the_turn_of_the
     );
     let stranger = session.driven();
 
-    // D9, D10: the lethal hit and the death at 750, the arrival 10 000
+    // D9, D10: the lethal hit and the death at one time, the arrival 10 000
     // later (D18), then the act of the neutral creature, due at the time of
     // the arrival. The snapshot of the stranger and its turn come last.
-    let (died, time) = (Time::new(750), Time::new(10_750));
+    let died = session
+        .world
+        .perceived_changes()
+        .iter()
+        .find(|change| (change.entity, change.kind) == (character, ChangeKind::Death))
+        .map(|change| change.time)
+        .expect("the character died");
+    let time = Time::new(died.units() + 10_000);
     assert_eq!(session.world.clock(), time);
     let arrival = session.world.position(stranger);
     let [.., hit, death, arrived, neutral_act, snapshot, turn] = &reply[..] else {
