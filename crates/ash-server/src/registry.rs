@@ -200,6 +200,7 @@ mod tests {
     #[test]
     fn a_quarantined_world_stays_registered_and_replays_from_its_seed_and_log() {
         let registry = Registry::default();
+        // The claims hold on every seed: two waits, then a replay.
         let token = ResumeToken(7);
         let faulted = registry.world(token).run(|controlled| {
             assert_eq!(controlled.world.submit(Action::Wait), Ok(()));
