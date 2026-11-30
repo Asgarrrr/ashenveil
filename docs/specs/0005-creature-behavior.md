@@ -2,8 +2,8 @@
 
 ## Status
 
-Draft. Proposed on 2026-11-30. The human approves the slicing, the map,
-the readings of the sources and the declared gaps.
+Approved (2026-11-30). The human approved the slicing, the map, the
+readings of the sources and the declared gaps, as proposed.
 
 ## Context
 
