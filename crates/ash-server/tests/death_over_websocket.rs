@@ -5,8 +5,9 @@
 //!
 //! The client strikes the hostile creature when an attack toward it is
 //! offered and chases it otherwise. Once it died, the client chases the
-//! neutral creature. It plans each command on a replay of the accepted
-//! commands.
+//! neutral creature. A play on the simulation plans the commands; the
+//! client sends them and checks each reply against a replay of the
+//! accepted commands.
 
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::thread;
@@ -18,6 +19,7 @@ use ash_protocol::message::{
     Action, ChangeKind, ClientMessage, Disposition, Offer, Outcome, PerceivedChange,
     PerceivedEntity, ResumeToken, ServerMessage, Snapshot,
 };
+use ash_sim::action::Action as SimAction;
 use ash_sim::world::World;
 use tungstenite::{Message, WebSocket};
 
@@ -40,32 +42,46 @@ const COMMANDS_AFTER: usize = 40;
 /// creature before the creature kills the character (A13): a predicate on
 /// the run (ADR 0006, Consequences).
 fn token() -> ResumeToken {
-    token::token_where(|seed| {
-        let mut world = World::skeleton(seed);
-        let character = world.awaited();
-        let hostile = EntityId::new(1);
-        for _ in 0..MOST_COMMANDS {
-            if !world.is_embodied(character) {
-                return false;
-            }
-            let Some(target) = standing(&world, hostile) else {
-                return true;
-            };
-            let offers: Vec<Offer> = world
-                .offers()
-                .into_iter()
-                .map(|offer| Offer {
-                    action: action::to_wire(offer.action),
-                    cost: offer.cost,
-                })
-                .collect();
-            let from = world.position(character);
-            let action =
-                strike(&offers, from, target).unwrap_or_else(|| chase(&offers, from, target));
-            assert_eq!(world.submit(action::to_sim(action)), Ok(()), "{action:?}");
+    token::token_where(|seed| play(seed).is_some())
+}
+
+/// The commands of the test: the hunt, then the chase of the neutral
+/// creature once the hostile one died.
+struct Play {
+    hunt: Vec<Action>,
+    after: Vec<Action>,
+}
+
+/// The play of the test on the skeleton world of `seed`. The hunt: the
+/// character strikes the hostile creature when an attack toward it is
+/// offered and chases it otherwise, until it left the world. Then
+/// `COMMANDS_AFTER` moves toward the neutral creature. `None` on a world
+/// where the hunt fails.
+fn play(seed: u64) -> Option<Play> {
+    let mut world = World::skeleton(seed);
+    let character = world.awaited();
+    let (hostile, neutral) = (EntityId::new(1), EntityId::new(2));
+    let mut hunt = Vec::new();
+    for _ in 0..MOST_COMMANDS {
+        if !world.is_embodied(character) {
+            return None;
         }
-        false
-    })
+        let Some(target) = standing(&world, hostile) else {
+            let mut after = Vec::new();
+            for _ in 0..COMMANDS_AFTER {
+                let target = standing(&world, neutral)?;
+                let action = chase(&world, world.position(character), target);
+                assert_eq!(world.submit(action), Ok(()), "{action:?}");
+                after.push(action::to_wire(action));
+            }
+            return Some(Play { hunt, after });
+        };
+        let from = world.position(character);
+        let action = strike(&world, from, target).unwrap_or_else(|| chase(&world, from, target));
+        assert_eq!(world.submit(action), Ok(()), "{action:?}");
+        hunt.push(action::to_wire(action));
+    }
+    None
 }
 
 fn start_server() -> SocketAddr {
@@ -140,30 +156,31 @@ fn standing(world: &World, entity: EntityId) -> Option<TilePosition> {
         .map(|perceived| perceived.position)
 }
 
-/// The offered attack toward `target`, if any.
-fn strike(offers: &[Offer], from: TilePosition, target: TilePosition) -> Option<Action> {
-    offers.iter().map(|offer| offer.action).find(
-        |action| matches!(action, Action::Attack(direction) if from.step(*direction) == target),
+/// The attack `world` offers toward `target`, if any.
+fn strike(world: &World, from: TilePosition, target: TilePosition) -> Option<SimAction> {
+    world.offers().into_iter().map(|offer| offer.action).find(
+        |action| matches!(action, SimAction::Attack(direction) if from.step(*direction) == target),
     )
 }
 
-/// The offered move that brings `from` closest to `target`: the move onto
-/// its tile once adjacent. A wait when no move is offered.
-fn chase(offers: &[Offer], from: TilePosition, target: TilePosition) -> Action {
+/// The move `world` offers that brings `from` closest to `target`: the move
+/// onto its tile once adjacent. A wait when no move is offered.
+fn chase(world: &World, from: TilePosition, target: TilePosition) -> SimAction {
     let distance = |position: TilePosition| {
         position
             .x
             .abs_diff(target.x)
             .max(position.y.abs_diff(target.y))
     };
-    offers
-        .iter()
+    world
+        .offers()
+        .into_iter()
         .filter_map(|offer| match offer.action {
-            Action::Move(direction) => Some(direction),
-            Action::Wait | Action::Attack(_) => None,
+            SimAction::Move(direction) => Some(direction),
+            SimAction::Wait | SimAction::Attack(_) => None,
         })
         .min_by_key(|&direction| distance(from.step(direction)))
-        .map_or(Action::Wait, Action::Move)
+        .map_or(SimAction::Wait, SimAction::Move)
 }
 
 /// True when `change` names `entity`: it acts, is acted on, dies, or changes
@@ -288,7 +305,9 @@ fn command(
 fn the_client_perceives_the_death_and_never_the_dead_creature_again() {
     let address = start_server();
     let token = token();
-    let mut replay = World::skeleton(ash_server::world_seed(token));
+    let seed = ash_server::world_seed(token);
+    let Play { hunt, after } = play(seed).expect("the world of the token plays the test");
+    let mut replay = World::skeleton(seed);
     let character = replay.awaited();
     let mut socket = connect(address, token, 0);
 
@@ -306,25 +325,15 @@ fn the_client_perceives_the_death_and_never_the_dead_creature_again() {
     };
 
     // The hunt: the client strikes the hostile creature until it left the
-    // replayed world.
+    // world.
     let mut received: Vec<PerceivedChange> = Vec::new();
     let mut next = receive(&mut socket);
-    for _ in 0..MOST_COMMANDS {
-        let Some(target) = standing(&replay, hostile) else {
-            break;
-        };
-        let offers = turn_of(&next, &replay, character);
-        let from = replay.position(character);
-        let action = strike(offers, from, target).unwrap_or_else(|| chase(offers, from, target));
+    for action in hunt {
+        turn_of(&next, &replay, character);
         let (changes, then) = command(&mut socket, &mut replay, character, action);
         received.extend(changes);
         next = then;
     }
-    assert_eq!(
-        standing(&replay, hostile),
-        None,
-        "no death in {MOST_COMMANDS} commands"
-    );
 
     // A8, A11: the client received one death, of the hostile creature, right
     // after the hit that killed it and at the same time.
@@ -351,15 +360,10 @@ fn the_client_perceives_the_death_and_never_the_dead_creature_again() {
     // A8: no later message shows the dead creature as an entity or as
     // acting: no turn, no change.
     // The client chases the neutral creature meanwhile.
-    for _ in 0..COMMANDS_AFTER {
+    for action in after {
         let turn = next.as_ref().expect("the character's turn");
         assert!(!names(turn, hostile), "{turn:?}");
-        let target = standing(&replay, neutral).expect("the neutral creature is in the world");
-        let action = chase(
-            turn_of(&next, &replay, character),
-            replay.position(character),
-            target,
-        );
+        turn_of(&next, &replay, character);
         let (changes, then) = command(&mut socket, &mut replay, character, action);
         for change in &changes {
             assert!(!change_names(change, hostile), "{change:?}");
