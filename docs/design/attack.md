@@ -6,7 +6,10 @@ strike back, and an attacked neutral creature becomes hostile (rules 4, 8,
 9, 11, 13 and 14). Brainstorm:
 `docs/plans/0005-riposte-and-death-brainstorm.md`. Amended on 2026-11-29:
 healing raises hit points (rules 9 and 11). Brainstorm:
-`docs/plans/0007-cost-of-death-brainstorm.md`.
+`docs/plans/0007-cost-of-death-brainstorm.md`. Amended on 2026-11-30: the
+disposition comes from the intention of the creature, the memory of a harm
+fades, and a creature attacks the target of its intention (rules 4, 11 and
+13). Brainstorm: `docs/plans/0008-bestiary-brainstorm.md`.
 
 ## Pillars served
 
@@ -40,9 +43,10 @@ player must choose the attack action on purpose.
    rule 13).
 3. The attack action strikes an adjacent entity on purpose, hostile or
    not. It is always available when an entity is adjacent.
-4. Each creature is either hostile or neutral, and the character perceives
-   which. A neutral creature that a character attacks becomes hostile,
-   whether the attack hits or misses. It stays hostile.
+4. The character perceives the disposition of each creature toward it:
+   neutral, warning or hostile (creature behavior, rule 5). An attack on an
+   entity, whether it hits or misses, is a harm. The entity remembers it
+   for a time (creature behavior, rules 10 to 13).
 5. An attack has a base cost of 100, divided by the attacker's speed
    (action and time, rule 6). It takes effect at once (rule 7).
 6. An attack hits 70% of the time. A hit removes 3 hit points from the
@@ -57,20 +61,20 @@ player must choose the attack action on purpose.
 10. The character perceives another entity's condition, never its hit
     points: unhurt at full, wounded below full, badly wounded below half,
     dying below a quarter.
-11. A hit, a miss, a character's new hit points, a change of condition, a
-    change of disposition and a death are perceived changes (action and
-    time, rule 17), stamped with their time. The changes of one attack
-    come in this order. First the hit or the miss. Then what the hit does
-    to its target: the death, or else the new hit points that a struck
-    character perceives (rule 9) and the change of condition that the
-    others perceive. Then the change of disposition. A creature that dies
-    of the attack does not change disposition. Healing orders its own
+11. A hit, a miss, a character's new hit points, a change of condition
+    and a death are perceived changes (action and time, rule 17), stamped
+    with their time. The changes of one attack come in this order. First
+    the hit or the miss. Then what the hit does to its target: the death,
+    or else the new hit points that a struck character perceives (rule 9)
+    and the change of condition that the others perceive. A change of
+    disposition is not a change of an attack: it comes at the creature's
+    turn (creature behavior, rules 6 and 7). Healing orders its own
     changes (healing, rule 6).
 12. The player never sees the odds of a hit as a number.
-13. A hostile creature attacks a character on an adjacent tile. With
-    several adjacent characters, it picks evenly among them. With none, it
-    wanders. A neutral creature wanders. A creature never attacks a
-    creature, and a creature's move into any entity stays a bump.
+13. A creature attacks the adjacent entity that its intention targets, a
+    character or a creature (creature behavior, rule 25). A creature
+    strikes with the attack action only: its move into any entity stays a
+    bump.
 14. A creature's attack follows rules 5 and 6: the same cost rule, the
     same odds and the same damage as a character's.
 
@@ -88,7 +92,6 @@ player must choose the attack action on purpose.
 
 ## Out of scope
 
-- Pursuit: a creature that walks toward a character.
 - Body parts and localized wounds: hit points are a placeholder, to be
   replaced by body parts later.
 - Skills, weapons and armor that change the odds or the damage.

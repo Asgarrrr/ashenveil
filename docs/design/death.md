@@ -4,7 +4,9 @@ Status: approved by the human on 2026-11-27. Brainstorm:
 `docs/plans/0005-riposte-and-death-brainstorm.md`. Amended on 2026-11-29:
 a death opens an ellipsis, and what passes, passes through the world
 (rules 6 to 10, 12, 15 to 20). Brainstorm:
-`docs/plans/0007-cost-of-death-brainstorm.md`.
+`docs/plans/0007-cost-of-death-brainstorm.md`. Amended on 2026-11-30: a
+creature holds a harm against the stranger while it remembers the harm
+(rule 12). Brainstorm: `docs/plans/0008-bestiary-brainstorm.md`.
 
 ## Pillars served
 
@@ -64,10 +66,12 @@ The stranger knows none of what happened; the player does.
 11. The stranger knows nothing of the past. It perceives the world as it is
     when it arrives. Its perceived changes begin with its own arrival.
 12. A death removes nothing else. The clock runs on, the creatures keep
-    their dispositions and the corpses stay. During the ellipsis the
-    creatures act and heal under the same rules as in play (healing
-    design). A creature that the dead character made hostile is hostile to
-    the stranger.
+    their memories of a harm and the corpses stay. During the ellipsis the
+    creatures act, heal and forget under the same rules as in play (healing
+    and creature behavior designs). A creature that the dead character
+    harmed holds that harm against the stranger, while it remembers the
+    harm: its memory names a species, not a character (creature behavior,
+    rules 11 to 13).
 13. A stranger dies like any character. Rule 6 then applies again.
 14. No death can be undone.
 
