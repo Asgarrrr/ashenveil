@@ -13,6 +13,7 @@
 //! 5 #########
 //! ```
 
+use ash_core::draw::{self, Purpose};
 use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::{Direction, TilePosition};
 use ash_sim::action::Action;
@@ -21,15 +22,25 @@ use ash_sim::death::Died;
 use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange, PerceivedCorpse};
 use ash_sim::world::World;
 
-/// A seed where the character kills the hostile creature of the skeleton
-/// world before the creature kills it, and can then step onto its tile.
-const SKELETON_SEED: u64 = 1;
-
 /// The seed of the passage worlds.
 const SEED: u64 = 0;
 
 /// Turns after which a fight that has not ended fails.
 const MOST_TURNS: usize = 2_000;
+
+/// A6: whether the draw of `seed` for the attack number `index` of
+/// `attacker` hits.
+fn strikes(seed: u64, attacker: EntityId, index: u64) -> bool {
+    draw::draw(seed, Purpose::Attack, attacker, index) % 100 < 70
+}
+
+/// The first seed that `wanted` accepts. Ids do not depend on the seed, so
+/// a world built from any seed names the entities a predicate reads.
+fn seed_where(wanted: impl Fn(u64) -> bool) -> u64 {
+    (0..)
+        .find(|&seed| wanted(seed))
+        .expect("a seed the test wants")
+}
 
 fn at(x: u32, y: u32) -> TilePosition {
     TilePosition { x, y, z: 0 }
@@ -115,14 +126,23 @@ fn assert_replays(run: &World, setup: impl Fn() -> World, viewer: EntityId) {
 
 #[test]
 fn the_killed_hostile_creature_leaves_its_corpse_where_it_died_and_a_move_onto_it_is_a_step() {
-    let mut world = World::skeleton(SKELETON_SEED);
-    let character = world.awaited();
-    let hostile = perception::snapshot(&world, character)
-        .entities
-        .iter()
-        .find(|perceived| perceived.disposition == Some(Disposition::Hostile))
-        .map(|perceived| perceived.entity)
-        .expect("the skeleton world holds a hostile creature");
+    let hostile_of = |world: &World| {
+        perception::snapshot(world, world.awaited())
+            .entities
+            .iter()
+            .find(|perceived| perceived.disposition == Some(Disposition::Hostile))
+            .map(|perceived| perceived.entity)
+            .expect("the skeleton world holds a hostile creature")
+    };
+    // A6: the first two strikes of the character hit and kill the creature.
+    // The first strike of the creature misses: of its at most four strikes
+    // before then, three hit at most, and leave the character alive.
+    let start = World::skeleton(0);
+    let (character, hostile) = (start.awaited(), hostile_of(&start));
+    let seed = seed_where(|seed| {
+        strikes(seed, character, 0) && strikes(seed, character, 1) && !strikes(seed, hostile, 0)
+    });
+    let mut world = World::skeleton(seed);
     assert_eq!(corpses(&world, character), []);
 
     // The character strikes the creature until it dies. The tile of the
@@ -173,7 +193,7 @@ fn the_killed_hostile_creature_leaves_its_corpse_where_it_died_and_a_move_onto_i
         [creature_corpse(hostile, died_at)]
     );
 
-    assert_replays(&world, || World::skeleton(SKELETON_SEED), character);
+    assert_replays(&world, || World::skeleton(seed), character);
 }
 
 /// The narrow passage at (7, 3) holds the first creature. A wall stands on
@@ -285,6 +305,26 @@ fn corners(seed: u64) -> Corners {
     }
 }
 
+/// A6: each striker kills its creature with its first two strikes. The
+/// first creature, hostile from the start, misses its two strikes before
+/// it dies, so no character it can reach dies of the second, provoked
+/// later.
+fn corners_seed() -> u64 {
+    let Corners {
+        first_striker,
+        second_striker,
+        first,
+        ..
+    } = corners(0);
+    seed_where(|seed| {
+        [first_striker, second_striker]
+            .into_iter()
+            .all(|striker| strikes(seed, striker, 0) && strikes(seed, striker, 1))
+            && !strikes(seed, first, 0)
+            && !strikes(seed, first, 1)
+    })
+}
+
 #[test]
 fn two_deaths_on_two_tiles_leave_their_corpses_in_the_order_of_the_deaths() {
     let Corners {
@@ -294,7 +334,7 @@ fn two_deaths_on_two_tiles_leave_their_corpses_in_the_order_of_the_deaths() {
         second_striker,
         first,
         second,
-    } = corners(SEED);
+    } = corners(corners_seed());
 
     // One striker strikes south until the first creature dies, then the
     // other strikes east until the second dies. Every other character waits.
@@ -325,5 +365,5 @@ fn two_deaths_on_two_tiles_leave_their_corpses_in_the_order_of_the_deaths() {
         ]
     );
 
-    assert_replays(&world, || corners(SEED).world, watcher);
+    assert_replays(&world, || corners(corners_seed()).world, watcher);
 }

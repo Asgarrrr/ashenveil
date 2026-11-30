@@ -3,9 +3,8 @@
 use alloc::vec::Vec;
 use core::num::NonZeroU64;
 
-use ash_core::draw::Purpose;
+use ash_core::draw::{Draws, Purpose};
 use ash_core::entity::{EntityId, EntityIds, Speed};
-use ash_core::rng::Rng;
 use ash_core::tile::{Terrain, TilePosition};
 use ash_core::time::Time;
 
@@ -77,7 +76,17 @@ pub struct World {
     /// Its next entry is the turn being played: the clock and the awaited
     /// entity derive from it.
     scheduler: Scheduler,
-    rng: Rng,
+    /// F6, ADR 0006: every draw of this world derives from it. No rule and
+    /// no controller reads it: they receive a handle (`draws_of`).
+    seed: u64,
+    /// F6, ADR 0006, clause 3: the count of draws each subject consumed for
+    /// each purpose, its next index. A purpose a subject never drew for has
+    /// no entry: its count is zero.
+    draw_counts: Vec<(EntityId, Purpose, u64)>,
+    /// ADR 0006, clause 4: every key consumed, in the order of the draws.
+    /// Test evidence: a test build crashes when a run consumes one twice.
+    #[cfg(debug_assertions)]
+    consumed_keys: Vec<(EntityId, Purpose, u64)>,
     /// F6, D12: every corpse, each under its rank among the deaths of this
     /// world. The rank is the explicit key of their order (ADR 0001, point
     /// 5). It is the count of the earlier corpses: an effect that removes a
@@ -99,7 +108,10 @@ impl World {
             ids: EntityIds::default(),
             entities: Vec::new(),
             scheduler: Scheduler::default(),
-            rng: Rng::new(seed),
+            seed,
+            draw_counts: Vec::new(),
+            #[cfg(debug_assertions)]
+            consumed_keys: Vec::new(),
             corpses: Vec::new(),
             strangers: Vec::new(),
             perceived_changes: Vec::new(),
@@ -141,7 +153,7 @@ impl World {
                 health: Health::full(controller),
                 healing_time: healing::default_healing_time(controller),
             }],
-            rng_after: self.rng.clone(),
+            draws: None,
         });
         // F2: `apply` issued the id of the entity it created here.
         match self.occupant(position) {
@@ -244,7 +256,8 @@ impl World {
     /// changes nothing (R10, R11, A3).
     pub fn submit(&mut self, action: Action) -> Result<(), Refused> {
         let perception = Perception::whole_map(self);
-        let effects = action::resolve(self, &perception, self.awaited(), action, &self.rng)?;
+        let actor = self.awaited();
+        let effects = action::resolve(self, &perception, actor, action, self.draws_of(actor))?;
         self.apply(effects);
         // Controller input, not world state (F6): replay evidence only.
         self.command_log.push(action);
@@ -307,22 +320,25 @@ impl World {
             .map(|stranger| stranger.first_recognized_corpse)
     }
 
-    /// The state of the world's RNG: test and replay evidence. Every draw
-    /// advances it once.
-    pub fn rng(&self) -> &Rng {
-        &self.rng
-    }
-
     /// The count of draws `subject` consumed for `purpose`, its next index:
     /// test and replay evidence (ADR 0006, clause 3).
     pub fn draw_count(&self, subject: EntityId, purpose: Purpose) -> u64 {
-        let _ = (subject, purpose);
-        0
+        self.draw_counts
+            .iter()
+            .find(|&&(drawer, drawn, _)| drawer == subject && drawn == purpose)
+            .map_or(0, |&(.., count)| count)
+    }
+
+    /// The draw handle of `subject`, from its saved counts (ADR 0006,
+    /// clause 5).
+    pub(crate) fn draws_of(&self, subject: EntityId) -> Draws {
+        let saved = Purpose::ALL.map(|purpose| self.draw_count(subject, purpose));
+        Draws::new(self.seed, subject, saved)
     }
 
     /// The accepted commands of player connections, in order: replaying them
     /// on a world with the same seed and entities gives the same state. The
-    /// creatures need no log: the RNG replays their controllers.
+    /// creatures need no log: their draws derive from the seed.
     pub fn command_log(&self) -> &[Action] {
         &self.command_log
     }
@@ -347,29 +363,32 @@ impl World {
             let effects = match self.head().1 {
                 Entry::Arrival { dead } => Effects {
                     in_order: death::arrival(self, dead),
-                    rng_after: self.rng.clone(),
+                    draws: None,
                 },
                 Entry::Turn(entity) => match self.lookup(entity) {
                     Lookup::NotEmbodied => Effects {
                         in_order: alloc::vec![Effect::Unschedule],
-                        rng_after: self.rng.clone(),
+                        draws: None,
                     },
                     Lookup::Embodied(row) => {
                         let controller = self.entities[row].controller;
                         let perception = Perception::whole_map(self);
-                        let (action, rng) = match controller {
+                        // One handle for the turn: the choice and the
+                        // resolution draw from the same counts.
+                        let mut draws = self.draws_of(entity);
+                        let action = match controller {
                             Controller::Player => return,
                             Controller::Wander => {
-                                wander::choose(&self.rng, &self.offers_of(entity))
+                                wander::choose(&mut draws, &self.offers_of(entity))
                             }
                             Controller::Aggression => aggression::choose(
                                 &perception,
                                 entity,
-                                &self.rng,
+                                &mut draws,
                                 &self.offers_of(entity),
                             ),
                         };
-                        let Ok(effects) = action::resolve(self, &perception, entity, action, &rng)
+                        let Ok(effects) = action::resolve(self, &perception, entity, action, draws)
                         else {
                             ash_core::invariant!(
                                 "the {controller:?} of {entity:?} chose a refused action"
@@ -384,7 +403,7 @@ impl World {
     }
 
     /// F4: the only write path. Writes each effect in order, then installs
-    /// the RNG state after the draws.
+    /// the counts of the draws (ADR 0006, clause 3).
     fn apply(&mut self, effects: Effects) {
         for effect in effects.in_order {
             match effect {
@@ -500,7 +519,36 @@ impl World {
                 }
             }
         }
-        self.rng = effects.rng_after;
+        if let Some(draws) = effects.draws {
+            self.install(draws);
+        }
+    }
+
+    /// ADR 0006, clauses 3 and 4: writes the counts that `draws` consumed. A
+    /// test build crashes when one of its keys was consumed before.
+    fn install(&mut self, draws: Draws) {
+        let subject = draws.subject();
+        for (purpose, consumed) in draws.consumed() {
+            if consumed.is_empty() {
+                continue;
+            }
+            #[cfg(debug_assertions)]
+            for index in consumed.clone() {
+                let key = (subject, purpose, index);
+                if self.consumed_keys.contains(&key) {
+                    ash_core::invariant!("the key {key:?} is consumed twice");
+                }
+                self.consumed_keys.push(key);
+            }
+            let saved = self
+                .draw_counts
+                .iter_mut()
+                .find(|(drawer, drawn, _)| *drawer == subject && *drawn == purpose);
+            match saved {
+                Some((.., count)) => *count = consumed.end,
+                None => self.draw_counts.push((subject, purpose, consumed.end)),
+            }
+        }
     }
 
     /// Embodies `entity`, due at `due`, after every entry already due then
@@ -589,10 +637,21 @@ impl World {
 mod tests {
     use ash_core::tile::Direction;
 
+    use ash_core::draw;
+
     use super::*;
     use crate::combat::Condition;
     use crate::controller::Disposition;
     use crate::perception::Outcome;
+
+    /// A6: the first seed whose first draw for the attacks of `attacker`
+    /// hits. A test sets it on a world that has not drawn yet: the world
+    /// created with it would be the same.
+    fn seed_of_a_first_hit(attacker: EntityId) -> u64 {
+        (0..)
+            .find(|&seed| draw::draw(seed, Purpose::Attack, attacker, 0) % 100 < 70)
+            .expect("a seed whose first strike hits")
+    }
 
     #[test]
     #[should_panic(expected = "invariant violated")]
@@ -624,7 +683,7 @@ mod tests {
 
         world.apply(Effects {
             in_order: alloc::vec![Effect::Remove { entity: removed }],
-            rng_after: world.rng.clone(),
+            draws: None,
         });
 
         // F3: the two cases of a total lookup.
@@ -658,7 +717,7 @@ mod tests {
                     health: Health { current: 3, max: 6 },
                 },
             ],
-            rng_after: world.rng.clone(),
+            draws: None,
         });
 
         // The entries of both creatures are due before the next turn of the
@@ -701,10 +760,10 @@ mod tests {
         ];
         let east = TilePosition { x: 2, y: 1, z: 0 };
         for (current, crossed) in hits {
-            // The first draw of seed 182 hits (A6). The target is a
-            // character, so the world stops at its turn.
-            let mut world = World::new(182, Speed::new(1));
+            // The target is a character, so the world stops at its turn.
+            let mut world = World::new(0, Speed::new(1));
             let attacker = world.awaited();
+            world.seed = seed_of_a_first_hit(attacker);
             world.apply(Effects {
                 in_order: alloc::vec![Effect::Create {
                     speed: Speed::new(1),
@@ -713,7 +772,7 @@ mod tests {
                     health: Health { current, max: 20 },
                     healing_time: healing::default_healing_time(Controller::Player),
                 }],
-                rng_after: world.rng.clone(),
+                draws: None,
             });
             let target = world.occupant(east).expect("the target stands east");
 
@@ -748,10 +807,10 @@ mod tests {
     /// 20 hit points, 17 and 14 are both below full and not below half.
     #[test]
     fn a_hit_that_keeps_the_condition_of_a_character_adds_its_hit_points_alone() {
-        // The first draw of seed 182 hits (A6). The target is a character,
-        // so the world stops at its turn.
-        let mut world = World::new(182, Speed::new(1));
+        // The target is a character, so the world stops at its turn.
+        let mut world = World::new(0, Speed::new(1));
         let attacker = world.awaited();
+        world.seed = seed_of_a_first_hit(attacker);
         let east = TilePosition { x: 2, y: 1, z: 0 };
         world.apply(Effects {
             in_order: alloc::vec![Effect::Create {
@@ -764,7 +823,7 @@ mod tests {
                 },
                 healing_time: healing::default_healing_time(Controller::Player),
             }],
-            rng_after: world.rng.clone(),
+            draws: None,
         });
         let target = world.occupant(east).expect("the target stands east");
 
@@ -800,10 +859,10 @@ mod tests {
     /// a quarter.
     #[test]
     fn a_hit_across_two_thresholds_changes_the_condition_to_the_one_reached() {
-        // The first draw of seed 182 hits (A6). The target is a character,
-        // so the world stops at its turn.
-        let mut world = World::new(182, Speed::new(1));
+        // The target is a character, so the world stops at its turn.
+        let mut world = World::new(0, Speed::new(1));
         let attacker = world.awaited();
+        world.seed = seed_of_a_first_hit(attacker);
         let east = TilePosition { x: 2, y: 1, z: 0 };
         world.apply(Effects {
             in_order: alloc::vec![Effect::Create {
@@ -813,7 +872,7 @@ mod tests {
                 health: Health { current: 4, max: 4 },
                 healing_time: healing::default_healing_time(Controller::Player),
             }],
-            rng_after: world.rng.clone(),
+            draws: None,
         });
         let target = world.occupant(east).expect("the target stands east");
 
@@ -846,10 +905,10 @@ mod tests {
     /// provokes it, and one hit cannot kill a creature at full hit points.
     #[test]
     fn a_neutral_creature_that_the_hit_kills_changes_no_disposition() {
-        // The first draw of seed 182 hits (A6), and a hit removes 3 hit
-        // points.
-        let mut world = World::new(182, Speed::new(1));
+        // A hit removes 3 hit points (A6).
+        let mut world = World::new(0, Speed::new(1));
         let attacker = world.awaited();
+        world.seed = seed_of_a_first_hit(attacker);
         let east = TilePosition { x: 2, y: 1, z: 0 };
         world.apply(Effects {
             in_order: alloc::vec![Effect::Create {
@@ -859,7 +918,7 @@ mod tests {
                 health: Health { current: 3, max: 6 },
                 healing_time: healing::default_healing_time(Controller::Wander),
             }],
-            rng_after: world.rng.clone(),
+            draws: None,
         });
         let target = world.occupant(east).expect("the target stands east");
 
@@ -906,7 +965,7 @@ mod tests {
                 entity: creature,
                 health,
             }],
-            rng_after: world.rng.clone(),
+            draws: None,
         });
 
         assert_eq!(world.health(creature), health);
@@ -950,7 +1009,7 @@ mod tests {
                 entity: EntityId::new(1),
                 health: Health { current: 3, max: 6 },
             }],
-            rng_after: world.rng.clone(),
+            draws: None,
         });
     }
 
@@ -962,7 +1021,7 @@ mod tests {
             in_order: alloc::vec![Effect::Remove {
                 entity: EntityId::new(1),
             }],
-            rng_after: world.rng.clone(),
+            draws: None,
         });
     }
 
@@ -991,7 +1050,7 @@ mod tests {
             in_order: alloc::vec![Effect::EndTurn {
                 due: Time::new(100),
             }],
-            rng_after: world.rng.clone(),
+            draws: None,
         });
         assert_eq!(world.head(), (Time::ZERO, Entry::Turn(mover)));
         let controller = world.controller(mover);
@@ -1002,12 +1061,12 @@ mod tests {
             &perception,
             mover,
             Action::Move(direction),
-            &world.rng,
+            world.draws_of(mover),
         ) else {
             panic!("{controller:?}: the rules refuse the move");
         };
 
-        assert_eq!(effects.rng_after, world.rng, "{controller:?}");
+        assert_eq!(effects.draws, Some(world.draws_of(mover)), "{controller:?}");
         let mut changes = Vec::new();
         let mut ends = Vec::new();
         for effect in effects.in_order {
@@ -1074,7 +1133,7 @@ mod tests {
                 health,
                 healing_time: NonZeroU64::new(healing_time).expect("a healing time"),
             }],
-            rng_after: world.rng.clone(),
+            draws: None,
         });
         world.occupant(position).expect("the entity stands there")
     }
@@ -1086,9 +1145,9 @@ mod tests {
         while world.awaited() != character {
             assert_eq!(world.submit(Action::Wait), Ok(()));
         }
-        let (seen, rng) = (world.perceived_changes.len(), world.rng.clone());
+        let (seen, counts) = (world.perceived_changes.len(), world.draw_counts.clone());
         assert_eq!(world.submit(Action::Wait), Ok(()));
-        assert_eq!(world.rng, rng, "the wait drew");
+        assert_eq!(world.draw_counts, counts, "the wait drew");
         world.perceived_changes[seen..].to_vec()
     }
 
@@ -1099,7 +1158,7 @@ mod tests {
         let effects = healing::waited(world, entity, cost);
         world.apply(Effects {
             in_order: effects,
-            rng_after: world.rng.clone(),
+            draws: None,
         });
     }
 
@@ -1121,7 +1180,7 @@ mod tests {
                 entity: creature,
                 disposition: Disposition::Hostile,
             }],
-            rng_after: world.rng.clone(),
+            draws: None,
         });
         assert_eq!(world.controller(creature), Controller::Aggression);
         assert_eq!(world.healing_time(creature).get(), 1000);
@@ -1160,7 +1219,7 @@ mod tests {
                 entity: creature,
                 health: wounded,
             }],
-            rng_after: world.rng.clone(),
+            draws: None,
         });
         for count in 1..4 {
             heal_by_waiting(&mut world, creature);
@@ -1306,8 +1365,9 @@ mod tests {
     }
 
     /// The character `victim` at 1 hit point of 10, east of the awaited
-    /// character, which strikes it. The first draw of seed 182 hits (A6).
+    /// character, which strikes it: its first strike hits (A6).
     fn strike_to_death_at_zero(world: &mut World, victim: EntityId) {
+        world.seed = seed_of_a_first_hit(world.awaited());
         assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
         assert!(!world.is_embodied(victim));
     }
@@ -1329,7 +1389,7 @@ mod tests {
     /// turn of `early` is written here.
     #[test]
     fn an_entity_due_at_the_arrival_before_the_death_comes_before_the_arrival() {
-        let mut world = World::new(182, Speed::new(1));
+        let mut world = World::new(0, Speed::new(1));
         let early = world.awaited();
         let striker = create(
             &mut world,
@@ -1355,7 +1415,7 @@ mod tests {
             in_order: alloc::vec![Effect::EndTurn {
                 due: Time::new(10_000),
             }],
-            rng_after: world.rng.clone(),
+            draws: None,
         });
         assert_eq!(world.awaited(), striker);
         strike_to_death_at_zero(&mut world, victim);
@@ -1398,7 +1458,7 @@ mod tests {
     /// character: 20 hit points and a healing time of 100.
     #[test]
     fn the_ellipsis_lasts_10_000_whatever_the_numbers_of_the_dead_character() {
-        let mut world = World::new(182, Speed::new(1));
+        let mut world = World::new(0, Speed::new(1));
         let east = TilePosition { x: 2, y: 1, z: 0 };
         let dying = Health {
             current: 1,
@@ -1431,7 +1491,7 @@ mod tests {
         let character = world.awaited();
         world.apply(Effects {
             in_order: alloc::vec![Effect::Remove { entity: character }],
-            rng_after: world.rng.clone(),
+            draws: None,
         });
         world.advance();
     }
@@ -1451,7 +1511,7 @@ mod tests {
                     due: Time::new(10_000),
                 },
             ],
-            rng_after: world.rng.clone(),
+            draws: None,
         });
 
         world.advance();
@@ -1479,6 +1539,12 @@ mod tests {
 
         assert_eq!(world.clock(), Time::new(50));
         assert_eq!(world.awaited(), character);
+        // R14: from (3, 1), the creature may wait, or move east, south-east,
+        // south, south-west or west. Its first draw picks the second of the
+        // six: a move east, which costs 50 (R6).
+        world.seed = (0..)
+            .find(|&seed| draw::draw(seed, Purpose::Roam, creature, 0) % 6 == 1)
+            .expect("a seed whose first roam moves east");
         // The creature takes its turn at 50, right after the character's
         // wait then.
         assert_eq!(world.submit(Action::Wait), Ok(()));
@@ -1510,7 +1576,7 @@ mod tests {
                 entity: character,
                 disposition: Disposition::Hostile,
             }],
-            rng_after: world.rng.clone(),
+            draws: None,
         });
     }
 }

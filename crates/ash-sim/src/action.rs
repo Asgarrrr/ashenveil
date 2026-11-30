@@ -3,8 +3,8 @@
 
 use alloc::vec::Vec;
 
+use ash_core::draw::Draws;
 use ash_core::entity::{EntityId, Speed};
-use ash_core::rng::Rng;
 use ash_core::tile::Direction;
 use ash_core::time::ActionCost;
 
@@ -76,14 +76,15 @@ pub(crate) fn offered<'p>(
 
 /// F4: what `actor` taking `action` changes, or `Refused` when `allowed`
 /// says no. Pure: the refusal reads only `perception`, the outcome reads the
-/// true `world` and cannot fail. Every draw starts from `rng`, and the
-/// effects carry the RNG state after the last one. A refusal draws nothing.
+/// true `world` and cannot fail. Every draw comes from `draws`, the handle
+/// of `actor`, and the effects carry it with the counts it consumed. A
+/// refusal draws nothing (ADR 0006, clause 6).
 pub(crate) fn resolve(
     world: &World,
     perception: &Perception<'_>,
     actor: EntityId,
     action: Action,
-    rng: &Rng,
+    mut draws: Draws,
 ) -> Result<Effects, Refused> {
     // R2, R8: `EndTurn` ends the turn of the scheduler's next entity.
     if world.head().1 != Entry::Turn(actor) {
@@ -101,13 +102,13 @@ pub(crate) fn resolve(
         submitted => submitted,
     };
     let mut in_order = Vec::new();
-    let (outcome, rng_after) = match action {
-        Action::Wait => (Outcome::Waited, rng.clone()),
+    let outcome = match action {
+        Action::Wait => Outcome::Waited,
         Action::Move(direction) => {
             let to = world.position(actor).step(direction);
             // R13, A2: a move into any other occupied tile is a bump. The
             // mover stays and pays the move; nothing else changes.
-            let outcome = match world.occupant(to) {
+            match world.occupant(to) {
                 Some(occupant) => Outcome::Bumped(occupant),
                 None => {
                     in_order.push(Effect::Place {
@@ -116,10 +117,9 @@ pub(crate) fn resolve(
                     });
                     Outcome::Stepped(direction)
                 }
-            };
-            (outcome, rng.clone())
+            }
         }
-        Action::Attack(direction) => combat::attack(world, actor, direction, rng),
+        Action::Attack(direction) => combat::attack(world, actor, direction, &mut draws),
     };
     // R7: the effect happens now; the cost delays the actor's next turn.
     in_order.push(Effect::Perceive(PerceivedChange {
@@ -140,7 +140,7 @@ pub(crate) fn resolve(
     });
     Ok(Effects {
         in_order,
-        rng_after,
+        draws: Some(draws),
     })
 }
 
@@ -161,6 +161,12 @@ mod tests {
             Controller::Player,
         );
         let perception = Perception::whole_map(&world);
-        let _ = resolve(&world, &perception, other, Action::Wait, &Rng::new(0));
+        let _ = resolve(
+            &world,
+            &perception,
+            other,
+            Action::Wait,
+            world.draws_of(other),
+        );
     }
 }

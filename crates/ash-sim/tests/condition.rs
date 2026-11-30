@@ -13,6 +13,7 @@
 //! 5 #########
 //! ```
 
+use ash_core::draw::{self, Purpose};
 use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::{Direction, TilePosition};
 use ash_core::time::Time;
@@ -30,14 +31,38 @@ const HUNT_TURNS: usize = 2_000;
 /// The speed of the hunting character.
 const CHARACTER_SPEED: u64 = 2;
 
+/// A6: whether the draw of `seed` for the attack number `index` of
+/// `attacker` hits.
+fn strikes(seed: u64, attacker: EntityId, index: u64) -> bool {
+    draw::draw(seed, Purpose::Attack, attacker, index) % 100 < 70
+}
+
+/// A6: whether, on `seed`, the second hit of the character on the hostile
+/// creature comes before the fourth hit of the creature on it, which kills
+/// it. Next to each other, both strike every 50, so the creature strikes at
+/// most once more than the character.
+fn the_hunt_ends_first(seed: u64, character: EntityId, hostile: EntityId) -> bool {
+    let mut hits = 0;
+    let last = (0..)
+        .find(|&index| {
+            hits += u64::from(strikes(seed, character, index));
+            hits == 2
+        })
+        .expect("a second hit");
+    (0..=last.saturating_add(1))
+        .filter(|&index| strikes(seed, hostile, index))
+        .count()
+        < 4
+}
+
 fn at(x: u32, y: u32) -> TilePosition {
     TilePosition { x, y, z: 0 }
 }
 
 /// The character, created first, then a hostile creature at (7, 4) and a
 /// neutral one at (1, 4), both at speed 2 (R6). The hostile creature strikes
-/// the character (A13): at `CHARACTER_SPEED`, every hunt ends before it
-/// kills the character.
+/// the character (A13): `the_hunt_ends_first` gives the seeds where it
+/// does not kill it first.
 fn world_with_creatures(seed: u64) -> (World, EntityId, [EntityId; 2]) {
     let mut world = World::new(seed, Speed::new(CHARACTER_SPEED));
     let character = world.awaited();
@@ -194,7 +219,9 @@ fn the_first_hit_moves_a_creature_from_unhurt_to_wounded_perceived_right_after_t
 
 #[test]
 fn the_lethal_hit_adds_no_condition_change() {
-    for seed in 0..24 {
+    let (_, character, [hostile, _]) = world_with_creatures(0);
+    let seeds = (0..).filter(|&seed| the_hunt_ends_first(seed, character, hostile));
+    for seed in seeds.take(24) {
         let (mut world, character, [hostile, _]) = world_with_creatures(seed);
 
         let (first, _) = hunt_until_hit(&mut world, character, hostile);

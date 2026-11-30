@@ -14,6 +14,7 @@
 //! 5 #########
 //! ```
 
+use ash_core::draw::{self, Purpose};
 use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::{Direction, TilePosition};
 use ash_core::time::Time;
@@ -310,9 +311,24 @@ fn each_stranger_of_a_chain_perceives_from_its_own_arrival_to_its_own_death() {
 /// its striker perceives the condition, and no hit points.
 #[test]
 fn a_stranger_perceives_its_own_hit_points_and_never_its_own_condition() {
-    let mut world = World::new(0, Speed::new(1));
-    let striker = world.awaited();
-    let victim = world.create_entity(Speed::new(1), at(2, 1), Controller::Player);
+    let pair = |seed| {
+        let mut world = World::new(seed, Speed::new(1));
+        let victim = world.create_entity(Speed::new(1), at(2, 1), Controller::Player);
+        (world, victim)
+    };
+    // A6: three of the first four strikes hit and the fifth kills, at 400.
+    // The sixth, on the stranger, misses and the seventh hits.
+    let striker = pair(0).0.awaited();
+    let seed = seed_where(|seed| {
+        (0..4)
+            .filter(|&index| strikes(seed, striker, index))
+            .count()
+            == 3
+            && strikes(seed, striker, 4)
+            && !strikes(seed, striker, 5)
+            && strikes(seed, striker, 6)
+    });
+    let (mut world, victim) = pair(seed);
     strike_to_death(&mut world, striker, Direction::East, victim);
     through_the_ellipsis(&mut world, victim);
     let stranger = stranger_after(&world, victim);
@@ -383,6 +399,20 @@ fn a_stranger_perceives_its_own_hit_points_and_never_its_own_condition() {
             change(10_500, stranger, ChangeKind::Condition(Condition::Wounded)),
         ]
     );
+}
+
+/// A6: whether the draw of `seed` for the attack number `index` of
+/// `attacker` hits.
+fn strikes(seed: u64, attacker: EntityId, index: u64) -> bool {
+    draw::draw(seed, Purpose::Attack, attacker, index) % 100 < 70
+}
+
+/// The first seed that `wanted` accepts. Ids do not depend on the seed, so
+/// a world built from any seed names the entities a predicate reads.
+fn seed_where(wanted: impl Fn(u64) -> bool) -> u64 {
+    (0..)
+        .find(|&seed| wanted(seed))
+        .expect("a seed the test wants")
 }
 
 /// The cast of a world where two creatures die around the death of a

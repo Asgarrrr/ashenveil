@@ -3,8 +3,10 @@
 
 use alloc::vec::Vec;
 
+use core::num::NonZeroU64;
+
+use ash_core::draw::{self, Draws, Purpose};
 use ash_core::entity::EntityId;
-use ash_core::rng::Rng;
 use ash_core::tile::Direction;
 
 use crate::controller::{Controller, Disposition};
@@ -15,6 +17,9 @@ use crate::world::World;
 
 /// A6: the percentage of attacks that hit.
 const HIT_CHANCE: u64 = 70;
+
+/// The range a hit chance is a part of.
+const PERCENT: NonZeroU64 = NonZeroU64::new(100).unwrap();
 
 /// A6: the hit points a hit removes.
 const DAMAGE: u32 = 3;
@@ -93,26 +98,31 @@ pub(crate) fn move_attacks(
 }
 
 /// The outcome of `attacker` striking toward `direction`, which the rules
-/// allowed, and the RNG state after the one draw that decides it (A6).
+/// allowed. One draw for the purpose attack decides it, from the handle of
+/// the attacker (A6, C42).
 pub(crate) fn attack(
     world: &World,
     attacker: EntityId,
     direction: Direction,
-    rng: &Rng,
-) -> (Outcome, Rng) {
+    draws: &mut Draws,
+) -> Outcome {
     let to = world.position(attacker).step(direction);
     // Under whole-map perception (R16), the target the rules allowed is
     // there.
     let Some(target) = world.occupant(to) else {
         ash_core::invariant!("{attacker:?} attacks {to:?}, which no entity holds")
     };
-    let mut after = rng.clone();
-    let outcome = if after.next_u64() % 100 < HIT_CHANCE {
+    if draws.subject() != attacker {
+        ash_core::invariant!(
+            "{attacker:?} strikes with the draws of {:?}",
+            draws.subject()
+        );
+    }
+    if draw::below(draws.next(Purpose::Attack), PERCENT) < HIT_CHANCE {
         Outcome::Hit(target)
     } else {
         Outcome::Missed(target)
-    };
-    (outcome, after)
+    }
 }
 
 /// A11: what an attack that ended in `outcome` changes after its hit or its
@@ -230,16 +240,18 @@ mod tests {
         assert_eq!(world.health(creature), Health { current: 6, max: 6 });
     }
 
-    /// A6: the first draw of seed 182 hits, the first draw of seed 18
-    /// misses. The character strikes first (R8), so its strike takes it.
+    /// A6: the first strike of the character hits on a seed whose first
+    /// draw for it leaves 69, and misses on one that leaves 70.
     #[test]
     fn a_hit_removes_3_hit_points_and_a_miss_none() {
         let creature = Controller::Wander;
+        let character = World::new(0, Speed::new(1)).awaited();
+        let (hit, miss) = (seed_leaving(character, 69), seed_leaving(character, 70));
         for (seed, controller, current, max) in [
-            (182, creature, 3, 6),
-            (18, creature, 6, 6),
-            (182, Controller::Player, 7, 10),
-            (18, Controller::Player, 10, 10),
+            (hit, creature, 3, 6),
+            (miss, creature, 6, 6),
+            (hit, Controller::Player, 7, 10),
+            (miss, Controller::Player, 10, 10),
         ] {
             let mut world = World::new(seed, Speed::new(1));
             let east = TilePosition { x: 2, y: 1, z: 0 };
@@ -305,10 +317,10 @@ mod tests {
     /// of condition, after the hit (A11); `apply` only writes it.
     #[test]
     fn the_resolution_of_a_hit_across_a_threshold_returns_the_condition_change() {
-        // The first draw of seed 182 hits (A6).
-        let rng = Rng::new(182);
         let mut world = World::new(0, Speed::new(1));
         let attacker = world.awaited();
+        // A draw that leaves 69 hits (A6).
+        let draws = Draws::new(seed_leaving(attacker, 69), attacker, [0; 3]);
         // Hostile already, so the attack changes no disposition (A4).
         let target = world.create_entity(
             Speed::new(1),
@@ -322,7 +334,7 @@ mod tests {
             &perception,
             attacker,
             Action::Attack(Direction::East),
-            &rng,
+            draws,
         ) else {
             panic!("the rules refuse the attack");
         };
@@ -356,8 +368,8 @@ mod tests {
         );
     }
 
-    /// A6: an attack hits when `draw % 100 < 70`. The first draw of seed 182
-    /// leaves 69, the first draw of seed 18 leaves 70.
+    /// A6: an attack hits when `draw % 100 < 70`. It consumes one draw of
+    /// its attacker for the purpose attack (C42).
     #[test]
     fn an_attack_hits_when_its_one_draw_leaves_less_than_70() {
         let mut world = World::new(0, Speed::new(1));
@@ -365,18 +377,26 @@ mod tests {
         let east = TilePosition { x: 2, y: 1, z: 0 };
         let target = world.create_entity(Speed::new(1), east, Controller::Wander);
 
-        for (seed, remainder, outcome) in [
-            (182, 69, Outcome::Hit(target)),
-            (18, 70, Outcome::Missed(target)),
-        ] {
-            let rng = Rng::new(seed);
-            let mut after_one_draw = rng.clone();
-            assert_eq!(after_one_draw.next_u64() % 100, remainder, "seed {seed}");
+        for (remainder, outcome) in [(69, Outcome::Hit(target)), (70, Outcome::Missed(target))] {
+            let seed = seed_leaving(attacker, remainder);
+            let mut draws = Draws::new(seed, attacker, [0; 3]);
+            let mut after_one_draw = draws.clone();
+            after_one_draw.next(Purpose::Attack);
+
             assert_eq!(
-                attack(&world, attacker, Direction::East, &rng),
-                (outcome, after_one_draw),
-                "seed {seed}"
+                attack(&world, attacker, Direction::East, &mut draws),
+                outcome,
+                "remainder {remainder}"
             );
+            assert_eq!(draws, after_one_draw, "remainder {remainder}");
         }
+    }
+
+    /// The first seed whose first draw for the attacks of `attacker` leaves
+    /// `remainder` modulo 100. Ids do not depend on the seed.
+    fn seed_leaving(attacker: EntityId, remainder: u64) -> u64 {
+        (0..)
+            .find(|&seed| draw::draw(seed, Purpose::Attack, attacker, 0) % 100 == remainder)
+            .expect("a seed of that remainder")
     }
 }

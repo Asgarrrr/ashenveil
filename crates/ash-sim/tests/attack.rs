@@ -13,6 +13,7 @@
 //! 5 #########
 //! ```
 
+use ash_core::draw::{self, Purpose};
 use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::{Direction, TilePosition};
 use ash_core::time::ActionCost;
@@ -22,6 +23,20 @@ use ash_sim::perception::{ChangeKind, Outcome};
 use ash_sim::world::World;
 
 const SEED: u64 = 17;
+
+/// A6: whether the draw of `seed` for the attack number `index` of
+/// `attacker` hits.
+fn strikes(seed: u64, attacker: EntityId, index: u64) -> bool {
+    draw::draw(seed, Purpose::Attack, attacker, index) % 100 < 70
+}
+
+/// The first seed that `wanted` accepts. Ids do not depend on the seed, so
+/// a world built from any seed names the entities a predicate reads.
+fn seed_where(wanted: impl Fn(u64) -> bool) -> u64 {
+    (0..)
+        .find(|&seed| wanted(seed))
+        .expect("a seed the test wants")
+}
 
 /// Character turns after which a fight that has not seen both a hit and a
 /// miss fails.
@@ -71,13 +86,20 @@ fn outcomes_of(world: &World, entity: EntityId) -> Vec<Outcome> {
         .collect()
 }
 
+/// A seed whose first two strikes of the character are a hit and a miss,
+/// in either order (A6).
+fn hit_and_miss() -> u64 {
+    let (_, character, _) = world_with_creature(0, at(2, 1));
+    seed_where(|seed| strikes(seed, character, 0) != strikes(seed, character, 1))
+}
+
 /// The character strikes whenever an attack is offered and waits
 /// otherwise, until it has hit and missed. Every attack is offered at 100
 /// (A5) and delays the character's next turn by 100.
 ///
 /// The creature dies at its second hit (A6 to A8). A seed whose second hit
 /// comes before its first miss cannot show a miss: the fight fails on it,
-/// by name.
+/// by name. `hit_and_miss` gives a seed that shows both.
 fn fight(seed: u64) -> (World, EntityId, EntityId) {
     let (mut world, character, creature) = world_with_creature(seed, at(2, 1));
     let attacks = |world: &World| {
@@ -162,7 +184,7 @@ fn an_attacker_of_speed_2_pays_50() {
 
 #[test]
 fn explicit_attacks_on_the_creature_are_perceived_hits_and_misses() {
-    let (world, character, creature) = fight(SEED);
+    let (world, character, creature) = fight(hit_and_miss());
     let outcomes: Vec<Outcome> = outcomes_of(&world, character)
         .into_iter()
         .filter(|&outcome| is_attack(outcome))
@@ -282,7 +304,8 @@ fn an_entity_of_another_controller_is_offered_the_same_attack() {
 
 #[test]
 fn the_fight_replays_identically() {
-    let (first, ..) = fight(SEED);
+    let seed = hit_and_miss();
+    let (first, ..) = fight(seed);
     assert!(
         first
             .command_log()
@@ -291,7 +314,7 @@ fn the_fight_replays_identically() {
         "the log holds no attack"
     );
 
-    let (mut replay, ..) = world_with_creature(SEED, at(2, 1));
+    let (mut replay, ..) = world_with_creature(seed, at(2, 1));
     for &action in first.command_log() {
         assert_eq!(replay.submit(action), Ok(()), "{action:?}");
     }
