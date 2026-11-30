@@ -8,6 +8,11 @@ use ash_sim::controller::Controller;
 use ash_sim::perception::{self, ChangeKind, Outcome};
 use ash_sim::world::World;
 
+#[path = "draw/strike.rs"]
+mod strike;
+
+use strike::strikes;
+
 /// Any seed: the claims of the long run hold whatever the draws.
 const SEED: u64 = 0;
 
@@ -19,16 +24,42 @@ fn at(x: u32, y: u32) -> TilePosition {
 }
 
 /// A character at (1, 1) and a hostile creature east of it, all at speed 2:
-/// each strike costs 50 (A5). With `last`, a
-/// second hostile creature, created last, stands south-east of the
-/// character. Each creature has one character to strike, so it draws only
-/// for the purpose attack.
-fn fight(seed: u64, last: bool) -> (World, EntityId, EntityId, Option<EntityId>) {
+/// each strike costs 50 (A5). The creature has one character to strike, so
+/// it draws only for the purpose attack.
+fn fight(seed: u64) -> (World, EntityId, EntityId) {
     let mut world = World::new(seed, Speed::new(2));
     let character = world.awaited();
     let creature = world.create_entity(Speed::new(2), at(2, 1), Controller::Aggression);
-    let last = last.then(|| world.create_entity(Speed::new(2), at(2, 2), Controller::Aggression));
-    (world, character, creature, last)
+    (world, character, creature)
+}
+
+/// The entities of `crowd` created before the last one.
+struct Earlier {
+    first: EntityId,
+    second: EntityId,
+    hostile: EntityId,
+    neutral: EntityId,
+}
+
+/// Two characters at (1, 1) and (3, 1), a hostile creature between them and
+/// a neutral creature at (7, 4), all at speed 2: a strike and a move cost
+/// 50, a wait 25 (R6, A5). The hostile creature draws for the purposes
+/// target and attack, the neutral one for the purpose roam. With `last`, a
+/// second neutral creature, created last, stands at (1, 4).
+fn crowd(seed: u64, last: bool) -> (World, Earlier, Option<EntityId>) {
+    let mut world = World::new(seed, Speed::new(2));
+    let first = world.awaited();
+    let second = world.create_entity(Speed::new(2), at(3, 1), Controller::Player);
+    let hostile = world.create_entity(Speed::new(2), at(2, 1), Controller::Aggression);
+    let neutral = world.create_entity(Speed::new(2), at(7, 4), Controller::Wander);
+    let last = last.then(|| world.create_entity(Speed::new(2), at(1, 4), Controller::Wander));
+    let earlier = Earlier {
+        first,
+        second,
+        hostile,
+        neutral,
+    };
+    (world, earlier, last)
 }
 
 /// The outcomes of the acts of `entity` stamped before `time`, in order.
@@ -48,28 +79,38 @@ fn is_attack(outcome: Outcome) -> bool {
     matches!(outcome, Outcome::Hit(_) | Outcome::Missed(_))
 }
 
-/// C42, ADR 0006: the creature created last draws between the others, at
-/// zero and at 50. The character strikes twice, and both creatures strike
-/// it. Its third turn falls at 100. Every earlier act before then comes
-/// before any death the last creature can cause: each earlier entity acts
-/// on the same draws in both worlds.
+/// C42, ADR 0006: the creature created last draws for the purpose roam
+/// between the turns of the others. Up to 100, the first character strikes
+/// the hostile creature and the second waits. The hostile creature strikes
+/// one of them on each of its turns: two hits at most, so no one dies. The
+/// neutral creatures move twice at most, so neither comes near another
+/// entity, and nothing else changes an offer an earlier entity chooses
+/// among. Each earlier entity acts on the same draws in both worlds, and
+/// consumes as many of each purpose.
 #[test]
 fn a_creature_created_last_changes_no_draw_of_the_earlier_entities() {
     for seed in 0..32 {
-        let (mut alone, character, creature, _) = fight(seed, false);
-        let (mut joined, .., last) = fight(seed, true);
+        let (mut alone, earlier, _) = crowd(seed, false);
+        let (mut joined, .., last) = crowd(seed, true);
         let last = last.expect("the last creature");
         for world in [&mut alone, &mut joined] {
-            for _ in 0..2 {
-                assert_eq!(
-                    world.submit(Action::Attack(Direction::East)),
-                    Ok(()),
-                    "seed {seed}"
-                );
+            while world.clock().units() < 100 {
+                let action = if world.awaited() == earlier.first {
+                    Action::Attack(Direction::East)
+                } else {
+                    Action::Wait
+                };
+                assert_eq!(world.submit(action), Ok(()), "seed {seed}");
             }
         }
 
-        for entity in [character, creature] {
+        let Earlier {
+            first,
+            second,
+            hostile,
+            neutral,
+        } = earlier;
+        for entity in [first, second, hostile, neutral] {
             let acts = acts_before(&alone, entity, 100);
             assert!(!acts.is_empty(), "seed {seed}, {entity:?}");
             assert_eq!(
@@ -77,11 +118,31 @@ fn a_creature_created_last_changes_no_draw_of_the_earlier_entities() {
                 acts,
                 "seed {seed}, {entity:?}"
             );
+            for purpose in Purpose::ALL {
+                assert_eq!(
+                    joined.draw_count(entity, purpose),
+                    alone.draw_count(entity, purpose),
+                    "seed {seed}, {entity:?}, {purpose:?}"
+                );
+            }
         }
-        let between = acts_before(&joined, last, 100);
+        // Each purpose was drawn before 100, and the last creature drew
+        // between the others.
+        for (entity, purpose) in [
+            (first, Purpose::Attack),
+            (hostile, Purpose::Attack),
+            (hostile, Purpose::Target),
+            (neutral, Purpose::Roam),
+            (last, Purpose::Roam),
+        ] {
+            assert!(
+                joined.draw_count(entity, purpose) > 0,
+                "seed {seed}: {entity:?} never drew for {purpose:?}"
+            );
+        }
         assert!(
-            between.iter().copied().all(is_attack) && between.len() == 2,
-            "seed {seed}: {between:?}"
+            !acts_before(&joined, last, 100).is_empty(),
+            "seed {seed}: the last creature never acted"
         );
     }
 }
@@ -89,7 +150,7 @@ fn a_creature_created_last_changes_no_draw_of_the_earlier_entities() {
 /// ADR 0006, clause 6: a refusal consumes no index.
 #[test]
 fn a_refused_move_or_attack_leaves_every_count_as_it_was() {
-    let (mut world, character, creature, _) = fight(SEED, false);
+    let (mut world, character, creature) = fight(SEED);
     assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
     assert_eq!(world.draw_count(character, Purpose::Attack), 1);
     assert_eq!(world.draw_count(creature, Purpose::Attack), 1);
@@ -122,7 +183,10 @@ fn long_run() -> World {
 }
 
 /// ADR 0006, clause 4: a test build of the world crashes when a run consumes
-/// one key twice. The run must draw for both purposes it uses.
+/// one key twice. The run must draw for both purposes it uses. A handle that
+/// drew and was never installed escapes that check, so the attacks of each
+/// entity must also hit or miss, in order, as the draws of the purpose
+/// attack at its indices 0, 1, 2 and on decide (A6, C42).
 #[test]
 fn over_5_000_time_units_of_the_skeleton_world_no_key_is_consumed_twice() {
     let start = World::skeleton(SEED);
@@ -143,6 +207,28 @@ fn over_5_000_time_units_of_the_skeleton_world_no_key_is_consumed_twice() {
     };
     assert!(consumed(Purpose::Roam) > 0, "no roam was drawn");
     assert!(consumed(Purpose::Attack) > 0, "no attack was drawn");
+
+    let mut actors: Vec<EntityId> = Vec::new();
+    for change in world.perceived_changes() {
+        if matches!(change.kind, ChangeKind::Act(_)) && !actors.contains(&change.entity) {
+            actors.push(change.entity);
+        }
+    }
+    let mut attackers = 0;
+    for entity in actors {
+        let hits: Vec<bool> = acts_before(&world, entity, u64::MAX)
+            .into_iter()
+            .filter(|&outcome| is_attack(outcome))
+            .map(|outcome| matches!(outcome, Outcome::Hit(_)))
+            .collect();
+        let decided: Vec<bool> = (0..)
+            .zip(&hits)
+            .map(|(index, _)| strikes(SEED, entity, index))
+            .collect();
+        assert_eq!(hits, decided, "{entity:?}");
+        attackers += usize::from(!hits.is_empty());
+    }
+    assert!(attackers >= 2, "{attackers} entities attacked");
 }
 
 /// ADR 0006, clause 3: a count is the number of draws its subject consumed
