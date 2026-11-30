@@ -20,7 +20,7 @@ pub enum Purpose {
 }
 
 impl Purpose {
-    /// Every purpose, in the order of the counts of a handle.
+    /// Every purpose. A handle keeps one count for each.
     pub const ALL: [Self; 3] = [Self::Attack, Self::Roam, Self::Target];
 
     /// Its explicit code, never renumbered (ADR 0006, clause 2).
@@ -29,15 +29,6 @@ impl Purpose {
             Self::Attack => 1,
             Self::Roam => 2,
             Self::Target => 3,
-        }
-    }
-
-    /// Its rank in `ALL`.
-    const fn slot(self) -> usize {
-        match self {
-            Self::Attack => 0,
-            Self::Roam => 1,
-            Self::Target => 2,
         }
     }
 }
@@ -96,21 +87,22 @@ fn threefry2x64_20(counter: [u64; 2], key: [u64; 2]) -> [u64; 2] {
 pub struct Draws {
     seed: u64,
     subject: EntityId,
-    /// The saved count of each purpose, in the order of `Purpose::ALL`.
-    saved: [u64; 3],
-    /// The count of each purpose after the draws of this handle.
-    after: [u64; 3],
+    /// Each purpose with the indices this handle consumed for it: from its
+    /// saved count to its count after the draws of this handle.
+    consumed: [(Purpose, Range<u64>); Purpose::ALL.len()],
 }
 
 impl Draws {
     /// The handle of `subject`, whose saved count for each purpose is
-    /// `saved`, in the order of `Purpose::ALL`.
-    pub fn new(seed: u64, subject: EntityId, saved: [u64; 3]) -> Self {
+    /// `saved(purpose)`.
+    pub fn new(seed: u64, subject: EntityId, saved: impl Fn(Purpose) -> u64) -> Self {
         Self {
             seed,
             subject,
-            saved,
-            after: saved,
+            consumed: Purpose::ALL.map(|purpose| {
+                let count = saved(purpose);
+                (purpose, count..count)
+            }),
         }
     }
 
@@ -121,10 +113,12 @@ impl Draws {
 
     /// The next draw of `purpose`. Its index is consumed.
     pub fn next(&mut self, purpose: Purpose) -> u64 {
-        let count = &mut self.after[purpose.slot()];
-        let value = draw(self.seed, purpose, self.subject, *count);
-        match count.checked_add(1) {
-            Some(next) => *count = next,
+        let Some((_, consumed)) = self.consumed.iter_mut().find(|(of, _)| *of == purpose) else {
+            crate::invariant!("{purpose:?} is missing from `Purpose::ALL`")
+        };
+        let value = draw(self.seed, purpose, self.subject, consumed.end);
+        match consumed.end.checked_add(1) {
+            Some(next) => consumed.end = next,
             None => crate::invariant!("{:?} drew every index of {purpose:?}", self.subject),
         }
         value
@@ -133,10 +127,7 @@ impl Draws {
     /// The indices this handle consumed for each purpose, from its saved
     /// count to its count after.
     pub fn consumed(&self) -> impl Iterator<Item = (Purpose, Range<u64>)> + '_ {
-        Purpose::ALL.into_iter().map(|purpose| {
-            let slot = purpose.slot();
-            (purpose, self.saved[slot]..self.after[slot])
-        })
+        self.consumed.iter().cloned()
     }
 }
 
@@ -146,8 +137,7 @@ impl core::fmt::Debug for Draws {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Draws")
             .field("subject", &self.subject)
-            .field("saved", &self.saved)
-            .field("after", &self.after)
+            .field("consumed", &self.consumed)
             .finish_non_exhaustive()
     }
 }
@@ -195,7 +185,7 @@ mod tests {
     #[test]
     fn the_debug_form_of_a_handle_shows_no_seed() {
         for seed in [u64::MAX, 0xa409_3822_299f_31d0] {
-            let draws = Draws::new(seed, EntityId::new(7), [0; 3]);
+            let draws = Draws::new(seed, EntityId::new(7), |_| 0);
             for shown in [format!("{draws:?}"), format!("{draws:#?}")] {
                 for notation in [format!("{seed}"), format!("{seed:x}"), format!("{seed:X}")] {
                     assert!(!shown.contains(&notation), "{shown}");

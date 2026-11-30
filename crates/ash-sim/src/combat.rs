@@ -320,7 +320,7 @@ mod tests {
         let mut world = World::new(0, Speed::new(1));
         let attacker = world.awaited();
         // A draw that leaves 69 hits (A6).
-        let draws = Draws::new(seed_leaving(attacker, 69), attacker, [0; 3]);
+        let draws = Draws::new(seed_leaving(attacker, 69), attacker, |_| 0);
         // Hostile already, so the attack changes no disposition (A4).
         let target = world.create_entity(
             Speed::new(1),
@@ -379,8 +379,8 @@ mod tests {
 
         for (remainder, outcome) in [(69, Outcome::Hit(target)), (70, Outcome::Missed(target))] {
             let seed = seed_leaving(attacker, remainder);
-            let mut draws = Draws::new(seed, attacker, [0; 3]);
-            let mut after_one_draw = Draws::new(seed, attacker, [0; 3]);
+            let mut draws = Draws::new(seed, attacker, |_| 0);
+            let mut after_one_draw = Draws::new(seed, attacker, |_| 0);
             after_one_draw.next(Purpose::Attack);
 
             assert_eq!(

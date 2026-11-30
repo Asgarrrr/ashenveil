@@ -326,8 +326,9 @@ impl World {
     /// The draw handle of `subject`, from its saved counts (ADR 0006,
     /// clause 5).
     pub(crate) fn draws_of(&self, subject: EntityId) -> Draws {
-        let saved = Purpose::ALL.map(|purpose| self.draw_count(subject, purpose));
-        Draws::new(self.seed, subject, saved)
+        Draws::new(self.seed, subject, |purpose| {
+            self.draw_count(subject, purpose)
+        })
     }
 
     /// The accepted commands of player connections, in order: replaying them
