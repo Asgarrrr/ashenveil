@@ -22,8 +22,7 @@ use ash_sim::controller::{Controller, Disposition};
 use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange};
 use ash_sim::world::World;
 
-/// Of seeds 0 to 79, 22 serve `run`. On this one, its character ends with
-/// the most hit points, 7 of 10: the creatures land one hit on it (A13).
+/// Any seed: the claims of the tests that use it hold on every seed.
 const SEED: u64 = 32;
 
 /// The speed of the character of `run`, whose moves cost 50: the 100 of R5
@@ -169,8 +168,8 @@ fn move_toward(world: &World, target: EntityId) -> Action {
 /// it makes is the one the rules give for what stands on the tile ahead,
 /// and it costs 50 (`RUN_SPEED`): a move into the hostile creature is an
 /// attack on it (A1), a move into the neutral creature is a bump (A2), an
-/// attack strikes either (A3).
-fn act(world: &mut World, cast: &Cast, action: Action) -> Outcome {
+/// attack strikes either (A3). `None` when the character died meanwhile.
+fn act(world: &mut World, cast: &Cast, action: Action) -> Option<Outcome> {
     let (Action::Move(direction) | Action::Attack(direction)) = action else {
         panic!("{action:?} has no tile ahead");
     };
@@ -192,12 +191,15 @@ fn act(world: &mut World, cast: &Cast, action: Action) -> Outcome {
         (_, None) => outcome == Outcome::Stepped(direction),
     };
     assert!(expected, "{action:?} toward {ahead:?} gave {outcome:?}");
+    if !world.is_embodied(cast.character) {
+        return None;
+    }
     assert_eq!(
         (world.awaited(), world.clock().units() - clock.units()),
         (cast.character, 50),
         "after {action:?}"
     );
-    outcome
+    Some(outcome)
 }
 
 /// The character moves into the hostile creature until it has hit and
@@ -205,10 +207,11 @@ fn act(world: &mut World, cast: &Cast, action: Action) -> Outcome {
 /// neutral creature on purpose.
 ///
 /// The hostile creature dies at its second hit (A6 to A8). A seed whose
-/// second hit comes before its first miss cannot show a miss: the run fails
-/// on it, by name. On the way to the neutral creature, a move may still
-/// strike the hostile one, and kill it.
-fn run(seed: u64) -> (World, Cast) {
+/// second hit comes before its first miss cannot show a miss: the run is
+/// `None` on it, as on a seed where the creatures kill the character. On
+/// the way to the neutral creature, a move may still strike the hostile
+/// one, and kill it.
+fn run(seed: u64) -> Option<(World, Cast)> {
     let (mut world, cast) = world_with_creatures(seed, Speed::new(RUN_SPEED), at(7, 4), at(1, 4));
 
     let mut strikes = Vec::new();
@@ -220,38 +223,44 @@ fn run(seed: u64) -> (World, Cast) {
         if hit_and_missed(&strikes) {
             break;
         }
-        assert!(
-            standing(&world, cast.hostile).is_some(),
-            "seed {seed}: the hostile creature died before the run saw a miss: {strikes:?}"
-        );
+        if !world.is_embodied(cast.character) || standing(&world, cast.hostile).is_none() {
+            return None;
+        }
         let action = move_toward(&world, cast.hostile);
         if action == Action::Wait {
             world.submit(action).expect("a wait is never refused");
             continue;
         }
-        let outcome = act(&mut world, &cast, action);
+        let outcome = act(&mut world, &cast, action)?;
         strikes.extend(is_attack(outcome).then_some(outcome));
     }
-    assert!(
-        hit_and_missed(&strikes),
-        "no hit and miss by a move in {RUN_TURNS} turns: {strikes:?}"
-    );
+    if !hit_and_missed(&strikes) {
+        return None;
+    }
 
     let mut bumped = false;
     for _ in 0..RUN_TURNS {
         if bumped {
             break;
         }
+        if !world.is_embodied(cast.character) {
+            return None;
+        }
         let action = move_toward(&world, cast.neutral);
         if action == Action::Wait {
             world.submit(action).expect("a wait is never refused");
             continue;
         }
-        bumped = act(&mut world, &cast, action) == Outcome::Bumped(cast.neutral);
+        bumped = act(&mut world, &cast, action)? == Outcome::Bumped(cast.neutral);
     }
-    assert!(bumped, "no bump into the neutral creature");
+    if !bumped {
+        return None;
+    }
 
     for _ in 0..RUN_TURNS {
+        if !world.is_embodied(cast.character) {
+            return None;
+        }
         let action = match direction_to(&world, cast.character, cast.neutral) {
             Some(direction) => Action::Attack(direction),
             None => move_toward(&world, cast.neutral),
@@ -260,12 +269,12 @@ fn run(seed: u64) -> (World, Cast) {
             world.submit(action).expect("a wait is never refused");
             continue;
         }
-        act(&mut world, &cast, action);
+        act(&mut world, &cast, action)?;
         if matches!(action, Action::Attack(_)) {
-            return (world, cast);
+            return Some((world, cast));
         }
     }
-    panic!("no attack on the neutral creature in {RUN_TURNS} turns");
+    None
 }
 
 #[test]
@@ -325,8 +334,8 @@ fn a_move_into_the_hostile_creature_is_the_attack_on_it() {
         // The command log keeps what the controller submitted.
         assert_eq!(moved.command_log(), [Action::Move(into_creature)]);
 
-        // The world after the move is the world after the attack, its RNG
-        // included: the runs that follow are the same.
+        // The world after the move is the world after the attack, its draw
+        // counts included: the runs that follow are the same.
         for _ in 0..3 {
             assert_eq!(moved.perceived_changes(), attacked.perceived_changes());
             moved.submit(Action::Wait).expect("a wait is never refused");
@@ -456,7 +465,11 @@ fn a_diagonal_move_past_a_wall_corner_into_the_hostile_creature_is_refused() {
 
 #[test]
 fn the_run_replays_identically() {
-    let (first, _) = run(SEED);
+    // The first seed that serves `run`: a predicate on the run (amendment 4).
+    let seed = (0..)
+        .find(|&seed| run(seed).is_some())
+        .expect("a seed that serves the run");
+    let (first, _) = run(seed).expect("the seed serves the run");
     // The character struck the hostile creature by moves alone: the log
     // keeps the moves it submitted, and holds one attack, the last command.
     let attacks: Vec<usize> = first
@@ -468,7 +481,7 @@ fn the_run_replays_identically() {
         .collect();
     assert_eq!(attacks, [first.command_log().len() - 1]);
 
-    let (mut replay, _) = world_with_creatures(SEED, Speed::new(RUN_SPEED), at(7, 4), at(1, 4));
+    let (mut replay, _) = world_with_creatures(seed, Speed::new(RUN_SPEED), at(7, 4), at(1, 4));
     for &action in first.command_log() {
         assert_eq!(replay.submit(action), Ok(()), "{action:?}");
     }
