@@ -60,8 +60,30 @@ pub fn below(draw: u64, n: NonZeroU64) -> u64 {
 /// Threefry2x64 with 20 rounds, as Random123 publishes it
 /// (`include/Random123/threefry.h`).
 fn threefry2x64_20(counter: [u64; 2], key: [u64; 2]) -> [u64; 2] {
-    let _ = key;
-    counter
+    // The left rotations of the eight rounds, used again every eight.
+    const ROTATIONS: [u32; 8] = [16, 42, 12, 31, 16, 32, 24, 21];
+    const PARITY: u64 = 0x1bd1_1bda_a9fc_1a22;
+    let schedule = [key[0], key[1], PARITY ^ key[0] ^ key[1]];
+    // Injection `s` follows round `4s - 1` and adds the schedule words
+    // `s mod 3` and `s + 1 mod 3`, then `s` to the second word.
+    let injections = [
+        (1, schedule[1], schedule[2]),
+        (2, schedule[2], schedule[0]),
+        (3, schedule[0], schedule[1]),
+        (4, schedule[1], schedule[2]),
+        (5, schedule[2], schedule[0]),
+    ];
+    let mut x0 = counter[0].wrapping_add(schedule[0]);
+    let mut x1 = counter[1].wrapping_add(schedule[1]);
+    for ((s, first, second), rotations) in injections.into_iter().zip(ROTATIONS.chunks(4).cycle()) {
+        for &rotation in rotations {
+            x0 = x0.wrapping_add(x1);
+            x1 = x1.rotate_left(rotation) ^ x0;
+        }
+        x0 = x0.wrapping_add(first);
+        x1 = x1.wrapping_add(second).wrapping_add(s);
+    }
+    [x0, x1]
 }
 
 /// The draws of one subject, in index order for each purpose, from its saved
