@@ -11,9 +11,15 @@ use ash_protocol::message::ResumeToken;
 const SEARCHED: u128 = 10_000;
 
 /// The first token whose world seed `wanted` accepts.
+#[track_caller]
 pub fn token_where(wanted: impl Fn(u64) -> bool) -> ResumeToken {
-    (0..SEARCHED)
+    let found = (0..SEARCHED)
         .map(ResumeToken)
-        .find(|&token| wanted(ash_server::world_seed(token)))
-        .unwrap_or_else(|| panic!("no token below {SEARCHED} starts the world the test needs"))
+        .find(|&token| wanted(ash_server::world_seed(token)));
+    // A `let else`, not a closure: a closure would report its own line in
+    // place of the test that asked for the token.
+    let Some(token) = found else {
+        panic!("no token below {SEARCHED} starts the world the test needs");
+    };
+    token
 }

@@ -1131,8 +1131,10 @@ mod tests {
             panic!("{controller:?}: the effects of the move carry no handle");
         };
         assert_eq!(draws.subject(), mover, "{controller:?}");
+        // A move draws nothing: each range is empty and starts at the saved
+        // count, as on a handle the world just gave.
         assert!(
-            draws.consumed().all(|(_, indices)| indices.is_empty()),
+            draws.consumed().eq(world.draws_of(mover).consumed()),
             "{controller:?}: a move consumed {draws:?}"
         );
         let mut changes = Vec::new();

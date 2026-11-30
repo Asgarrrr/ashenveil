@@ -165,13 +165,9 @@ fn strike_or_chase(world: &World, from: TilePosition, target: TilePosition) -> S
         })
 }
 
-/// The offers of the turn `message` is. It must be the turn of `character`
-/// at the time of `replay`, offering what the simulation offers (R9, R14).
-fn turn_of<'m>(
-    message: &'m Option<ServerMessage>,
-    replay: &World,
-    character: EntityId,
-) -> &'m [Offer] {
+/// `message` must be the turn of `character` at the time of `replay`,
+/// offering what the simulation offers (R9, R14).
+fn turn_of(message: &Option<ServerMessage>, replay: &World, character: EntityId) {
     let Some(ServerMessage::Awaited {
         time,
         entity,
@@ -192,7 +188,6 @@ fn turn_of<'m>(
         .map(|offer| (action::to_wire(offer.action), offer.cost.units()))
         .collect();
     assert_eq!(parts, expected);
-    offers
 }
 
 /// A9: the hit points of `character` on `replay`, as its own snapshot shows
@@ -363,7 +358,9 @@ fn the_client_perceives_its_own_hit_points_and_the_condition_of_the_creature_it_
         received.extend(changes);
         next = then;
     }
-    // A11: the last command opens with the hit of the character.
+    // A11: the last command opens with the hit of the character. A
+    // precondition, not a claim: the token search already found this hit at
+    // this place, and each reply equals the replay.
     assert_eq!(
         (received[hit].entity, received[hit].kind),
         (character, ChangeKind::Act(Outcome::Hit(hostile))),

@@ -332,11 +332,13 @@ fn a_reply_holds_a_hit_by_the_creature_then_the_hit_points_of_the_character() {
         reply = session.command(action);
     }
 
-    // A9, A11: right after the first hit, its 7 hit points of 10, at the
-    // time of the hit.
+    // A precondition, not a claim: the token search already requires this
+    // hit, and each reply equals the replay.
     let hit = reply.iter().position(is_hit);
     assert!(hit.is_some(), "the creature did not hit the character");
     let hit = hit.expect("asserted above");
+    // A9, A11: right after the first hit, its 7 hit points of 10, at the
+    // time of the hit.
     let ServerMessage::Perceived(hit_change) = reply[hit] else {
         unreachable!("the position matched a perceived change");
     };

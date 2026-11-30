@@ -273,8 +273,9 @@ fn the_client_perceives_its_strikes_as_hits_and_misses() {
         next = then;
     }
 
-    // A11, A12: the client perceived a hit and a miss of the creature, and
-    // every strike names it.
+    // A11, A12: every strike the client perceived names the creature. The
+    // first assertion is a precondition, not a claim: the token search
+    // already requires a hit and a miss, and each reply equals the replay.
     let strikes: Vec<Outcome> = received
         .iter()
         .map(change_parts)

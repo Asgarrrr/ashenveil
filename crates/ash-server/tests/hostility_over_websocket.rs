@@ -283,5 +283,7 @@ fn the_client_perceives_dispositions_and_strikes_the_hostile_creature_by_moving_
         }
         next = then;
     }
+    // A precondition, not a claim: the token search already requires a
+    // strike and a bump. The claims are the assertions inside the loop.
     assert!(struck && bumped, "no strike and bump by a move");
 }

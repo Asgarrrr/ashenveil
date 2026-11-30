@@ -248,13 +248,9 @@ fn names(message: &ServerMessage, entity: EntityId) -> bool {
     }
 }
 
-/// The offers of the turn `message` is. It must be the turn of `character`
-/// at the time of `replay`, offering what the simulation offers (R9, R14).
-fn turn_of<'m>(
-    message: &'m Option<ServerMessage>,
-    replay: &World,
-    character: EntityId,
-) -> &'m [Offer] {
+/// `message` must be the turn of `character` at the time of `replay`,
+/// offering what the simulation offers (R9, R14).
+fn turn_of(message: &Option<ServerMessage>, replay: &World, character: EntityId) {
     let Some(ServerMessage::Awaited {
         time,
         entity,
@@ -275,7 +271,6 @@ fn turn_of<'m>(
         .map(|offer| (action::to_wire(offer.action), offer.cost.units()))
         .collect();
     assert_eq!(parts, expected);
-    offers
 }
 
 /// The client sends `action` for `character`. Returns the changes of the
