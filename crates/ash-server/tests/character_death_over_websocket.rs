@@ -9,6 +9,7 @@
 //! those of the characters the client's controller drove (spec 0003, S5).
 
 use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::sync::OnceLock;
 use std::thread;
 use std::time::Duration;
 
@@ -46,11 +47,15 @@ const SECOND: EntityId = EntityId::new(1);
 /// arrival; its eighth hit, the fourth on the stranger, is strike 15, at
 /// 11 400, and strike 16 misses the second stranger at its arrival.
 fn token() -> ResumeToken {
-    token::token_where(|seed| {
-        let hits: Vec<u64> = (0..17)
-            .filter(|&index| strike::strikes(seed, SECOND, index))
-            .collect();
-        hits.len() == 8 && hits[3] == 7 && hits[4] == 8 && hits[7] == 15
+    // Each connection of the test names it: the search runs once.
+    static TOKEN: OnceLock<ResumeToken> = OnceLock::new();
+    *TOKEN.get_or_init(|| {
+        token::token_where(|seed| {
+            let hits: Vec<u64> = (0..17)
+                .filter(|&index| strike::strikes(seed, SECOND, index))
+                .collect();
+            hits.len() == 8 && hits[3] == 7 && hits[4] == 8 && hits[7] == 15
+        })
     })
 }
 /// The waits after which a character that has not died fails the test.
