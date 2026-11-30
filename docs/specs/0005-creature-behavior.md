@@ -650,4 +650,40 @@ Wander and Aggression leave the code in S3, as they left the glossary.
 
 ## Proposed amendments
 
-(empty)
+### S1 — 2026-11-30, after a stop for slice overflow
+
+The first `implementer` stopped at commit `a38107d`: the draws are keyed
+and `keyed_draws` passes, but the re-pinning exceeded one context. The
+human answered the stop report on 2026-11-30 (amendments 1 and 4).
+
+1. S1 stays one slice, one branch and one pull request. Two more
+   `implementer` batches finish it, each in a fresh context: the tests of
+   `ash-sim` and the F6 entry, then the tests of `ash-server` and the
+   recorded web fixtures.
+2. Files of S1 gain `crates/ash-server/tests/*_over_websocket.rs`,
+   `crates/ash-server/tests/web_fixtures.rs` and
+   `web/tests/fixtures/*.json`. The draws change what the server records,
+   so the fixtures change in S1, before the map of S2 changes them again.
+   Guards: `cargo xtask accept web_model` and `cargo xtask accept rest`
+   are green on the re-recorded fixtures.
+3. A server test picks a resume token for its outcome: the seed is
+   `world_seed(token)`. "Each seeded test finds its seed by a predicate"
+   covers these tests: each finds its token by a predicate on the draws of
+   `world_seed(token)`.
+4. A test whose claim is an outcome of many draws, such as a scenario with
+   several deaths, finds its seed by a predicate on its run. It keeps
+   every assertion and holds no literal seed. A literal roam path that is
+   incidental to the named claim of a test is replaced by that claim. The
+   slice report lists each test that this rule touches.
+5. The checkpoint "claims unchanged" has two exceptions. The claim that a
+   pick among one attack consumes a draw changes, by the reading of C22,
+   C25 and C27 above. The tests of amendment 4 lose their incidental
+   path.
+6. The words of the function, which ADR 0006 does not fix: the key is the
+   seed, then the purpose code; the counter is the subject, then the
+   index; the draw is the first output word. This is a mechanism under
+   clause 7.
+7. "A test build of the world" reads as a build with `debug_assertions`.
+8. `World::draw_count(subject, purpose)` replaces `World::rng()` as test
+   and replay evidence.
+9. The true list of re-pinned tests comes with the slice report.
