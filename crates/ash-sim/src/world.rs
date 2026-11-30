@@ -83,10 +83,6 @@ pub struct World {
     /// each purpose, its next index. A purpose a subject never drew for has
     /// no entry: its count is zero.
     draw_counts: Vec<(EntityId, Purpose, u64)>,
-    /// ADR 0006, clause 4: every key consumed, in the order of the draws.
-    /// Test evidence: a test build crashes when a run consumes one twice.
-    #[cfg(debug_assertions)]
-    consumed_keys: Vec<(EntityId, Purpose, u64)>,
     /// F6, D12: every corpse, each under its rank among the deaths of this
     /// world. The rank is the explicit key of their order (ADR 0001, point
     /// 5). It is the count of the earlier corpses: an effect that removes a
@@ -110,8 +106,6 @@ impl World {
             scheduler: Scheduler::default(),
             seed,
             draw_counts: Vec::new(),
-            #[cfg(debug_assertions)]
-            consumed_keys: Vec::new(),
             corpses: Vec::new(),
             strangers: Vec::new(),
             perceived_changes: Vec::new(),
@@ -532,13 +526,13 @@ impl World {
             if consumed.is_empty() {
                 continue;
             }
+            // The keys consumed so far are the indices below the saved count:
+            // a range that starts there takes none of them again.
             #[cfg(debug_assertions)]
-            for index in consumed.clone() {
-                let key = (subject, purpose, index);
-                if self.consumed_keys.contains(&key) {
-                    ash_core::invariant!("the key {key:?} is consumed twice");
-                }
-                self.consumed_keys.push(key);
+            if consumed.start != self.draw_count(subject, purpose) {
+                ash_core::invariant!(
+                    "{subject:?} consumes {consumed:?} for {purpose:?} from a stale count"
+                );
             }
             let saved = self
                 .draw_counts
@@ -651,6 +645,21 @@ mod tests {
         (0..)
             .find(|&seed| draw::draw(seed, Purpose::Attack, attacker, 0) % 100 < 70)
             .expect("a seed whose first strike hits")
+    }
+
+    /// ADR 0006, clause 4: a handle installed after the counts it read moved
+    /// would consume their keys again. A test build crashes.
+    #[cfg(debug_assertions)]
+    #[test]
+    #[should_panic(expected = "invariant violated")]
+    fn a_handle_that_draws_a_consumed_key_crashes() {
+        let mut world = World::new(0, Speed::new(1));
+        let subject = world.awaited();
+        let (mut first, mut stale) = (world.draws_of(subject), world.draws_of(subject));
+        first.next(Purpose::Attack);
+        stale.next(Purpose::Attack);
+        world.install(first);
+        world.install(stale);
     }
 
     #[test]
