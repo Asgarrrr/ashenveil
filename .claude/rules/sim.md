@@ -58,5 +58,10 @@ trigger, never a local exception.
 - The data model follows the contract of ADR 0001: choose, resolve, apply;
   `apply` is the only write path; layout is never observable. Storage
   mechanisms wait for the game slice that measures them.
+- Draws are keyed (ADR 0006): a draw is a function of the seed, a purpose,
+  a subject and an index. No rule and no controller holds the seed or a
+  sequential generator; `apply` alone advances an index.
+- A controller reads its perception, its offers and the own state of its
+  entity (ADR 0007). An offer never depends on what a choice writes.
 - Deterministic parallelism (ADR 0002) is not decided. Keep the
   single-threaded scheduler; do not settle the question in code.

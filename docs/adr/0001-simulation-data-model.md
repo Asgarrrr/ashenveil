@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (2026-11-22).
+Accepted (2026-11-22). Point 4 superseded by 0007.
 
 ## Context
 
