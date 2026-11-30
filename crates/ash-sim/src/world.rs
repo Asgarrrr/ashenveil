@@ -520,27 +520,28 @@ impl World {
     }
 
     /// ADR 0006, clauses 3 and 4: writes the counts that `draws` consumed. A
-    /// test build crashes when one of its keys was consumed before.
+    /// test build crashes when a consumed range does not start at the saved
+    /// count: below it, the range takes a key consumed before; above it, the
+    /// range skips keys that no handle consumed.
     fn install(&mut self, draws: Draws) {
         let subject = draws.subject();
         for (purpose, consumed) in draws.consumed() {
             if consumed.is_empty() {
                 continue;
             }
-            // The keys consumed so far are the indices below the saved count:
-            // a range that starts there takes none of them again.
-            #[cfg(debug_assertions)]
-            if consumed.start != self.draw_count(subject, purpose) {
-                ash_core::invariant!(
-                    "{subject:?} consumes {consumed:?} for {purpose:?} from a stale count"
-                );
-            }
             let saved = self
                 .draw_counts
                 .iter_mut()
-                .find(|(drawer, drawn, _)| *drawer == subject && *drawn == purpose);
+                .find(|(drawer, drawn, _)| *drawer == subject && *drawn == purpose)
+                .map(|(.., count)| count);
+            #[cfg(debug_assertions)]
+            if consumed.start != saved.as_deref().copied().unwrap_or(0) {
+                ash_core::invariant!(
+                    "{subject:?} consumes {consumed:?} for {purpose:?} off its saved count"
+                );
+            }
             match saved {
-                Some((.., count)) => *count = consumed.end,
+                Some(count) => *count = consumed.end,
                 None => self.draw_counts.push((subject, purpose, consumed.end)),
             }
         }
@@ -661,6 +662,20 @@ mod tests {
         stale.next(Purpose::Attack);
         world.install(first);
         world.install(stale);
+    }
+
+    /// ADR 0006, clause 3: a count is the number of draws consumed. A handle
+    /// whose range starts above the saved count skips keys that no draw
+    /// consumed. A test build crashes.
+    #[cfg(debug_assertions)]
+    #[test]
+    #[should_panic(expected = "invariant violated")]
+    fn a_handle_that_skips_keys_crashes() {
+        let mut world = World::new(0, Speed::new(1));
+        let subject = world.awaited();
+        let mut ahead = Draws::new(world.seed, subject, |_| 1);
+        ahead.next(Purpose::Attack);
+        world.install(ahead);
     }
 
     /// ADR 0006, clauses 3 and 5: `apply` installs the count the handle
