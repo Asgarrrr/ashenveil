@@ -662,6 +662,28 @@ mod tests {
         world.install(stale);
     }
 
+    /// ADR 0006, clauses 3 and 5: `apply` installs the count the handle
+    /// consumed, however many draws of one purpose it took, and the next
+    /// handle draws on from there.
+    #[test]
+    fn apply_installs_every_index_a_handle_consumed_for_one_purpose() {
+        let mut world = World::new(0, Speed::new(1));
+        let subject = world.awaited();
+        for installed in [2, 4] {
+            let mut draws = world.draws_of(subject);
+            draws.next(Purpose::Attack);
+            draws.next(Purpose::Attack);
+            world.apply(Effects {
+                in_order: Vec::new(),
+                draws: Some(draws),
+            });
+            assert_eq!(
+                Purpose::ALL.map(|purpose| world.draw_count(subject, purpose)),
+                [installed, 0, 0]
+            );
+        }
+    }
+
     #[test]
     #[should_panic(expected = "invariant violated")]
     fn an_entity_created_on_another_crashes() {

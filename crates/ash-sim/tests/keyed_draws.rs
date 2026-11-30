@@ -145,6 +145,47 @@ fn over_5_000_time_units_of_the_skeleton_world_no_key_is_consumed_twice() {
     assert!(consumed(Purpose::Attack) > 0, "no attack was drawn");
 }
 
+/// ADR 0006, clause 3: a count is the number of draws its subject consumed
+/// for its purpose. Over the long run, each attack consumes one draw of its
+/// attacker for the purpose attack. Each other act of a creature is a roam
+/// among the wait and at least one move: one draw for the purpose roam. With
+/// one character, no creature picks among attacks, and the character never
+/// roams.
+#[test]
+fn over_the_long_run_each_count_is_the_number_of_draws_of_its_purpose() {
+    let start = World::skeleton(SEED);
+    let character = start.awaited();
+    let creatures: Vec<EntityId> = perception::snapshot(&start, character)
+        .entities
+        .into_iter()
+        .map(|perceived| perceived.entity)
+        .filter(|&entity| entity != character)
+        .collect();
+
+    let world = long_run();
+
+    let counts = |entity| Purpose::ALL.map(|purpose| world.draw_count(entity, purpose));
+    let acts_where = |entity, wanted: fn(Outcome) -> bool| -> u64 {
+        let acts = acts_before(&world, entity, u64::MAX);
+        u64::try_from(acts.into_iter().filter(|&outcome| wanted(outcome)).count())
+            .expect("a count of acts")
+    };
+    assert!(
+        acts_where(character, is_attack) > 0,
+        "the character never struck"
+    );
+    assert_eq!(counts(character), [acts_where(character, is_attack), 0, 0]);
+    for creature in creatures {
+        let roams = acts_where(creature, |outcome| !is_attack(outcome));
+        assert!(roams > 0, "{creature:?} never roamed");
+        assert_eq!(
+            counts(creature),
+            [acts_where(creature, is_attack), roams, 0],
+            "{creature:?}"
+        );
+    }
+}
+
 /// The seed and the command log replay the long run, its draw counts
 /// included.
 #[test]

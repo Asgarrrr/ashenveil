@@ -168,6 +168,13 @@ mod tests {
         }
     }
 
+    /// ADR 0006, clause 2, as spec 0005 reads it: attack 1, roam 2, target
+    /// 3. No code is renumbered, and no two purposes share one.
+    #[test]
+    fn each_purpose_keeps_its_explicit_code() {
+        assert_eq!(Purpose::ALL.map(Purpose::code), [1, 2, 3]);
+    }
+
     /// Each pinned key word serves as a seed. Changing one of the purpose,
     /// the subject or the index changes the draw.
     #[test]
