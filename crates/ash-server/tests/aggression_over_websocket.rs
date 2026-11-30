@@ -3,7 +3,8 @@
 //! D9).
 //!
 //! The client walks its character to the hostile creature and keeps it
-//! there, waiting. It plans each command on a replay of the world, which
+//! there, waiting. A play on the simulation plans the commands; the client
+//! sends them and checks each reply against a replay of the world, which
 //! gives every message the server must send.
 
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -11,7 +12,7 @@ use std::thread;
 use std::time::Duration;
 
 use ash_core::entity::EntityId;
-use ash_core::tile::TilePosition;
+use ash_core::tile::{Direction, TilePosition};
 use ash_core::time::Time;
 use ash_protocol::message::{
     Action, ChangeKind as WireKind, ClientMessage, Died, Offer, Outcome as WireOutcome,
@@ -44,30 +45,75 @@ const MOST_COMMANDS: usize = 200;
 /// the stranger (D9): the last change its controller perceives before the
 /// stranger's turn. A predicate on the run (ADR 0006, Consequences).
 fn token() -> ResumeToken {
-    token::token_where(|seed| {
-        let mut world = World::skeleton(seed);
-        let first = world.awaited();
-        let (hostile, neutral) = (EntityId::new(1), EntityId::new(2));
-        for _ in 0..MOST_COMMANDS {
-            if let Some(stranger) = world.stranger_of(first) {
-                let controller: Vec<PerceivedChange> = world
-                    .perceived_changes_of(first)
-                    .chain(world.perceived_changes_of(stranger))
-                    .collect();
-                return matches!(
-                    controller[..],
-                    [.., arrival, act] if arrival.entity == stranger
-                        && matches!(arrival.kind, ChangeKind::Arrival(_))
-                        && act.entity == neutral
-                        && act.time == arrival.time
-                        && matches!(act.kind, ChangeKind::Act(_))
-                );
-            }
-            let action = toward_the_hostile(&world, first, hostile);
-            assert_eq!(world.submit(action::to_sim(action)), Ok(()), "{action:?}");
+    token::token_where(|seed| play(seed).is_some())
+}
+
+/// The commands of the test.
+struct Play {
+    /// `toward_the_hostile` for the first character, up to the command
+    /// that kills it.
+    commands: Vec<Action>,
+    /// The rank in `commands` of the first command whose reply holds a hit
+    /// of the hostile creature on the character.
+    first_hit: usize,
+    /// The step the stranger takes then, onto a tile no creature holds.
+    step: Direction,
+}
+
+/// The play of the test on the skeleton world of `seed`. `None` on a world
+/// where the character does not die, or where the stranger's turn is not
+/// the one the token asks for.
+fn play(seed: u64) -> Option<Play> {
+    let mut world = World::skeleton(seed);
+    let first = world.awaited();
+    let (hostile, neutral) = (EntityId::new(1), EntityId::new(2));
+    let mut commands = Vec::new();
+    let mut first_hit = None;
+    for _ in 0..MOST_COMMANDS {
+        if let Some(stranger) = world.stranger_of(first) {
+            let controller: Vec<PerceivedChange> = world
+                .perceived_changes_of(first)
+                .chain(world.perceived_changes_of(stranger))
+                .collect();
+            let ordered = matches!(
+                controller[..],
+                [.., arrival, act] if arrival.entity == stranger
+                    && matches!(arrival.kind, ChangeKind::Arrival(_))
+                    && act.entity == neutral
+                    && act.time == arrival.time
+                    && matches!(act.kind, ChangeKind::Act(_))
+            );
+            let from = world.position(stranger);
+            let held = [world.position(hostile), world.position(neutral)];
+            let step = world
+                .offers()
+                .into_iter()
+                .find_map(|offer| match offer.action {
+                    ash_sim::action::Action::Move(direction)
+                        if !held.contains(&from.step(direction)) =>
+                    {
+                        Some(direction)
+                    }
+                    _ => None,
+                })?;
+            return ordered.then_some(Play {
+                commands,
+                first_hit: first_hit?,
+                step,
+            });
         }
-        false
-    })
+        let seen = world.perceived_changes_of(first).count();
+        let action = toward_the_hostile(&world, first, hostile);
+        assert_eq!(world.submit(action::to_sim(action)), Ok(()), "{action:?}");
+        let hit = world.perceived_changes_of(first).skip(seen).any(|change| {
+            (change.entity, change.kind) == (hostile, ChangeKind::Act(Outcome::Hit(first)))
+        });
+        if hit && first_hit.is_none() {
+            first_hit = Some(commands.len());
+        }
+        commands.push(action);
+    }
+    None
 }
 
 fn start_server() -> SocketAddr {
@@ -136,10 +182,12 @@ struct Session {
 
 impl Session {
     /// Opens the session: the greeting is the snapshot of the character and
-    /// its turn.
-    fn open(address: SocketAddr) -> Self {
+    /// its turn. Returns it with the play of the test on its world.
+    fn open(address: SocketAddr) -> (Self, Play) {
         let token = token();
-        let world = World::skeleton(ash_server::world_seed(token));
+        let seed = ash_server::world_seed(token);
+        let play = play(seed).expect("the world of the token plays the test");
+        let world = World::skeleton(seed);
         let first = world.awaited();
         let creature = |disposition| {
             perception::snapshot(&world, first)
@@ -163,7 +211,7 @@ impl Session {
             neutral,
         };
         assert_eq!(greeting, [session.snapshot(first), session.awaited()]);
-        session
+        (session, play)
     }
 
     /// The character the client's controller drives now (D6).
@@ -206,11 +254,6 @@ impl Session {
         expected.push(self.awaited());
         assert_eq!(reply, expected, "after {action:?}");
         reply
-    }
-
-    /// `toward_the_hostile` for the driven character.
-    fn toward_the_hostile(&self) -> Action {
-        toward_the_hostile(&self.world, self.driven(), self.hostile)
     }
 
     /// The snapshot of `character` as the server must send it.
@@ -299,7 +342,7 @@ fn perceived(change: PerceivedChange) -> ServerMessage {
 
 #[test]
 fn a_reply_holds_a_hit_by_the_creature_then_the_hit_points_of_the_character() {
-    let mut session = Session::open(start_server());
+    let (mut session, play) = Session::open(start_server());
     let (character, hostile) = (session.first, session.hostile);
     let is_hit = |message: &ServerMessage| {
         matches!(message, ServerMessage::Perceived(change)
@@ -308,21 +351,14 @@ fn a_reply_holds_a_hit_by_the_creature_then_the_hit_points_of_the_character() {
     };
 
     let mut reply = Vec::new();
-    for _ in 0..MOST_COMMANDS {
-        if reply.iter().any(is_hit) {
-            break;
-        }
-        let action = session.toward_the_hostile();
+    for &action in &play.commands[..=play.first_hit] {
         reply = session.command(action);
     }
 
     // A9, A11: right after the first hit, its 7 hit points of 10, at the
     // time of the hit.
     let hit = reply.iter().position(is_hit);
-    assert!(
-        hit.is_some(),
-        "the creature never hit the character in {MOST_COMMANDS} commands"
-    );
+    assert!(hit.is_some(), "the creature did not hit the character");
     let hit = hit.expect("asserted above");
     let ServerMessage::Perceived(hit_change) = reply[hit] else {
         unreachable!("the position matched a perceived change");
@@ -343,21 +379,13 @@ fn a_reply_holds_a_hit_by_the_creature_then_the_hit_points_of_the_character() {
 
 #[test]
 fn the_lethal_reply_holds_the_act_of_the_neutral_creature_before_the_turn_of_the_stranger() {
-    let mut session = Session::open(start_server());
+    let (mut session, play) = Session::open(start_server());
     let character = session.first;
 
     let mut reply = Vec::new();
-    for _ in 0..MOST_COMMANDS {
-        if session.world.stranger_of(character).is_some() {
-            break;
-        }
-        let action = session.toward_the_hostile();
+    for action in play.commands {
         reply = session.command(action);
     }
-    assert!(
-        session.world.stranger_of(character).is_some(),
-        "the character lives after {MOST_COMMANDS} commands"
-    );
     let stranger = session.driven();
 
     // D9, D10: the lethal hit and the death at one time, the arrival 10 000
@@ -410,31 +438,15 @@ fn the_lethal_reply_holds_the_act_of_the_neutral_creature_before_the_turn_of_the
     );
 
     // The next command moves the stranger.
-    let step = session
-        .world
-        .offers()
-        .into_iter()
-        .find_map(|offer| match offer.action {
-            ash_sim::action::Action::Move(direction)
-                if session.world.position(stranger).step(direction)
-                    != session.world.position(session.hostile)
-                    && session.world.position(stranger).step(direction)
-                        != session.world.position(session.neutral) =>
-            {
-                Some(direction)
-            }
-            _ => None,
-        })
-        .expect("the stranger is offered a step");
-    let reply = session.command(Action::Move(step));
+    let reply = session.command(Action::Move(play.step));
     assert_eq!(
         reply.first(),
         Some(&perceived(PerceivedChange {
             time,
             entity: stranger,
-            kind: ChangeKind::Act(Outcome::Stepped(step)),
+            kind: ChangeKind::Act(Outcome::Stepped(play.step)),
         })),
         "{reply:?}"
     );
-    assert_eq!(session.world.position(stranger), arrival.step(step));
+    assert_eq!(session.world.position(stranger), arrival.step(play.step));
 }
