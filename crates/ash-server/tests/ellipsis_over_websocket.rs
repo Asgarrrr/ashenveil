@@ -12,12 +12,14 @@ use std::sync::OnceLock;
 use std::thread;
 use std::time::Duration;
 
-use ash_core::entity::EntityId;
+use ash_core::entity::{EntityId, Speed};
+use ash_core::tile::Direction;
 use ash_core::time::Time;
 use ash_protocol::message::{
     Action, ClientMessage, Died, Offer, PerceivedCorpse, PerceivedEntity, ResumeToken,
     ServerMessage, Snapshot,
 };
+use ash_sim::action::Action as SimAction;
 use ash_sim::controller::Disposition as SimDisposition;
 use ash_sim::death::Died as SimDied;
 use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange};
@@ -141,6 +143,19 @@ fn reply(socket: &mut Socket) -> Vec<ServerMessage> {
             None => panic!("the server sent {messages:?}, then nothing"),
         }
     }
+}
+
+/// R6: the cost of the act of a creature of the skeleton world, at speed 2,
+/// that had `outcome`. The direction of a move or an attack changes no
+/// cost (R5, A5).
+fn cost_of(outcome: Outcome) -> u64 {
+    let action = match outcome {
+        Outcome::Waited => SimAction::Wait,
+        Outcome::Stepped(direction) => SimAction::Move(direction),
+        Outcome::Bumped(_) => SimAction::Move(Direction::North),
+        Outcome::Hit(_) | Outcome::Missed(_) => SimAction::Attack(Direction::North),
+    };
+    action.cost(Speed::new(2)).units()
 }
 
 fn perceived(change: PerceivedChange) -> ServerMessage {
@@ -370,6 +385,38 @@ fn the_lethal_reply_holds_the_hit_the_death_the_arrival_10_000_later_and_the_str
             span(entity)
         );
     }
+    // R6: from its last act at the death at the latest, each act of a
+    // creature follows the one before it by the cost of that one. The
+    // hostile creature struck at the death, so its first act after it comes
+    // the cost of an attack later.
+    let acts = |entity| -> Vec<(u64, Outcome)> {
+        session
+            .world
+            .perceived_changes()
+            .iter()
+            .filter(|change| change.entity == entity)
+            .filter_map(|change| match change.kind {
+                ChangeKind::Act(outcome) => Some((change.time.units(), outcome)),
+                _ => None,
+            })
+            .collect()
+    };
+    for entity in [session.hostile, neutral] {
+        let acts = acts(entity);
+        let from = acts
+            .iter()
+            .rposition(|&(time, _)| time <= died)
+            .expect("an act before the death");
+        for pair in acts[from..].windows(2) {
+            let [(time, outcome), (next, _)] = [pair[0], pair[1]];
+            assert_eq!(next - time, cost_of(outcome), "{entity:?}: {pair:?}");
+        }
+    }
+    let after_the_death = acts(session.hostile)
+        .into_iter()
+        .find(|&(time, _)| time > died)
+        .map(|(time, _)| time);
+    assert_eq!(after_the_death, Some(died + cost_of(Outcome::Hit(first))));
 }
 
 #[test]
