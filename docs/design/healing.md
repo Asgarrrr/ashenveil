@@ -1,6 +1,8 @@
 # Healing
 
 Status: approved by the human on 2026-11-29. Brainstorm: `docs/plans/0007-cost-of-death-brainstorm.md`.
+Amended on 2026-11-30: rule 11 names no controller. Brainstorm:
+`docs/plans/0008-bestiary-brainstorm.md`.
 
 ## Pillars served
 
@@ -54,8 +56,9 @@ to it: the rest stops, and the player chooses again.
 10. A rest is open to a character below its maximum hit points that no
     hostile creature can attack. Before ordering it, the player sees the
     time to full hit points.
-11. The wander and the aggression choose waits as they do today. They heal
-    by the same rules. No creature rests on purpose yet.
+11. A creature heals by the same rules. It takes a wait when its roam picks
+    one, or while it waits for a target it no longer senses (creature
+    behavior, rules 22 and 30). No creature rests on purpose yet.
 
 ## Interactions
 

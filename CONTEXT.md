@@ -49,7 +49,7 @@ Seeded from the product decisions in `docs/plans/0000-methodology.md`.
 | Healing | An entity regaining hit points. Today, only by waiting. | regen |
 | Healing time | The time units of waiting that give an entity one hit point. Set when the entity is created; a change of controller never changes it. | recovery time |
 | Waiting time | The time units an entity has spent waiting since its last regained hit point. | |
-| Rest | A repetition of the wait that the player orders and the web page carries out, until a threat or full hit points stops it. Not an action. | sleep |
+| Rest | A repetition of the wait that the player orders and the web page carries out, until a danger or full hit points stops it. Not an action. | sleep |
 | Condition | An entity's health as a kind, never a number: unhurt, wounded, badly wounded or dying. All a character perceives of another entity's health. | |
 | Disposition | What a character perceives of a creature's intention toward it: neutral, warning or hostile. Derived from the intention, never stored. | |
 | Death | The end of an entity's embodiment for good: the entity leaves the world and leaves a corpse. Today, at zero hit points. | |

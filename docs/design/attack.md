@@ -26,10 +26,10 @@ fades, and a creature attacks the target of its intention (rules 4, 11 and
 
 ## Player experience
 
-A wolf wanders near the character. The player moves into the wolf: the
-character strikes. The blow misses. The player strikes again and hits; the
-wolf now looks wounded. Two more turns, another hit: the wolf dies and
-leaves the world.
+A wolf comes at the character: the character perceives it as hostile. The
+player moves into the wolf: the character strikes. The blow misses. The
+player strikes again and hits; the wolf now looks wounded. Two more turns,
+another hit: the wolf dies and leaves the world.
 
 A neutral creature blocks a corridor. The player moves into it: the
 character bumps it, as before, and nothing else happens. To strike it, the

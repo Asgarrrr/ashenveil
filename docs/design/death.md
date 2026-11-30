@@ -6,7 +6,7 @@ a death opens an ellipsis, and what passes, passes through the world
 (rules 6 to 10, 12, 15 to 20). Brainstorm:
 `docs/plans/0007-cost-of-death-brainstorm.md`. Amended on 2026-11-30: a
 creature holds a harm against the stranger while it remembers the harm
-(rule 12). Brainstorm: `docs/plans/0008-bestiary-brainstorm.md`.
+(rules 12 and 15). Brainstorm: `docs/plans/0008-bestiary-brainstorm.md`.
 
 ## Pillars served
 
@@ -26,7 +26,8 @@ creature holds a harm against the stranger while it remembers the harm
 The character fights a wolf and loses. The player sees the last hit, then
 the death of their character. A stranger now stands where the first
 character started. Across the room lies a corpse: a character died there.
-Time has passed: the wolf still wanders, still hostile, and unhurt again.
+Time has passed: the wolf still roams, unhurt again. It will turn hostile
+when it senses the stranger.
 The stranger knows none of what happened; the player does.
 
 ## Rules
@@ -79,8 +80,8 @@ The stranger knows none of what happened; the player does.
 
 15. No rule of the game passes anything through a death. What passes,
     passes through the world: a body, a place, a witness, a law the world
-    holds. Today, the corpse and the dispositions the character left on
-    creatures.
+    holds. Today, the corpse and the memories of a harm the character left
+    in creatures.
 16. The hit points, the place and the perceived changes of a character end
     with it.
 17. A character's death opens an ellipsis for the controller that drove
