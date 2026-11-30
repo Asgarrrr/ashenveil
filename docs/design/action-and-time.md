@@ -4,6 +4,8 @@ Status: approved by the human on 2026-11-20; rule 8's creation order and
 rule 20 decided the same day. First version: the rules of the
 phase 1 walking skeleton. Later designs deepen this system; they do not
 replace it. The brainstorm record is `docs/plans/0002-action-and-time-brainstorm.md`.
+Amended on 2026-11-30: the perception and controller hooks point to the
+creature behavior design. Brainstorm: `docs/plans/0008-bestiary-brainstorm.md`.
 
 ## Pillars served
 
@@ -101,8 +103,8 @@ hook with a placeholder rule; the named future design replaces it.
 | New actions | Move and wait only. | Every system that adds a verb (combat, work, magic, speech). Each new action declares its cost and when it takes effect. |
 | Action cost | Base cost per action, divided by the entity's speed. | Fatigue, encumbrance, skills, terrain. They change costs, never rule 8. |
 | Bump | Fails, costs the move, perceived by both. | Combat and social designs decide which verb a bump resolves to, if any. |
-| Perception | Whole map, every entity (rule 16). | Perception design: sight, light, hearing, traces. Rules 10, 12, 15, 17 and 18 already hold under it. |
-| Controller | The player, or a random wander for the creature. | Creature behavior design. Rule 14 binds every controller. |
+| Perception | Whole map, every entity (rule 16). | Creature behavior design (`docs/design/creature-behavior.md`): one sense rule for every entity, and the senses of a creature. Perception design: the senses of the character, light, hearing, traces. Rules 10, 12, 15, 17 and 18 already hold under both. |
+| Controller | The player, or a random wander for the creature. | Creature behavior design (`docs/design/creature-behavior.md`): one simulation controller drives every creature. Rule 14 binds every controller. |
 | Map | One small fixed map with walls. | Terrain and world generation. Rule 11 binds every map. |
 | Between sessions | State kept while the server runs. | Persistence and catch-up designs. |
 

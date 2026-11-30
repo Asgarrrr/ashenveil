@@ -575,3 +575,74 @@ Carried to `docs/design/creature-behavior.md`:
 Found outside both ADRs: the server derives the world seed from the resume
 token of the client (`crates/ash-server/src/registry.rs`). ADR 0006
 assumes a seed that no controller can derive. No issue is open yet.
+
+## Design session: `creature-behavior.md` (2026-11-30)
+
+Items 3 to 5 of "Before any slice". The main session drew the design from
+sections 1 to 6, with the two corrections of the decision session. An
+`advisor` and a `researcher` on Fable read the draft. Verdict: sound with
+changes. The human approved the design, the amendments and the glossary
+batch by copying them into `docs/design/` and `CONTEXT.md`.
+
+Where the design says more than sections 1 to 6. The rule numbers are
+those of the design.
+
+- **Wall corner (rule 25).** An attack strikes across a wall corner; a
+  move does not (`attack.md`, open question, issue #37). Section 4 counts
+  a distance in moves, so a character diagonal to the neutral creature
+  across a corner stood 2 moves away. With a critical distance of 1 the
+  creature warned and never struck back. The design puts a target that the
+  creature can attack in the critical zone, whatever the count of moves.
+  Found by the advisor; checked in `crates/ash-sim/tests/aggression.rs`.
+- **The character and the warn (rule 37).** The species of the characters
+  holds no distance, so no warn is offered to a character. This replaces
+  "a character has no intention", which clause 4 of ADR 0007 forbids.
+- **A warner that loses its target (rules 19 and 30).** The offer of a
+  warn needs a target that the warner senses. Without it, a creature in
+  the band stays in place and waits until its patience ends the intention.
+- **Who writes the belief (rules 18 and 39).** A rule, from the senses.
+  The choice writes what the entity decides: the intention and the
+  entities it ignores. A rule writes what the entity learns or undergoes:
+  the memory of a harm, the belief, the time of its last attack.
+- **The end of the ignoring (rule 33).** It is judged on the senses. It
+  ends when the creature no longer senses the entity inside the exit value
+  of its alert distance, or when that entity strikes it. A bump does not
+  count. The wording of section 4 needed the true position.
+- **Forgetting ends an intention (rules 13 and 31).** Otherwise a warn
+  outlives its regard.
+- **Sight reach (rule 14).** Counted in tiles, a diagonal step as one.
+- **The give-up time (rule 33).** Counted from the start of the intention
+  or from the last attack. An intention also holds whether it is to warn
+  or to attack.
+
+Consequences of the approved numbers, not changed:
+
+- With a sight reach of 8 and an exit value of 8, the end "the target
+  leaves" never fires in open terrain for the being hostile by nature. Its
+  pursuit ends by patience or by the give-up time.
+- A rest closes only for an adjacent hostile creature
+  (`web/src/rest.ts`). "No rest is open meanwhile" (section 5) means that
+  a rest ordered during a pursuit stops when the pursuer stands adjacent.
+  The acceptance of S7 must not pass before S7.
+
+Dissent kept:
+
+- A creature that warns at each turn takes no wait, so it does not heal
+  while the character rests two moves away.
+- Dungeon Crawl Stone Soup treats a pursuit at equal speed as an exploit
+  ("pillar dancing"). Minecraft lets anger fade only out of sight.
+
+Stale text outside the approved amendment list, not changed, waiting for
+the human:
+
+- `healing.md` rule 11 names the wander and the aggression, both retired.
+  "No change of text" (item 4) cannot hold.
+- `death.md` rule 15 still passes "the dispositions the character left on
+  creatures". Its player experience says "still hostile".
+- `attack.md`, player experience: a wolf that wanders is now perceived
+  neutral, so a move into it is a bump.
+- The glossary entry Rest stops on "a threat", now a value of Regard.
+- `death.md`, open questions: "26 floor tiles" goes stale with S2.
+
+The glossary batch also changed the entry Action, outside the list of
+item 5: a warn is an action.
