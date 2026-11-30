@@ -22,9 +22,6 @@ use ash_sim::death::Died;
 use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange, PerceivedCorpse};
 use ash_sim::world::World;
 
-/// The seed of the passage worlds.
-const SEED: u64 = 0;
-
 /// Turns after which a fight that has not ended fails.
 const MOST_TURNS: usize = 2_000;
 
@@ -231,32 +228,50 @@ fn passage(seed: u64) -> Passage {
     }
 }
 
-#[test]
-fn two_deaths_on_one_tile_leave_two_corpses_in_the_order_of_the_deaths() {
+/// The passage of `seed`, after the hunter struck south whenever a creature
+/// stood in the passage, and every other character waited, until two
+/// deaths or `MOST_TURNS` turns.
+fn hunt_in_passage(seed: u64) -> Passage {
+    let mut cast = passage(seed);
     let Passage {
-        mut world,
-        watcher,
         hunter,
         first,
         second,
-    } = passage(SEED);
-
-    // The hunter strikes south whenever a creature stands in the passage;
-    // every other character waits. So both creatures die there.
+        ..
+    } = cast;
     for _ in 0..MOST_TURNS {
-        if deaths(&world).len() == 2 {
+        if deaths(&cast.world).len() == 2 {
             break;
         }
         let in_passage = [first, second]
             .into_iter()
-            .any(|creature| standing(&world, creature) == Some(PASSAGE));
-        let action = if world.awaited() == hunter && in_passage {
+            .any(|creature| standing(&cast.world, creature) == Some(PASSAGE));
+        let action = if cast.world.awaited() == hunter && in_passage {
             Action::Attack(Direction::South)
         } else {
             Action::Wait
         };
-        assert_eq!(world.submit(action), Ok(()), "{action:?}");
+        assert_eq!(cast.world.submit(action), Ok(()), "{action:?}");
     }
+    cast
+}
+
+#[test]
+fn two_deaths_on_one_tile_leave_two_corpses_in_the_order_of_the_deaths() {
+    // The first seed where the hostile creature does not kill the hunter: a
+    // predicate on the run (amendment 4).
+    let seed = seed_where(|seed| {
+        let cast = hunt_in_passage(seed);
+        cast.world.is_embodied(cast.hunter)
+    });
+    // So both creatures die in the passage.
+    let Passage {
+        world,
+        watcher,
+        first,
+        second,
+        ..
+    } = hunt_in_passage(seed);
     assert_eq!(deaths(&world), [first, second]);
 
     // D2, D3: two corpses on one tile, in the order of the deaths.
@@ -268,7 +283,7 @@ fn two_deaths_on_one_tile_leave_two_corpses_in_the_order_of_the_deaths() {
         ]
     );
 
-    assert_replays(&world, || passage(SEED).world, watcher);
+    assert_replays(&world, || passage(seed).world, watcher);
 }
 
 /// The first creature stands in the corner at (7, 4), the second at (5, 3),
