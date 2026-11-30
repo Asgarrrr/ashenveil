@@ -28,12 +28,55 @@ mod change;
 mod disposition;
 #[path = "websocket/health.rs"]
 mod health;
+#[path = "websocket/token.rs"]
+mod token;
 
 type Socket = WebSocket<TcpStream>;
 
-const TOKEN: ResumeToken = ResumeToken(0x4057_11e0_0000_0002);
 /// The chase gives up after this many commands.
 const MOST_COMMANDS: usize = 200;
+
+/// The token of a world where the chase of the test moves into the hostile
+/// creature, then into the neutral creature, while the character lives: a
+/// predicate on the run (amendment 4).
+fn token() -> ResumeToken {
+    token::token_where(|seed| {
+        let mut world = World::skeleton(seed);
+        let character = world.awaited();
+        let (hostile, neutral) = (EntityId::new(1), EntityId::new(2));
+        let (mut struck, mut bumped) = (false, false);
+        for _ in 0..MOST_COMMANDS {
+            if !world.is_embodied(character) {
+                return false;
+            }
+            if struck && bumped {
+                return true;
+            }
+            let offers: Vec<Offer> = world
+                .offers()
+                .into_iter()
+                .map(|offer| Offer {
+                    action: action::to_wire(offer.action),
+                    cost: offer.cost,
+                })
+                .collect();
+            let from = world.position(character);
+            let target = if struck { neutral } else { hostile };
+            let action = chase(&offers, from, world.position(target));
+            let ahead = match action {
+                Action::Move(direction) => snapshot_entities(&world)
+                    .iter()
+                    .find(|perceived| perceived.position == from.step(direction))
+                    .map(|perceived| perceived.entity),
+                Action::Wait | Action::Attack(_) => None,
+            };
+            assert_eq!(world.submit(action::to_sim(action)), Ok(()), "{action:?}");
+            struck |= ahead == Some(hostile);
+            bumped |= ahead == Some(neutral);
+        }
+        false
+    })
+}
 
 fn start_server() -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a free local port");
@@ -130,9 +173,10 @@ fn chase(offers: &[Offer], from: TilePosition, target: TilePosition) -> Action {
 #[test]
 fn the_client_perceives_dispositions_and_strikes_the_hostile_creature_by_moving_into_it() {
     let address = start_server();
-    let mut replay = World::skeleton(ash_server::world_seed(TOKEN));
+    let token = token();
+    let mut replay = World::skeleton(ash_server::world_seed(token));
     let character = replay.awaited();
-    let mut socket = connect(address, TOKEN);
+    let mut socket = connect(address, token);
 
     // A4, R16: the snapshot gives the character no disposition, then the
     // hostile creature and the neutral creature theirs.

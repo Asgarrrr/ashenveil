@@ -26,15 +26,47 @@ mod action;
 #[path = "websocket/change.rs"]
 mod change;
 
+#[path = "websocket/token.rs"]
+mod token;
+
 type Socket = WebSocket<TcpStream>;
 
-/// The token of a world where the character kills the hostile creature
-/// before the creature kills it (A13).
-const TOKEN: ResumeToken = ResumeToken(1);
 /// The hunt gives up after this many commands.
 const MOST_COMMANDS: usize = 300;
 /// The commands the client sends once the creature died.
 const COMMANDS_AFTER: usize = 40;
+
+/// The token of a world where the hunt of the test kills the hostile
+/// creature before the creature kills the character (A13): a predicate on
+/// the run (amendment 4).
+fn token() -> ResumeToken {
+    token::token_where(|seed| {
+        let mut world = World::skeleton(seed);
+        let character = world.awaited();
+        let hostile = EntityId::new(1);
+        for _ in 0..MOST_COMMANDS {
+            if !world.is_embodied(character) {
+                return false;
+            }
+            let Some(target) = standing(&world, hostile) else {
+                return true;
+            };
+            let offers: Vec<Offer> = world
+                .offers()
+                .into_iter()
+                .map(|offer| Offer {
+                    action: action::to_wire(offer.action),
+                    cost: offer.cost,
+                })
+                .collect();
+            let from = world.position(character);
+            let action =
+                strike(&offers, from, target).unwrap_or_else(|| chase(&offers, from, target));
+            assert_eq!(world.submit(action::to_sim(action)), Ok(()), "{action:?}");
+        }
+        false
+    })
+}
 
 fn start_server() -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a free local port");
@@ -255,9 +287,10 @@ fn command(
 #[test]
 fn the_client_perceives_the_death_and_never_the_dead_creature_again() {
     let address = start_server();
-    let mut replay = World::skeleton(ash_server::world_seed(TOKEN));
+    let token = token();
+    let mut replay = World::skeleton(ash_server::world_seed(token));
     let character = replay.awaited();
-    let mut socket = connect(address, TOKEN, 0);
+    let mut socket = connect(address, token, 0);
 
     let (hostile, neutral) = match receive(&mut socket) {
         Some(ServerMessage::Snapshot(Snapshot { entities, .. })) => match entities.as_slice() {
@@ -341,7 +374,7 @@ fn the_client_perceives_the_death_and_never_the_dead_creature_again() {
     // after the last change.
     drop(socket);
     for held in [died - 1, died, received.len()] {
-        let mut socket = connect(address, TOKEN, held);
+        let mut socket = connect(address, token, held);
         let (missed, then) = receive_turn(&mut socket);
         assert_eq!(missed, received[held..], "{held} changes held");
         match then {

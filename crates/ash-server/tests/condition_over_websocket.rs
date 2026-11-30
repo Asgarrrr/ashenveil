@@ -26,12 +26,46 @@ use tungstenite::{Message, WebSocket};
 mod action;
 #[path = "websocket/change.rs"]
 mod change;
+#[path = "websocket/token.rs"]
+mod token;
 
 type Socket = WebSocket<TcpStream>;
 
-const TOKEN: ResumeToken = ResumeToken(0xc0d1_7100_0000_0004);
 /// The hunt gives up after this many commands.
 const MOST_COMMANDS: usize = 300;
+
+/// The token of a world where a strike of the hunt of the test hits the
+/// hostile creature while the character lives, before and after that
+/// strike: a predicate on the run (amendment 4).
+fn token() -> ResumeToken {
+    token::token_where(|seed| {
+        let mut world = World::skeleton(seed);
+        let character = world.awaited();
+        let hostile = EntityId::new(1);
+        for _ in 0..MOST_COMMANDS {
+            if !world.is_embodied(character) {
+                return false;
+            }
+            let offers: Vec<Offer> = world
+                .offers()
+                .into_iter()
+                .map(|offer| Offer {
+                    action: action::to_wire(offer.action),
+                    cost: offer.cost,
+                })
+                .collect();
+            let action =
+                strike_or_chase(&offers, world.position(character), world.position(hostile));
+            let seen = world.perceived_changes_of(character).count();
+            assert_eq!(world.submit(action::to_sim(action)), Ok(()), "{action:?}");
+            let acted = changes_since(&world, character, seen)[0];
+            if (acted.entity, acted.kind) == (character, ChangeKind::Act(Outcome::Hit(hostile))) {
+                return world.is_embodied(character);
+            }
+        }
+        false
+    })
+}
 
 fn start_server() -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a free local port");
@@ -268,9 +302,10 @@ fn given_hit_points(message: &ServerMessage) -> Vec<EntityId> {
 #[test]
 fn the_client_perceives_its_own_hit_points_and_the_condition_of_the_creature_it_hits() {
     let address = start_server();
-    let mut replay = World::skeleton(ash_server::world_seed(TOKEN));
+    let token = token();
+    let mut replay = World::skeleton(ash_server::world_seed(token));
     let character = replay.awaited();
-    let mut socket = connect(address, TOKEN, 0);
+    let mut socket = connect(address, token, 0);
     // A9: the hit points of the character, all of them before any hit.
     let full = PerceivedHealth::HitPoints {
         current: 10,
@@ -357,7 +392,7 @@ fn the_client_perceives_its_own_hit_points_and_the_condition_of_the_creature_it_
     drop(socket);
     let own = own_hit_points(&replay, character);
     for held in [hit, hit + 1, received.len()] {
-        let mut socket = connect(address, TOKEN, held);
+        let mut socket = connect(address, token, held);
         let (missed, snapshot) = receive_turn(&mut socket);
         assert_eq!(missed, received[held..], "{held} changes held");
         assert_eq!(

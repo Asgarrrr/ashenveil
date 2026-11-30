@@ -15,15 +15,35 @@ use ash_core::time::Time;
 use ash_protocol::message::{
     Action, ChangeKind, ClientMessage, Outcome, PerceivedChange, ResumeToken, ServerMessage,
 };
+use ash_sim::action::Action as SimAction;
 use ash_sim::world::World;
 use tungstenite::{Error, Message, WebSocket};
 
 use Direction::{East, South};
 
+#[path = "websocket/token.rs"]
+mod token;
+
 type Socket = WebSocket<TcpStream>;
 
-const FIRST: ResumeToken = ResumeToken(1);
+/// Its world faults at its first accepted command, whatever its seed: the
+/// claims on it hold on every seed.
 const FAULTY: ResumeToken = ResumeToken(2);
+
+/// The token of a world other than `FAULTY`'s where the character steps
+/// east, east, then south, at 0, 100 and 200, onto tiles a creature can
+/// reach first: a predicate on the run (amendment 4).
+fn first_token() -> ResumeToken {
+    token::token_where(|seed| {
+        let mut world = World::skeleton(seed);
+        let character = world.awaited();
+        seed != ash_server::world_seed(FAULTY)
+            && [East, East, South].into_iter().all(|direction| {
+                let to = world.position(character).step(direction);
+                world.submit(SimAction::Move(direction)).is_ok() && world.position(character) == to
+            })
+    })
+}
 
 fn start_server() -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a free local port");
@@ -135,9 +155,10 @@ fn walk(socket: &mut Socket, character: EntityId, direction: Direction, time: u6
 #[test]
 fn a_fault_quarantines_one_world_and_a_new_connection_takes_the_controller() {
     let address = start_server();
-    let character = World::skeleton(ash_server::world_seed(FIRST)).awaited();
+    let first_token = first_token();
+    let character = World::skeleton(ash_server::world_seed(first_token)).awaited();
 
-    let mut first = connect(address, FIRST);
+    let mut first = connect(address, first_token);
     assert_eq!(greeting(&mut first), (at(1, 1), Time::ZERO));
     walk(&mut first, character, East, 0);
 
@@ -167,7 +188,7 @@ fn a_fault_quarantines_one_world_and_a_new_connection_takes_the_controller() {
 
     // R20: the newest connection takes the controller; the older one is
     // told, then closed.
-    let mut second = connect(address, FIRST);
+    let mut second = connect(address, first_token);
     assert_eq!(receive(&mut first), Some(ServerMessage::ControllerTaken));
     assert!(closed(&mut first), "the older connection stays open");
     assert_eq!(greeting(&mut second), (at(3, 1), Time::new(200)));
