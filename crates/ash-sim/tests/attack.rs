@@ -22,6 +22,7 @@ use ash_sim::controller::Controller;
 use ash_sim::perception::{ChangeKind, Outcome};
 use ash_sim::world::World;
 
+/// Any seed: the claims of the tests that use it hold on every seed.
 const SEED: u64 = 17;
 
 /// A6: whether the draw of `seed` for the attack number `index` of
@@ -220,7 +221,7 @@ fn a_refused_attack_after_the_wander_has_drawn_changes_nothing() {
     // East is floor and holds no entity; north is a wall (A3, R10).
     for direction in [Direction::East, Direction::North] {
         assert_eq!(world.submit(Action::Attack(direction)), Err(Refused));
-        // F4, R10: no RNG draw, no clock, no write.
+        // F4, R10: no draw, no clock, no write.
         assert_eq!(world.clock(), untouched.clock());
         assert_eq!(world.offers(), offers);
         assert_eq!(world.command_log(), untouched.command_log());
@@ -274,10 +275,20 @@ fn the_wander_draws_only_among_the_offers_that_are_not_attacks() {
 
 #[test]
 fn the_wander_never_attacks_the_character_next_to_it() {
-    let (mut world, character, creature) = world_with_creature(SEED, at(2, 1));
-    for _ in 0..500 {
-        world.submit(Action::Wait).expect("a wait is never refused");
-    }
+    let after_waits = |seed| {
+        let (mut world, character, creature) = world_with_creature(seed, at(2, 1));
+        for _ in 0..500 {
+            world.submit(Action::Wait).expect("a wait is never refused");
+        }
+        (world, character, creature)
+    };
+    // The first seed whose run shows the creature bump into the character:
+    // a predicate on the run (amendment 4).
+    let seed = seed_where(|seed| {
+        let (world, character, creature) = after_waits(seed);
+        outcomes_of(&world, creature).contains(&Outcome::Bumped(character))
+    });
+    let (world, character, creature) = after_waits(seed);
     let creature_outcomes = outcomes_of(&world, creature);
     assert!(
         creature_outcomes.contains(&Outcome::Bumped(character)),

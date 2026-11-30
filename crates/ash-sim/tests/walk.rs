@@ -48,8 +48,8 @@ fn is_offered(world: &World, action: Action) -> bool {
     world.offers().iter().any(|offer| offer.action == action)
 }
 
-/// R10, R11: a refused move is not an action. The whole world, its RNG
-/// included, compares equal before and after. R14: it is never offered.
+/// R10, R11: a refused move is not an action. The whole world, its draw
+/// counts included, compares equal before and after. R14: it is never offered.
 fn assert_refused(world: &mut World, direction: Direction) {
     assert!(
         !is_offered(world, Action::Move(direction)),
