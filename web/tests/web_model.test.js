@@ -157,19 +157,19 @@ test("the recorded walk gives the map, positions, clock, costs and log", () => {
 
   assert.equal(world.controlled, 0);
   // R16: each creature is one more perceived entity, stepped like the
-  // character: entity 1 west, west, east from (7, 4), entity 2 north,
-  // northeast, southeast from (1, 4).
+  // character: entity 1 north, north, south, south from (7, 4), entity 2
+  // northeast, northeast, north, southeast from (1, 4).
   assert.deepEqual(positions(world), [
     [0, { x: 3, y: 2, z: 0 }],
-    [1, { x: 6, y: 4, z: 0 }],
-    [2, { x: 3, y: 3, z: 0 }],
+    [1, { x: 7, y: 4, z: 0 }],
+    [2, { x: 4, y: 2, z: 0 }],
   ]);
   assert.equal(world.time, 250);
 
   assert.equal(
     world.offers.length,
     10,
-    "every move is open at (3, 2), wait, and an attack on the creature at (3, 3)",
+    "every move is open at (3, 2), wait, and an attack on the creature at (4, 2)",
   );
   assert.equal(world.costOf(wait), 50);
   assert.equal(world.costOf(move("northwest")), 100);
@@ -178,23 +178,20 @@ test("the recorded walk gives the map, positions, clock, costs and log", () => {
   const waited = (time, entity) => act(time, entity, { kind: "waited" });
   assert.deepEqual(world.log, [
     stepped(0, 0, "east"),
-    stepped(0, 1, "west"),
-    stepped(0, 2, "north"),
-    waited(50, 1),
-    waited(50, 2),
-    waited(75, 1),
-    stepped(75, 2, "northeast"),
+    stepped(0, 1, "north"),
+    stepped(0, 2, "northeast"),
+    stepped(50, 1, "north"),
+    stepped(50, 2, "northeast"),
     waited(100, 0),
-    waited(100, 1),
-    waited(125, 2),
-    stepped(125, 1, "west"),
+    stepped(100, 1, "south"),
+    stepped(100, 2, "north"),
     stepped(150, 0, "southeast"),
-    stepped(150, 2, "southeast"),
-    stepped(175, 1, "east"),
-    waited(200, 2),
-    waited(225, 1),
+    waited(150, 1),
     // A creature's move into the character is a bump (A13).
-    act(225, 2, { kind: "bumped", target: 0 }),
+    act(150, 2, { kind: "bumped", target: 0 }),
+    waited(175, 1),
+    stepped(200, 2, "southeast"),
+    stepped(200, 1, "south"),
   ]);
   assert.equal(world.refused, false);
   assert.equal(world.mayReconnect(), true);
@@ -439,8 +436,8 @@ test("a bump leaves the mover in place and logs whom it bumped into", () => {
   assert.deepEqual(bumped.log.at(-1), act(200, 0, { kind: "bumped", target: 2 }));
   assert.deepEqual(positions(replay(bump)), [
     [0, { x: 3, y: 3, z: 0 }],
-    [1, { x: 7, y: 4, z: 0 }],
-    [2, { x: 1, y: 3, z: 0 }],
+    [1, { x: 5, y: 4, z: 0 }],
+    [2, { x: 4, y: 2, z: 0 }],
   ]);
 });
 
@@ -550,10 +547,10 @@ test("after the death the world goes on without the dead creature", () => {
   // The character stepped onto the tile the dead creature left (A8).
   assert.deepEqual(positions(world), [
     [0, { x: 4, y: 3, z: 0 }],
-    [2, { x: 4, y: 2, z: 0 }],
+    [2, { x: 3, y: 3, z: 0 }],
   ]);
   assert.equal(world.time, 500);
-  assert.equal(world.costOf(strike("north")), 100, "the neutral creature stands north");
+  assert.equal(world.costOf(strike("west")), 100, "the neutral creature stands west");
   assert.equal(world.log.filter(({ kind }) => kind === "death").length, 1);
   // R17: the client resumes with the count of the changes it holds, so the
   // log holds every perceived change: a death is one.
