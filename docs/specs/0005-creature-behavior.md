@@ -665,7 +665,12 @@ human answered the stop report on 2026-11-30 (amendments 1 and 4).
    `web/tests/fixtures/*.json`. The draws change what the server records,
    so the fixtures change in S1, before the map of S2 changes them again.
    Guards: `cargo xtask accept web_model` and `cargo xtask accept rest`
-   are green on the re-recorded fixtures.
+   are green on the re-recorded fixtures. The files also gain
+   `crates/ash-server/tests/quarantine.rs`, the shared modules
+   `crates/ash-server/tests/websocket/{token,strike,approach}.rs` and
+   `crates/ash-sim/tests/draw/{seed,strike}.rs`, the test modules of
+   `crates/ash-server/src/{registry,connection}.rs`, and
+   `web/tests/web_model.test.js`, whose literals follow the fixtures.
 3. A server test picks a resume token for its outcome: the seed is
    `world_seed(token)`. "Each seeded test finds its seed by a predicate"
    covers these tests: each finds its token by a predicate on the draws of
@@ -686,4 +691,29 @@ human answered the stop report on 2026-11-30 (amendments 1 and 4).
 7. "A test build of the world" reads as a build with `debug_assertions`.
 8. `World::draw_count(subject, purpose)` replaces `World::rng()` as test
    and replay evidence.
-9. The true list of re-pinned tests comes with the slice report.
+9. The true extent of the re-pinning, measured on the branch against
+   `main`: 110 test functions changed in 32 files, of which 14 are new
+   and one is renamed. Per crate: `ash-sim` integration tests 61 in 14
+   files, `ash-sim` unit tests 24 in 3 files, `ash-server` 19 in 14
+   files, `ash-core` 6 new. Three more server files change in their
+   shared helpers only. Four of the five web fixtures are re-recorded. The spec named "every
+   test that names a seed"; it did not count the server tests, the
+   fixtures or the web test.
+10. A literal seed or token stays only where the claim of the test holds
+    on every seed. A doc comment on the test says so.
+11. Every search of a seed or a token is bounded: 1 000 seeds in
+    `ash-sim`, 10 000 tokens in `ash-server`. A search that finds too few
+    fails the test by name; it never hangs.
+12. "A test build of the world checks it" reads as: `apply` checks that
+    each range of indices a handle consumed starts at the saved count. The
+    world keeps no log of consumed keys. This check does not see a handle
+    that drew and was never installed; the acceptance target compares each
+    count with the number of acts of its purpose over the long run.
+13. Acceptance gains three unit tests of `draw.rs`: the draw is the first
+    output word of the pinned function, keyed by the seed then the purpose
+    code, on the counter subject then index; each purpose keeps its
+    explicit code; a handle gives the draws of each purpose in index order
+    from its saved count.
+14. A handle has no `Clone` and no equality, and its debug form shows no
+    seed. Each would let a rule read a draw before it consumes it, or
+    read the seed.
