@@ -8,10 +8,8 @@
 //! on a replay of the world, which gives the changes the server must send:
 //! those of the characters the client's controller drove (spec 0003, S5).
 
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::net::SocketAddr;
 use std::sync::OnceLock;
-use std::thread;
-use std::time::Duration;
 
 use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::{Direction, TilePosition};
@@ -26,18 +24,25 @@ use ash_sim::controller::Controller;
 use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange};
 use ash_sim::species::Species;
 use ash_sim::world::World;
-use tungstenite::{Message, WebSocket};
+
+use connection::{Socket, send};
+use message::receive;
+use struck::start_struck_server;
 
 #[path = "websocket/action.rs"]
 mod action;
 #[path = "websocket/change.rs"]
 mod change;
+#[path = "websocket/connection.rs"]
+mod connection;
+#[path = "websocket/message.rs"]
+mod message;
 #[path = "websocket/strike.rs"]
 mod strike;
+#[path = "websocket/struck.rs"]
+mod struck;
 #[path = "websocket/token.rs"]
 mod token;
-
-type Socket = WebSocket<TcpStream>;
 
 /// The second character, created after the client's (F2).
 const SECOND: EntityId = EntityId::new(1);
@@ -68,49 +73,12 @@ const START: TilePosition = TilePosition { x: 1, y: 1, z: 0 };
 const EAST_OF_START: TilePosition = TilePosition { x: 2, y: 1, z: 0 };
 
 fn start_server() -> SocketAddr {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("a free local port");
-    let address = listener.local_addr().expect("a bound address");
-    let token = token();
-    thread::spawn(move || ash_server::serve_with_struck_character(listener, token));
-    address
+    start_struck_server(token())
 }
 
-/// Connects with `token()`, having received `received` perceived changes.
 fn connect(address: SocketAddr, received: usize) -> Socket {
-    let stream = TcpStream::connect(address).expect("the server accepts");
-    // A missing reply fails the test instead of hanging it.
-    stream
-        .set_read_timeout(Some(Duration::from_secs(5)))
-        .expect("a read timeout");
-    let (mut socket, _) =
-        tungstenite::client(format!("ws://{address}/"), stream).expect("a WebSocket handshake");
     let received = u64::try_from(received).expect("a small count");
-    send(
-        &mut socket,
-        ClientMessage::Hello {
-            token: token(),
-            received,
-        },
-    );
-    socket
-}
-
-fn send(socket: &mut Socket, message: ClientMessage) {
-    socket
-        .send(Message::binary(message.encode()))
-        .expect("the server reads");
-}
-
-/// The next message from the server; `None` when the connection ended or the
-/// bytes do not decode.
-fn receive(socket: &mut Socket) -> Option<ServerMessage> {
-    loop {
-        match socket.read() {
-            Ok(Message::Binary(bytes)) => return ServerMessage::decode(&bytes).ok(),
-            Ok(Message::Ping(_) | Message::Pong(_) | Message::Frame(_)) => {}
-            Ok(Message::Text(_) | Message::Close(_)) | Err(_) => return None,
-        }
-    }
+    connection::connect(address, token(), received)
 }
 
 /// Every message of one greeting or one reply: up to the turn of the

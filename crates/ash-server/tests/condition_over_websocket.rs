@@ -8,9 +8,7 @@
 //! simulation plans the commands; the client sends them and checks each
 //! reply against a replay of the accepted commands.
 
-use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::thread;
-use std::time::Duration;
+use std::net::SocketAddr;
 
 use ash_core::entity::EntityId;
 use ash_core::tile::TilePosition;
@@ -24,16 +22,26 @@ use ash_sim::perception::{
     ChangeKind as SimKind, Outcome as SimOutcome, PerceivedHealth as SimHealth,
 };
 use ash_sim::world::World;
-use tungstenite::{Message, WebSocket};
+
+use connection::{Socket, send};
+use message::receive;
+use server::start_server;
+use turn::receive_turn;
 
 #[path = "websocket/action.rs"]
 mod action;
 #[path = "websocket/change.rs"]
 mod change;
+#[path = "websocket/connection.rs"]
+mod connection;
+#[path = "websocket/message.rs"]
+mod message;
+#[path = "websocket/server.rs"]
+mod server;
 #[path = "websocket/token.rs"]
 mod token;
-
-type Socket = WebSocket<TcpStream>;
+#[path = "websocket/turn.rs"]
+mod turn;
 
 /// The hunt gives up after this many commands.
 const MOST_COMMANDS: usize = 300;
@@ -71,56 +79,9 @@ fn token() -> ResumeToken {
     token::token_where(|seed| play(seed).is_some())
 }
 
-fn start_server() -> SocketAddr {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("a free local port");
-    let address = listener.local_addr().expect("a bound address");
-    thread::spawn(move || ash_server::serve(listener));
-    address
-}
-
-/// Connects with `token`, having received `received` perceived changes of
-/// its world.
 fn connect(address: SocketAddr, token: ResumeToken, received: usize) -> Socket {
-    let stream = TcpStream::connect(address).expect("the server accepts");
-    // A missing reply fails the test instead of hanging it.
-    stream
-        .set_read_timeout(Some(Duration::from_secs(5)))
-        .expect("a read timeout");
-    let (mut socket, _) =
-        tungstenite::client(format!("ws://{address}/"), stream).expect("a WebSocket handshake");
     let received = u64::try_from(received).expect("a small count");
-    send(&mut socket, ClientMessage::Hello { token, received });
-    socket
-}
-
-fn send(socket: &mut Socket, message: ClientMessage) {
-    socket
-        .send(Message::binary(message.encode()))
-        .expect("the server reads");
-}
-
-/// The next message from the server; `None` when the connection ended or the
-/// bytes do not decode.
-fn receive(socket: &mut Socket) -> Option<ServerMessage> {
-    loop {
-        match socket.read() {
-            Ok(Message::Binary(bytes)) => return ServerMessage::decode(&bytes).ok(),
-            Ok(Message::Ping(_) | Message::Pong(_) | Message::Frame(_)) => {}
-            Ok(Message::Text(_) | Message::Close(_)) | Err(_) => return None,
-        }
-    }
-}
-
-/// The perceived changes the server sends in a row, then the message after
-/// them.
-fn receive_turn(socket: &mut Socket) -> (Vec<PerceivedChange>, Option<ServerMessage>) {
-    let mut changes = Vec::new();
-    loop {
-        match receive(socket) {
-            Some(ServerMessage::Perceived(change)) => changes.push(change),
-            other => return (changes, other),
-        }
-    }
+    connection::connect(address, token, received)
 }
 
 /// The changes `character` perceived on `world` after the first `seen`, as

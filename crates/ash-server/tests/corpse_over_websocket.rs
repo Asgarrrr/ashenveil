@@ -6,10 +6,6 @@
 //! strikes kills the hostile creature. A play of those commands on the
 //! simulation gives the tile of the death.
 
-use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::thread;
-use std::time::Duration;
-
 use ash_core::entity::EntityId;
 use ash_core::tile::TilePosition;
 use ash_protocol::message::{
@@ -17,18 +13,26 @@ use ash_protocol::message::{
     ResumeToken, ServerMessage, Snapshot,
 };
 use ash_sim::perception::{self, ChangeKind};
-use tungstenite::{Message, WebSocket};
+
+use connection::{connect, send};
+use message::receive;
+use near::start_near_server;
+use turn::receive_turn;
 
 #[path = "websocket/action.rs"]
 mod action;
 #[path = "websocket/change.rs"]
 mod change;
+#[path = "websocket/connection.rs"]
+mod connection;
+#[path = "websocket/message.rs"]
+mod message;
 #[path = "websocket/near.rs"]
 mod near;
 #[path = "websocket/token.rs"]
 mod token;
-
-type Socket = WebSocket<TcpStream>;
+#[path = "websocket/turn.rs"]
+mod turn;
 
 /// Two steps toward the hostile creature, then two strikes: both hit, and
 /// the second kills it.
@@ -72,59 +76,6 @@ fn play(seed: u64) -> Option<(EntityId, TilePosition)> {
 /// 0006, Consequences).
 fn token() -> ResumeToken {
     token::token_where(|seed| play(seed).is_some())
-}
-
-/// A server whose world of `token` is that of the near entry: its creatures
-/// start near the character (`near::world`).
-fn start_near_server(token: ResumeToken) -> SocketAddr {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("a free local port");
-    let address = listener.local_addr().expect("a bound address");
-    thread::spawn(move || ash_server::serve_with_near_creatures(listener, token));
-    address
-}
-
-/// Connects with `token`, having received `received` perceived changes of
-/// its world.
-fn connect(address: SocketAddr, token: ResumeToken, received: u64) -> Socket {
-    let stream = TcpStream::connect(address).expect("the server accepts");
-    // A missing reply fails the test instead of hanging it.
-    stream
-        .set_read_timeout(Some(Duration::from_secs(5)))
-        .expect("a read timeout");
-    let (mut socket, _) =
-        tungstenite::client(format!("ws://{address}/"), stream).expect("a WebSocket handshake");
-    send(&mut socket, ClientMessage::Hello { token, received });
-    socket
-}
-
-fn send(socket: &mut Socket, message: ClientMessage) {
-    socket
-        .send(Message::binary(message.encode()))
-        .expect("the server reads");
-}
-
-/// The next message from the server; `None` when the connection ended or the
-/// bytes do not decode.
-fn receive(socket: &mut Socket) -> Option<ServerMessage> {
-    loop {
-        match socket.read() {
-            Ok(Message::Binary(bytes)) => return ServerMessage::decode(&bytes).ok(),
-            Ok(Message::Ping(_) | Message::Pong(_) | Message::Frame(_)) => {}
-            Ok(Message::Text(_) | Message::Close(_)) | Err(_) => return None,
-        }
-    }
-}
-
-/// The perceived changes the server sends in a row, then the message after
-/// them.
-fn receive_turn(socket: &mut Socket) -> (Vec<PerceivedChange>, Option<ServerMessage>) {
-    let mut changes = Vec::new();
-    loop {
-        match receive(socket) {
-            Some(ServerMessage::Perceived(change)) => changes.push(change),
-            other => return (changes, other),
-        }
-    }
 }
 
 /// The snapshot `message` is.
