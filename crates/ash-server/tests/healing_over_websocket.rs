@@ -8,8 +8,7 @@
 //! tile, or waits when no entity stands there. Both have speed 1: a wait
 //! costs 50, a move and an attack 100 (R6, A5).
 
-use std::net::{SocketAddr, TcpListener};
-use std::thread;
+use std::net::SocketAddr;
 
 use ash_core::entity::EntityId;
 use ash_core::tile::Direction;
@@ -20,6 +19,7 @@ use ash_protocol::message::{
 
 use connection::{Socket, send};
 use message::receive;
+use struck::start_struck_server;
 
 #[path = "websocket/connection.rs"]
 mod connection;
@@ -27,6 +27,8 @@ mod connection;
 mod message;
 #[path = "websocket/strike.rs"]
 mod strike;
+#[path = "websocket/struck.rs"]
+mod struck;
 #[path = "websocket/token.rs"]
 mod token;
 
@@ -40,11 +42,7 @@ fn token() -> ResumeToken {
 }
 
 fn start_server() -> SocketAddr {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("a free local port");
-    let address = listener.local_addr().expect("a bound address");
-    let token = token();
-    thread::spawn(move || ash_server::serve_with_struck_character(listener, token));
-    address
+    start_struck_server(token())
 }
 
 fn connect(address: SocketAddr, received: usize) -> Socket {

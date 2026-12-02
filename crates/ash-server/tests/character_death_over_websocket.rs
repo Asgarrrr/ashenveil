@@ -8,9 +8,8 @@
 //! on a replay of the world, which gives the changes the server must send:
 //! those of the characters the client's controller drove (spec 0003, S5).
 
-use std::net::{SocketAddr, TcpListener};
+use std::net::SocketAddr;
 use std::sync::OnceLock;
-use std::thread;
 
 use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::{Direction, TilePosition};
@@ -28,6 +27,7 @@ use ash_sim::world::World;
 
 use connection::{Socket, send};
 use message::receive;
+use struck::start_struck_server;
 
 #[path = "websocket/action.rs"]
 mod action;
@@ -39,6 +39,8 @@ mod connection;
 mod message;
 #[path = "websocket/strike.rs"]
 mod strike;
+#[path = "websocket/struck.rs"]
+mod struck;
 #[path = "websocket/token.rs"]
 mod token;
 
@@ -71,11 +73,7 @@ const START: TilePosition = TilePosition { x: 1, y: 1, z: 0 };
 const EAST_OF_START: TilePosition = TilePosition { x: 2, y: 1, z: 0 };
 
 fn start_server() -> SocketAddr {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("a free local port");
-    let address = listener.local_addr().expect("a bound address");
-    let token = token();
-    thread::spawn(move || ash_server::serve_with_struck_character(listener, token));
-    address
+    start_struck_server(token())
 }
 
 fn connect(address: SocketAddr, received: usize) -> Socket {

@@ -10,8 +10,7 @@
 //! start too far for a creature to reach the character in a few commands.
 //! `stranger` is a recording of the struck entry.
 
-use std::net::{SocketAddr, TcpListener};
-use std::thread;
+use std::net::SocketAddr;
 
 use ash_core::entity::EntityId;
 use ash_core::tile::TilePosition;
@@ -24,6 +23,7 @@ use Direction::{East, North, NorthWest, South, SouthEast};
 
 use connection::{Socket, send};
 use near::start_near_server;
+use struck::start_struck_server;
 
 #[path = "websocket/action.rs"]
 mod action;
@@ -33,6 +33,8 @@ mod connection;
 mod near;
 #[path = "websocket/strike.rs"]
 mod strike;
+#[path = "websocket/struck.rs"]
+mod struck;
 #[path = "websocket/token.rs"]
 mod token;
 
@@ -221,15 +223,6 @@ fn stranger_token() -> ResumeToken {
             .zip(pattern)
             .all(|(index, hits)| strike::strikes(seed, second, index) == hits)
     })
-}
-
-/// A server whose world of `token` is that of the test entry: a second
-/// character, east of the client's, strikes it.
-fn start_struck_server(token: ResumeToken) -> SocketAddr {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("a free local port");
-    let address = listener.local_addr().expect("a bound address");
-    thread::spawn(move || ash_server::serve_with_struck_character(listener, token));
-    address
 }
 
 fn connect(address: SocketAddr, token: ResumeToken) -> Socket {
