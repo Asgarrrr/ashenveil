@@ -82,6 +82,20 @@ pub enum Disposition {
     Neutral,
 }
 
+/// Whether `character` perceives `change`, a change of its lifetime (D5,
+/// D11). Under whole-map perception (R16), it perceives every kind but two:
+/// the hit points of another entity (R18) and its own condition (A9).
+pub(crate) fn perceives(character: EntityId, change: &PerceivedChange) -> bool {
+    match change.kind {
+        ChangeKind::HitPoints { .. } => change.entity == character,
+        ChangeKind::Condition(_) => change.entity != character,
+        ChangeKind::Act(_)
+        | ChangeKind::Death
+        | ChangeKind::Disposition { .. }
+        | ChangeKind::Arrival(_) => true,
+    }
+}
+
 /// What an entity, its viewer, perceives of the world: the only view a
 /// refusal reads (R10, F4). It shows no entity's speed, cost or next turn
 /// (R18). Under whole-map perception (R16), every entity perceives the

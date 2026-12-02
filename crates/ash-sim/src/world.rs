@@ -15,7 +15,7 @@ use crate::death::{self, Corpse};
 use crate::effect::{Effect, Effects};
 use crate::map::{CHARACTER_START, HOSTILE_START, Map, NEUTRAL_START};
 use crate::own_state::OwnState;
-use crate::perception::{ChangeKind, PerceivedChange, Perception};
+use crate::perception::{self, ChangeKind, PerceivedChange, Perception};
 use crate::regard::MemoryOfAHarm;
 use crate::scheduler::{Entry, Scheduler};
 use crate::species::{Parameters, Species};
@@ -289,15 +289,10 @@ impl World {
             Some(death) => &from_arrival[..=death],
             None => from_arrival,
         };
-        let perceives = move |change: &&PerceivedChange| match change.kind {
-            ChangeKind::HitPoints { .. } => change.entity == character,
-            ChangeKind::Condition(_) => change.entity != character,
-            ChangeKind::Act(_)
-            | ChangeKind::Death
-            | ChangeKind::Disposition { .. }
-            | ChangeKind::Arrival(_) => true,
-        };
-        lived.iter().filter(perceives).copied()
+        lived
+            .iter()
+            .filter(move |change| perception::perceives(character, change))
+            .copied()
     }
 
     /// D4, D11: the rank of the first corpse `character` recognizes, as
