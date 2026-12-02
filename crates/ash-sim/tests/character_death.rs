@@ -874,6 +874,8 @@ fn the_stranger_takes_the_tile_fewest_moves_away_not_the_nearest_in_a_straight_l
         at(4, 4),
         at(5, 4),
         at(6, 4),
+        at(4, 5),
+        at(4, 6),
     ];
     let (mut world, victim, striker) = on_four_hits(|seed| {
         let mut world = World::new(seed, Speed::new(1));

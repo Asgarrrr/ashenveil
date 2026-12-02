@@ -188,10 +188,10 @@ fn the_killed_hostile_creature_leaves_its_corpse_where_it_died_and_a_move_onto_i
 
 /// The narrow passage at (7, 3) holds the first creature. A wall stands on
 /// both of its sides, and R11 refuses each diagonal out of it. A hunting
-/// character stands north of it, the second creature south. A watching
-/// character blocks the only other way out of the tile of the second
-/// creature. Both creatures can only bump or wait, until the first dies
-/// and the second can step onto its tile.
+/// character stands north of it, the second creature south. Two waiting
+/// characters block the other ways out of the tile of the second creature:
+/// west, and east through the door. Both creatures can only bump or wait,
+/// until the first dies and the second can step onto its tile.
 struct Passage {
     world: World,
     watcher: EntityId,
@@ -212,6 +212,7 @@ fn passage(seed: u64) -> Passage {
     world.create_entity(Speed::new(1), at(6, 4), Controller::Player);
     let hunter = world.create_entity(Speed::new(1), at(7, 2), Controller::Player);
     let first = world.create_entity(Speed::new(2), PASSAGE, Controller::Aggression);
+    world.create_entity(Speed::new(1), at(8, 4), Controller::Player);
     Passage {
         world,
         watcher,
@@ -303,6 +304,7 @@ fn corners(seed: u64) -> Corners {
     world.create_entity(Speed::new(1), at(6, 4), Controller::Player);
     let first_striker = world.create_entity(Speed::new(1), at(7, 3), Controller::Player);
     let first = world.create_entity(Speed::new(2), at(7, 4), Controller::Aggression);
+    world.create_entity(Speed::new(1), at(8, 4), Controller::Player);
     Corners {
         world,
         watcher,
