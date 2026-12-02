@@ -24,11 +24,41 @@ use ash_sim::perception::{
 };
 use ash_sim::world::World;
 
+#[path = "draw/seed.rs"]
+#[expect(dead_code, reason = "this test needs several seeds, never one")]
+mod seed;
+#[path = "draw/strike.rs"]
+mod strike;
+
+use seed::seeds_where;
+use strike::strikes;
+
 /// Character turns after which a hunt that has not hit its target fails.
 const HUNT_TURNS: usize = 2_000;
 
 /// The speed of the hunting character.
 const CHARACTER_SPEED: u64 = 2;
+
+/// A6: whether, on `seed`, the second hit of the character on the hostile
+/// creature comes before the fourth hit of the creature on it, which kills
+/// it. Next to each other, both strike every 50, so the creature strikes at
+/// most once more than the character.
+fn the_hunt_ends_first(seed: u64, character: EntityId, hostile: EntityId) -> bool {
+    let mut hits = 0;
+    // A hunt strikes at most once a turn: a second hit later than
+    // `HUNT_TURNS` strikes serves no hunt of the test.
+    let strikes_of_a_hunt = 0..u64::try_from(HUNT_TURNS).expect("a count of turns");
+    let Some(last) = strikes_of_a_hunt.into_iter().find(|&index| {
+        hits += u64::from(strikes(seed, character, index));
+        hits == 2
+    }) else {
+        return false;
+    };
+    (0..=last.saturating_add(1))
+        .filter(|&index| strikes(seed, hostile, index))
+        .count()
+        < 4
+}
 
 fn at(x: u32, y: u32) -> TilePosition {
     TilePosition { x, y, z: 0 }
@@ -36,8 +66,8 @@ fn at(x: u32, y: u32) -> TilePosition {
 
 /// The character, created first, then a hostile creature at (7, 4) and a
 /// neutral one at (1, 4), both at speed 2 (R6). The hostile creature strikes
-/// the character (A13): at `CHARACTER_SPEED`, every hunt ends before it
-/// kills the character.
+/// the character (A13): `the_hunt_ends_first` gives the seeds where it
+/// does not kill it first.
 fn world_with_creatures(seed: u64) -> (World, EntityId, [EntityId; 2]) {
     let mut world = World::new(seed, Speed::new(CHARACTER_SPEED));
     let character = world.awaited();
@@ -194,7 +224,9 @@ fn the_first_hit_moves_a_creature_from_unhurt_to_wounded_perceived_right_after_t
 
 #[test]
 fn the_lethal_hit_adds_no_condition_change() {
-    for seed in 0..24 {
+    let (_, character, [hostile, _]) = world_with_creatures(0);
+    let seeds: [u64; 24] = seeds_where(|seed| the_hunt_ends_first(seed, character, hostile));
+    for seed in seeds {
         let (mut world, character, [hostile, _]) = world_with_creatures(seed);
 
         let (first, _) = hunt_until_hit(&mut world, character, hostile);

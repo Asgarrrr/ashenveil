@@ -4,8 +4,9 @@
 //! gives it the hit points of another entity (R18).
 //!
 //! The client strikes the hostile creature when an attack toward it is
-//! offered and chases it otherwise, until a strike hits. It plans each
-//! command on a replay of the accepted commands.
+//! offered and chases it otherwise, until a strike hits. A play on the
+//! simulation plans the commands; the client sends them and checks each
+//! reply against a replay of the accepted commands.
 
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::thread;
@@ -18,7 +19,10 @@ use ash_protocol::message::{
     PerceivedChange, PerceivedCorpse, PerceivedEntity, PerceivedHealth, ResumeToken, ServerMessage,
     Snapshot,
 };
-use ash_sim::perception::PerceivedHealth as SimHealth;
+use ash_sim::action::Action as SimAction;
+use ash_sim::perception::{
+    ChangeKind as SimKind, Outcome as SimOutcome, PerceivedHealth as SimHealth,
+};
 use ash_sim::world::World;
 use tungstenite::{Message, WebSocket};
 
@@ -26,12 +30,46 @@ use tungstenite::{Message, WebSocket};
 mod action;
 #[path = "websocket/change.rs"]
 mod change;
+#[path = "websocket/token.rs"]
+mod token;
 
 type Socket = WebSocket<TcpStream>;
 
-const TOKEN: ResumeToken = ResumeToken(0xc0d1_7100_0000_0004);
 /// The hunt gives up after this many commands.
 const MOST_COMMANDS: usize = 300;
+
+/// The play of the test on the skeleton world of `seed`, the hunt: the
+/// character strikes the hostile creature when an attack toward it is
+/// offered and chases it otherwise, until a strike hits. Returns the
+/// commands and the rank of that hit among the changes the character
+/// perceived, when the character lives before and after it; `None` on a
+/// world where the play fails.
+fn play(seed: u64) -> Option<(Vec<Action>, usize)> {
+    let mut world = World::skeleton(seed);
+    let character = world.awaited();
+    let hostile = EntityId::new(1);
+    let mut commands = Vec::new();
+    for _ in 0..MOST_COMMANDS {
+        if !world.is_embodied(character) {
+            return None;
+        }
+        let action = strike_or_chase(&world, world.position(character), world.position(hostile));
+        let seen = world.perceived_changes_of(character).count();
+        assert_eq!(world.submit(action), Ok(()), "{action:?}");
+        commands.push(action::to_wire(action));
+        let acted = world.perceived_changes_of(character).nth(seen)?;
+        if (acted.entity, acted.kind) == (character, SimKind::Act(SimOutcome::Hit(hostile))) {
+            return world.is_embodied(character).then_some((commands, seen));
+        }
+    }
+    None
+}
+
+/// The token of a world where `play` holds: a predicate on the run (ADR
+/// 0006, Consequences).
+fn token() -> ResumeToken {
+    token::token_where(|seed| play(seed).is_some())
+}
 
 fn start_server() -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a free local port");
@@ -95,9 +133,10 @@ fn changes_since(world: &World, character: EntityId, seen: usize) -> Vec<Perceiv
         .collect()
 }
 
-/// The offered attack toward `target`, if any; otherwise the offered move
-/// that brings `from` closest to `target`. A wait when no move is offered.
-fn strike_or_chase(offers: &[Offer], from: TilePosition, target: TilePosition) -> Action {
+/// The attack `world` offers toward `target`, if any; otherwise the offered
+/// move that brings `from` closest to `target`. A wait when no move is
+/// offered.
+fn strike_or_chase(world: &World, from: TilePosition, target: TilePosition) -> SimAction {
     let distance = |position: TilePosition| {
         position
             .x
@@ -105,28 +144,30 @@ fn strike_or_chase(offers: &[Offer], from: TilePosition, target: TilePosition) -
             .max(position.y.abs_diff(target.y))
     };
     let toward = |direction| from.step(direction) == target;
-    let actions = offers.iter().map(|offer| offer.action);
+    let actions: Vec<SimAction> = world
+        .offers()
+        .into_iter()
+        .map(|offer| offer.action)
+        .collect();
     actions
-        .clone()
-        .find(|action| matches!(action, Action::Attack(direction) if toward(*direction)))
+        .iter()
+        .copied()
+        .find(|action| matches!(action, SimAction::Attack(direction) if toward(*direction)))
         .unwrap_or_else(|| {
             actions
+                .iter()
                 .filter_map(|action| match action {
-                    Action::Move(direction) => Some(direction),
-                    Action::Wait | Action::Attack(_) => None,
+                    SimAction::Move(direction) => Some(*direction),
+                    SimAction::Wait | SimAction::Attack(_) => None,
                 })
                 .min_by_key(|&direction| distance(from.step(direction)))
-                .map_or(Action::Wait, Action::Move)
+                .map_or(SimAction::Wait, SimAction::Move)
         })
 }
 
-/// The offers of the turn `message` is. It must be the turn of `character`
-/// at the time of `replay`, offering what the simulation offers (R9, R14).
-fn turn_of<'m>(
-    message: &'m Option<ServerMessage>,
-    replay: &World,
-    character: EntityId,
-) -> &'m [Offer] {
+/// `message` must be the turn of `character` at the time of `replay`,
+/// offering what the simulation offers (R9, R14).
+fn turn_of(message: &Option<ServerMessage>, replay: &World, character: EntityId) {
     let Some(ServerMessage::Awaited {
         time,
         entity,
@@ -147,7 +188,6 @@ fn turn_of<'m>(
         .map(|offer| (action::to_wire(offer.action), offer.cost.units()))
         .collect();
     assert_eq!(parts, expected);
-    offers
 }
 
 /// A9: the hit points of `character` on `replay`, as its own snapshot shows
@@ -268,9 +308,12 @@ fn given_hit_points(message: &ServerMessage) -> Vec<EntityId> {
 #[test]
 fn the_client_perceives_its_own_hit_points_and_the_condition_of_the_creature_it_hits() {
     let address = start_server();
-    let mut replay = World::skeleton(ash_server::world_seed(TOKEN));
+    let token = token();
+    let seed = ash_server::world_seed(token);
+    let (commands, hit) = play(seed).expect("the world of the token plays the test");
+    let mut replay = World::skeleton(seed);
     let character = replay.awaited();
-    let mut socket = connect(address, TOKEN, 0);
+    let mut socket = connect(address, token, 0);
     // A9: the hit points of the character, all of them before any hit.
     let full = PerceivedHealth::HitPoints {
         current: 10,
@@ -298,11 +341,9 @@ fn the_client_perceives_its_own_hit_points_and_the_condition_of_the_creature_it_
     // its order (R17).
     let mut received: Vec<PerceivedChange> = Vec::new();
     let mut next = receive(&mut socket);
-    let mut hit = None;
-    for _ in 0..MOST_COMMANDS {
+    for action in commands {
         sent.extend(next.clone());
-        let offers = turn_of(&next, &replay, character);
-        let action = strike_or_chase(offers, replay.position(character), replay.position(hostile));
+        turn_of(&next, &replay, character);
         send(
             &mut socket,
             ClientMessage::Command {
@@ -316,14 +357,15 @@ fn the_client_perceives_its_own_hit_points_and_the_condition_of_the_creature_it_
         assert_eq!(changes, changes_since(&replay, character, seen));
         received.extend(changes);
         next = then;
-        if (received[seen].entity, received[seen].kind)
-            == (character, ChangeKind::Act(Outcome::Hit(hostile)))
-        {
-            hit = Some(seen);
-            break;
-        }
     }
-    let hit = hit.unwrap_or_else(|| panic!("no hit in {MOST_COMMANDS} commands"));
+    // A11: the last command opens with the hit of the character. A
+    // precondition, not a claim: the token search already found this hit at
+    // this place, and each reply equals the replay.
+    assert_eq!(
+        (received[hit].entity, received[hit].kind),
+        (character, ChangeKind::Act(Outcome::Hit(hostile))),
+        "{received:?}"
+    );
     sent.extend(received.iter().copied().map(ServerMessage::Perceived));
     sent.extend(next.clone());
 
@@ -357,7 +399,7 @@ fn the_client_perceives_its_own_hit_points_and_the_condition_of_the_creature_it_
     drop(socket);
     let own = own_hit_points(&replay, character);
     for held in [hit, hit + 1, received.len()] {
-        let mut socket = connect(address, TOKEN, held);
+        let mut socket = connect(address, token, held);
         let (missed, snapshot) = receive_turn(&mut socket);
         assert_eq!(missed, received[held..], "{held} changes held");
         assert_eq!(

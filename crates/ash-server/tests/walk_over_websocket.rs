@@ -41,6 +41,9 @@ mod health;
 
 type Socket = WebSocket<TcpStream>;
 
+/// The claims on its world hold on every seed: the character steps east
+/// at 0 and 100 onto tiles no creature reaches by then, and no creature
+/// can kill it before 300.
 const TOKEN: ResumeToken = ResumeToken(0x0123_4567_89ab_cdef);
 
 fn start_server() -> SocketAddr {
@@ -330,6 +333,8 @@ fn a_client_walks_disconnects_and_finds_its_world_unchanged() {
 
 #[test]
 fn a_turn_the_client_never_read_reaches_it_on_reconnect() {
+    /// The claims on its world hold on every seed: the character acts
+    /// first, at 0, and nothing stands east of the start tile then.
     const LOST: ResumeToken = ResumeToken(0x1057);
     let address = start_server();
     let mut replay = World::skeleton(ash_server::world_seed(LOST));

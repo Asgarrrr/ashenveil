@@ -132,7 +132,8 @@ Today's fields (`crates/ash-sim/src/world.rs`):
 | Scheduler order, with a stored sequence for R8, and the pending arrivals | saved |
 | Awaited entity | derivable |
 | Id counter | saved |
-| RNG state | saved |
+| Seed | saved |
+| Draw counts, one per subject and purpose in use | saved |
 | Corpses, each with its rank among the deaths | saved |
 | Stranger of each dead character, with the rank of the first corpse it recognizes | saved |
 | Clock | derivable |
@@ -160,6 +161,13 @@ the scheduler (D7, D9). The rank of the first corpse each stranger
 recognizes is saved with the stranger: the count of corpses at its
 arrival (D4, D11). The clock stays derivable from the scheduler head,
 an arrival entry included.
+
+2026-11-30, spec 0005 S1: the seed and the draw counts are saved (ADR
+0006). They replace the RNG state: the world holds no sequential
+generator. A purpose a subject never drew for has no count: its count is
+zero. The counts are no part of the own state of ADR 0007. The check of
+a test build that no key is consumed twice reads the counts and holds no
+state of its own.
 
 - A test restores a world while it awaits a controller. The next offers
   and the order of perceived changes must match the original run (R19).

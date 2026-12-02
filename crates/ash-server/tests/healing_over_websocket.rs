@@ -2,7 +2,7 @@
 //! heals by waiting (H4, H6), and each turn carries its healing numbers to
 //! its own controller (H7, H10).
 //!
-//! On the test entry, the world of `TOKEN` holds the client's character on
+//! On the test entry, the world of `token()` holds the client's character on
 //! the start tile (1, 1), and a second character east of it that the server
 //! drives: whenever the world awaits it, it attacks west, toward the start
 //! tile, or waits when no entity stands there. Both have speed 1: a wait
@@ -20,22 +20,31 @@ use ash_protocol::message::{
 };
 use tungstenite::{Message, WebSocket};
 
-type Socket = WebSocket<TcpStream>;
+#[path = "websocket/strike.rs"]
+mod strike;
+#[path = "websocket/token.rs"]
+mod token;
 
-/// A6: the world of this token draws from seed 2, whose first draw hits.
-const TOKEN: ResumeToken = ResumeToken(2);
+type Socket = WebSocket<TcpStream>;
 
 /// The second character, created after the client's (F2).
 const SECOND: EntityId = EntityId::new(1);
 
+/// The token of a world where the first strike of the second character
+/// hits (A6).
+fn token() -> ResumeToken {
+    token::token_where(|seed| strike::strikes(seed, SECOND, 0))
+}
+
 fn start_server() -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a free local port");
     let address = listener.local_addr().expect("a bound address");
-    thread::spawn(move || ash_server::serve_with_struck_character(listener, TOKEN));
+    let token = token();
+    thread::spawn(move || ash_server::serve_with_struck_character(listener, token));
     address
 }
 
-/// Connects with `TOKEN`, having received `received` perceived changes.
+/// Connects with `token()`, having received `received` perceived changes.
 fn connect(address: SocketAddr, received: usize) -> Socket {
     let stream = TcpStream::connect(address).expect("the server accepts");
     // A missing reply fails the test instead of hanging it.
@@ -48,7 +57,7 @@ fn connect(address: SocketAddr, received: usize) -> Socket {
     send(
         &mut socket,
         ClientMessage::Hello {
-            token: TOKEN,
+            token: token(),
             received,
         },
     );

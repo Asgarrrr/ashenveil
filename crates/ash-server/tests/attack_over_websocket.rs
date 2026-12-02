@@ -3,7 +3,8 @@
 //! a miss, never with its odds (A11, A12).
 //!
 //! The client attacks whenever an attack is offered and chases the creature
-//! otherwise, planning each command on a replay of the accepted commands.
+//! otherwise. A play on the simulation plans the commands; the client sends
+//! them and checks each reply against a replay of the accepted commands.
 
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::thread;
@@ -14,6 +15,8 @@ use ash_core::tile::{Direction, TilePosition};
 use ash_protocol::message::{
     Action, ChangeKind, ClientMessage, Offer, Outcome, PerceivedChange, ResumeToken, ServerMessage,
 };
+use ash_sim::action::Action as SimAction;
+use ash_sim::perception::{ChangeKind as SimKind, Outcome as SimOutcome};
 use ash_sim::world::World;
 use tungstenite::{Message, WebSocket};
 
@@ -21,12 +24,60 @@ use tungstenite::{Message, WebSocket};
 mod action;
 #[path = "websocket/change.rs"]
 mod change;
+#[path = "websocket/token.rs"]
+mod token;
 
 type Socket = WebSocket<TcpStream>;
 
-const TOKEN: ResumeToken = ResumeToken(0xa77a_c4ed_0000_0001);
 /// The fight gives up after this many commands.
 const MOST_COMMANDS: usize = 200;
+/// The hostile creature of the skeleton world, created after the character
+/// (F2).
+const CREATURE: EntityId = EntityId::new(1);
+
+/// The play of the test on the skeleton world of `seed`: the character
+/// attacks the creature whenever an attack toward it is offered, and chases
+/// it otherwise. Returns the commands up to the one that shows the client
+/// both a hit and a miss, before the creature dies at its second hit (A8)
+/// and before the character dies; `None` on a world where the play fails.
+fn play(seed: u64) -> Option<Vec<Action>> {
+    let mut world = World::skeleton(seed);
+    let character = world.awaited();
+    let mut commands = Vec::new();
+    let mut strikes = Vec::new();
+    for _ in 0..MOST_COMMANDS {
+        if strikes.contains(&SimOutcome::Hit(CREATURE))
+            && strikes.contains(&SimOutcome::Missed(CREATURE))
+        {
+            return Some(commands);
+        }
+        let target = standing(&world, CREATURE)?;
+        if !world.is_embodied(character) {
+            return None;
+        }
+        let action = strike_or_chase(&world, world.position(character), target);
+        let seen = world.perceived_changes_of(character).count();
+        assert_eq!(world.submit(action), Ok(()), "{action:?}");
+        commands.push(action::to_wire(action));
+        strikes.extend(
+            world
+                .perceived_changes_of(character)
+                .skip(seen)
+                .filter(|change| change.entity == character)
+                .filter_map(|change| match change.kind {
+                    SimKind::Act(outcome) => Some(outcome),
+                    _ => None,
+                }),
+        );
+    }
+    None
+}
+
+/// The token of a world where `play` holds: a predicate on the run (ADR
+/// 0006, Consequences).
+fn token() -> ResumeToken {
+    token::token_where(|seed| play(seed).is_some())
+}
 
 fn start_server() -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a free local port");
@@ -97,28 +148,33 @@ fn standing(world: &World, entity: EntityId) -> Option<TilePosition> {
         .map(|perceived| perceived.position)
 }
 
-/// The offered attack toward `target`, if any; otherwise the offered move
-/// that brings `from` closest to `target`.
-fn strike_or_chase(offers: &[Offer], from: TilePosition, target: TilePosition) -> Action {
+/// The attack `world` offers toward `target`, if any; otherwise the offered
+/// move that brings `from` closest to `target`.
+fn strike_or_chase(world: &World, from: TilePosition, target: TilePosition) -> SimAction {
     let distance = |position: TilePosition| {
         position
             .x
             .abs_diff(target.x)
             .max(position.y.abs_diff(target.y))
     };
-    let actions = offers.iter().map(|offer| offer.action);
+    let actions: Vec<SimAction> = world
+        .offers()
+        .into_iter()
+        .map(|offer| offer.action)
+        .collect();
     actions
-        .clone()
+        .iter()
+        .copied()
         .find(
-            |action| matches!(action, Action::Attack(direction) if from.step(*direction) == target),
+            |action| matches!(action, SimAction::Attack(direction) if from.step(*direction) == target),
         )
         .or_else(|| {
-            actions.min_by_key(|action| match action {
-                Action::Move(direction) => distance(from.step(*direction)),
-                Action::Wait | Action::Attack(_) => distance(from),
+            actions.iter().copied().min_by_key(|action| match action {
+                SimAction::Move(direction) => distance(from.step(*direction)),
+                SimAction::Wait | SimAction::Attack(_) => distance(from),
             })
         })
-        .unwrap_or(Action::Wait)
+        .unwrap_or(SimAction::Wait)
 }
 
 /// A12, R18: everything a change says besides its time: the entity it
@@ -154,10 +210,13 @@ fn offer_parts(offer: &Offer) -> (Action, u64) {
 #[test]
 fn the_client_perceives_its_strikes_as_hits_and_misses() {
     let address = start_server();
-    let mut replay = World::skeleton(ash_server::world_seed(TOKEN));
+    let token = token();
+    let seed = ash_server::world_seed(token);
+    let commands = play(seed).expect("the world of the token plays the test");
+    let mut replay = World::skeleton(seed);
     let character = replay.awaited();
-    let creature = EntityId::new(1);
-    let mut socket = connect(address, TOKEN);
+    let creature = CREATURE;
+    let mut socket = connect(address, token);
     assert!(matches!(
         receive(&mut socket),
         Some(ServerMessage::Snapshot(_))
@@ -175,27 +234,7 @@ fn the_client_perceives_its_strikes_as_hits_and_misses() {
     assert_eq!(receive(&mut socket), Some(ServerMessage::Refused));
 
     let mut received: Vec<PerceivedChange> = Vec::new();
-    for _ in 0..MOST_COMMANDS {
-        let strikes: Vec<Outcome> = received
-            .iter()
-            .map(change_parts)
-            .filter(|&(entity, _)| entity == character)
-            .filter_map(|(_, outcome)| outcome)
-            .filter(|outcome| matches!(outcome, Outcome::Hit(_) | Outcome::Missed(_)))
-            .collect();
-        if strikes.contains(&Outcome::Hit(creature)) && strikes.contains(&Outcome::Missed(creature))
-        {
-            // A11: every strike names the creature.
-            assert!(
-                strikes
-                    .iter()
-                    .all(|&strike| strike == Outcome::Hit(creature)
-                        || strike == Outcome::Missed(creature)),
-                "{strikes:?}"
-            );
-            return;
-        }
-
+    for action in commands {
         // R9, R14: the turn is the character's, offering what the
         // simulation offers, an attack for 100 next to the creature (A5).
         let offers = match next {
@@ -218,13 +257,6 @@ fn the_client_perceives_its_strikes_as_hits_and_misses() {
             .collect();
         assert_eq!(parts, expected);
 
-        // The creature dies at its second hit (A8). A world whose second
-        // hit comes before its first miss cannot show a miss: the test fails
-        // on it, by name.
-        let Some(target) = standing(&replay, creature) else {
-            panic!("the creature died before the client saw a miss: {received:?}");
-        };
-        let action = strike_or_chase(&offers, replay.position(character), target);
         send(
             &mut socket,
             ClientMessage::Command {
@@ -240,5 +272,25 @@ fn the_client_perceives_its_strikes_as_hits_and_misses() {
         received.extend(changes);
         next = then;
     }
-    panic!("no hit and miss in {MOST_COMMANDS} commands: {received:?}");
+
+    // A11, A12: every strike the client perceived names the creature. The
+    // first assertion is a precondition, not a claim: the token search
+    // already requires a hit and a miss, and each reply equals the replay.
+    let strikes: Vec<Outcome> = received
+        .iter()
+        .map(change_parts)
+        .filter(|&(entity, _)| entity == character)
+        .filter_map(|(_, outcome)| outcome)
+        .filter(|outcome| matches!(outcome, Outcome::Hit(_) | Outcome::Missed(_)))
+        .collect();
+    assert!(
+        strikes.contains(&Outcome::Hit(creature)) && strikes.contains(&Outcome::Missed(creature)),
+        "{received:?}"
+    );
+    assert!(
+        strikes
+            .iter()
+            .all(|&strike| strike == Outcome::Hit(creature) || strike == Outcome::Missed(creature)),
+        "{strikes:?}"
+    );
 }

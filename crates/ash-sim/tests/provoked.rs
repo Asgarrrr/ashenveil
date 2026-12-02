@@ -22,11 +22,13 @@ use ash_sim::controller::{Controller, Disposition};
 use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange};
 use ash_sim::world::World;
 
-/// A seed whose first draw misses (A6).
-const MISS_SEED: u64 = 18;
+#[path = "draw/seed.rs"]
+mod seed;
+#[path = "draw/strike.rs"]
+mod strike;
 
-/// A seed whose first draw hits (A6).
-const HIT_SEED: u64 = 182;
+use seed::seed_where;
+use strike::strikes;
 
 /// Turns after which a fight that has not ended fails.
 const MOST_TURNS: usize = 2_000;
@@ -63,8 +65,24 @@ fn passage(seed: u64) -> Passage {
     }
 }
 
+/// A6: whether the first strike of the hunter of `passage(seed)` hits. Ids
+/// do not depend on the seed.
+fn first_strike_hits(seed: u64) -> bool {
+    strikes(seed, passage(0).hunter, 0)
+}
+
+/// The first seed whose first strike of the hunter misses.
+fn miss_seed() -> u64 {
+    seed_where(|seed| !first_strike_hits(seed))
+}
+
+/// The first seed whose first strike of the hunter hits.
+fn hit_seed() -> u64 {
+    seed_where(first_strike_hits)
+}
+
 /// Every other character waits until the world awaits the hunter. A wait
-/// draws nothing, so the hunter's first strike takes the first draw.
+/// draws nothing, so the hunter's first strike takes its first index.
 fn to_hunter(world: &mut World, hunter: EntityId) {
     for _ in 0..MOST_TURNS {
         if world.awaited() == hunter {
@@ -119,7 +137,7 @@ fn a_missed_attack_on_the_neutral_creature_is_followed_by_its_change_of_disposit
         hunter,
         creature,
         ..
-    } = passage(MISS_SEED);
+    } = passage(miss_seed());
     to_hunter(&mut world, hunter);
     let time = world.clock();
 
@@ -151,7 +169,7 @@ fn a_hit_on_the_neutral_creature_is_followed_by_its_change_of_condition_then_of_
         hunter,
         creature,
         ..
-    } = passage(HIT_SEED);
+    } = passage(hit_seed());
     to_hunter(&mut world, hunter);
     let time = world.clock();
 
@@ -183,7 +201,7 @@ fn a_hit_on_the_neutral_creature_is_followed_by_its_change_of_condition_then_of_
 
 #[test]
 fn every_character_perceives_the_provoked_creature_as_hostile() {
-    for seed in [MISS_SEED, HIT_SEED] {
+    for seed in [miss_seed(), hit_seed()] {
         let Passage {
             mut world,
             watcher,
@@ -213,7 +231,7 @@ fn every_character_perceives_the_provoked_creature_as_hostile() {
 
 #[test]
 fn the_next_move_into_the_provoked_creature_is_an_attack_that_adds_no_change_of_disposition() {
-    for seed in [MISS_SEED, HIT_SEED] {
+    for seed in [miss_seed(), hit_seed()] {
         let Passage {
             mut world,
             hunter,
@@ -261,7 +279,7 @@ fn an_attack_into_an_empty_direction_is_refused_and_changes_no_disposition() {
         hunter,
         creature,
         ..
-    } = passage(MISS_SEED);
+    } = passage(miss_seed());
     to_hunter(&mut world, hunter);
     let before = world.clone();
     // (7, 1) is floor, and no entity stands there (A3).
@@ -273,22 +291,22 @@ fn an_attack_into_an_empty_direction_is_refused_and_changes_no_disposition() {
 
     assert_eq!(world.submit(empty), Err(Refused));
 
-    // R10, F4: no disposition, RNG state or perceived change moves.
+    // R10, F4: no disposition, draw count or perceived change moves.
     assert_eq!(
         disposition(&world, watcher, creature),
         Some(Disposition::Neutral)
     );
     assert_eq!(world.perceived_changes(), before.perceived_changes());
     assert_eq!(world, before);
-    // The draw the refusal left is the one the attack that follows takes:
-    // the first of the seed, a miss.
+    // The index the refusal left is the one the attack that follows takes:
+    // the first of the hunter, a miss.
     let changes = strike(&mut world, hunter, Action::Attack(Direction::South));
     assert_eq!(changes[0].kind, ChangeKind::Act(Outcome::Missed(creature)));
 }
 
 #[test]
 fn the_run_replays_identically() {
-    for seed in [MISS_SEED, HIT_SEED] {
+    for seed in [miss_seed(), hit_seed()] {
         let Passage {
             mut world,
             hunter,

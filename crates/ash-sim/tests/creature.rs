@@ -21,6 +21,12 @@ use ash_sim::controller::Controller;
 use ash_sim::perception::{ChangeKind, Outcome, PerceivedChange};
 use ash_sim::world::World;
 
+#[path = "draw/seed.rs"]
+mod seed;
+
+use seed::seed_where;
+
+/// Any seed: the claims of the tests that use it hold on every seed.
 const SEED: u64 = 13;
 
 fn at(x: u32, y: u32) -> TilePosition {
@@ -95,16 +101,63 @@ fn at_creation_the_character_acts_first_then_the_creature() {
     assert_eq!(first_two, [(Time::ZERO, character), (Time::ZERO, creature)]);
 }
 
-#[test]
-fn the_creature_moves_twice_per_character_move_for_50_and_waits_for_25() {
-    let (mut world, character, creature) = world_with_creature(SEED, at(7, 4));
-    let character_moves = 12;
-    for _ in 0..character_moves {
+/// The count of moves of `after_moves`.
+const CHARACTER_MOVES: u64 = 12;
+
+/// The world of `seed` with the creature at (7, 4), after the character took
+/// the first offered move `CHARACTER_MOVES` times.
+fn after_moves(seed: u64) -> (World, EntityId, EntityId) {
+    let (mut world, character, creature) = world_with_creature(seed, at(7, 4));
+    for _ in 0..CHARACTER_MOVES {
         let action = first_offered_move(&world);
         world
             .submit(action)
             .expect("an offered move is never refused");
     }
+    (world, character, creature)
+}
+
+/// What the creature did between each two character moves, one every 100.
+fn per_character_move(creature_acts: &[(Time, Outcome)]) -> Vec<Vec<Outcome>> {
+    (0..CHARACTER_MOVES)
+        .map(|turn| turn * 100)
+        .map(|start| {
+            creature_acts
+                .iter()
+                .filter(|(time, _)| (start..start + 100).contains(&time.units()))
+                .map(|&(_, outcome)| outcome)
+                .collect()
+        })
+        .collect()
+}
+
+/// Whether every one of `outcomes` is a move.
+fn only_moves(outcomes: &[Outcome]) -> bool {
+    outcomes
+        .iter()
+        .all(|outcome| matches!(outcome, Outcome::Stepped(_) | Outcome::Bumped(_)))
+}
+
+/// The first seed whose run of `after_moves` shows a creature wait, and a
+/// creature that only moves between two character moves: a predicate on
+/// the run.
+fn moves_and_waits_seed() -> u64 {
+    seed_where(|seed| {
+        let (world, _, creature) = after_moves(seed);
+        let creature_acts = acts_of(&world, creature);
+        creature_acts
+            .iter()
+            .any(|&(_, outcome)| outcome == Outcome::Waited)
+            && per_character_move(&creature_acts)
+                .iter()
+                .any(|outcomes| only_moves(outcomes))
+    })
+}
+
+#[test]
+fn the_creature_moves_twice_per_character_move_for_50_and_waits_for_25() {
+    let (world, character, creature) = after_moves(moves_and_waits_seed());
+    let character_moves = CHARACTER_MOVES;
 
     let character_times: Vec<u64> = acts_of(&world, character)
         .iter()
@@ -131,23 +184,10 @@ fn the_creature_moves_twice_per_character_move_for_50_and_waits_for_25() {
     );
 
     // Between two character moves, a creature that only moves moves twice.
-    let per_character_move: Vec<Vec<Outcome>> = every_100
-        .iter()
-        .map(|&start| {
-            creature_acts
-                .iter()
-                .filter(|(time, _)| (start..start + 100).contains(&time.units()))
-                .map(|&(_, outcome)| outcome)
-                .collect()
-        })
-        .collect();
+    let per_character_move = per_character_move(&creature_acts);
     let only_moves: Vec<usize> = per_character_move
         .iter()
-        .filter(|outcomes| {
-            outcomes
-                .iter()
-                .all(|outcome| matches!(outcome, Outcome::Stepped(_) | Outcome::Bumped(_)))
-        })
+        .filter(|outcomes| only_moves(outcomes))
         .map(Vec::len)
         .collect();
     assert!(
@@ -211,14 +251,29 @@ fn a_bump_leaves_the_mover_in_place_costs_the_move_and_nothing_else() {
     assert_eq!(acts_of(&waited, creature), acts_of(&bumped, creature));
 }
 
-#[test]
-fn the_creature_wanders_only_through_actions_the_rules_allow() {
-    let (mut world, character, creature) = world_with_creature(SEED, at(7, 4));
+/// The world of `seed` with the creature at (7, 4), after 500 waits of the
+/// character. Asserts that no entity stands on another after each wait.
+fn after_waits(seed: u64) -> (World, EntityId, EntityId) {
+    let (mut world, character, creature) = world_with_creature(seed, at(7, 4));
     // A refused choice would crash the world through `invariant!` (R14).
     for _ in 0..500 {
         world.submit(Action::Wait).expect("a wait is never refused");
         assert_ne!(world.position(creature), world.position(character));
     }
+    (world, character, creature)
+}
+
+#[test]
+fn the_creature_wanders_only_through_actions_the_rules_allow() {
+    // The first seed whose run shows the creature bump into an entity: a
+    // predicate on the run. The character is the only other entity.
+    let seed = seed_where(|seed| {
+        let (world, _, creature) = after_waits(seed);
+        acts_of(&world, creature)
+            .iter()
+            .any(|&(_, outcome)| matches!(outcome, Outcome::Bumped(_)))
+    });
+    let (world, character, creature) = after_waits(seed);
 
     let creature_acts = acts_of(&world, creature);
     let moves = creature_acts
@@ -251,8 +306,8 @@ fn a_seeded_run_replays_identically_and_another_seed_differs() {
         world
     };
     let first = run(SEED);
-    // The log holds the character's commands only: the RNG replays the
-    // creature.
+    // The log holds the character's commands only: the draws of the
+    // creature derive from the seed.
     assert_eq!(first.command_log().len(), 20);
 
     let (mut replay, ..) = world_with_creature(SEED, at(7, 4));

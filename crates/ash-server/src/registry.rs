@@ -200,6 +200,7 @@ mod tests {
     #[test]
     fn a_quarantined_world_stays_registered_and_replays_from_its_seed_and_log() {
         let registry = Registry::default();
+        // The claims hold on every seed: two waits, then a replay.
         let token = ResumeToken(7);
         let faulted = registry.world(token).run(|controlled| {
             assert_eq!(controlled.world.submit(Action::Wait), Ok(()));
@@ -222,6 +223,11 @@ mod tests {
         assert_eq!(replay, world);
     }
 
+    /// The two tokens are literals, not found by a predicate: the claim is
+    /// that the seed of a token reaches the draws of its world, and a
+    /// predicate on those draws would restate it. If a change of the draws
+    /// makes these two worlds behave the same, take another pair: the
+    /// claim stands.
     #[test]
     fn worlds_of_different_tokens_differ() {
         let registry = Registry::default();

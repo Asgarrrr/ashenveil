@@ -9,12 +9,210 @@ use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::thread;
 use std::time::Duration;
 
+use ash_core::entity::EntityId;
+use ash_core::tile::TilePosition;
 use ash_protocol::message::{Action, ClientMessage, Direction, ResumeToken, ServerMessage};
+use ash_sim::perception::{ChangeKind, Outcome};
+use ash_sim::world::World;
 use tungstenite::{Message, WebSocket};
 
 use Direction::{East, North, NorthWest, South, SouthEast};
 
+#[path = "websocket/action.rs"]
+mod action;
+#[path = "websocket/strike.rs"]
+mod strike;
+#[path = "websocket/token.rs"]
+mod token;
+
 type Socket = WebSocket<TcpStream>;
+
+/// The entities of the skeleton world, in their order of creation (F2).
+const CHARACTER: EntityId = EntityId::new(0);
+const HOSTILE: EntityId = EntityId::new(1);
+const NEUTRAL: EntityId = EntityId::new(2);
+
+/// `world` after each of `commands` it accepts.
+fn played(mut world: World, commands: &[Action]) -> World {
+    for &command in commands {
+        // A refused command advances nothing, as on the server (R10).
+        let _ = world.submit(action::to_sim(command));
+    }
+    world
+}
+
+/// The time and the outcome of each act of `entity` on `world`.
+fn acts(world: &World, entity: EntityId) -> Vec<(u64, Outcome)> {
+    world
+        .perceived_changes()
+        .iter()
+        .filter(|change| change.entity == entity)
+        .filter_map(|change| match change.kind {
+            ChangeKind::Act(outcome) => Some((change.time.units(), outcome)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Whether `entity` stands next to the character of `world`.
+fn next_to_the_character(world: &World, entity: EntityId) -> bool {
+    let (from, to): (TilePosition, TilePosition) =
+        (world.position(CHARACTER), world.position(entity));
+    from.x.abs_diff(to.x).max(from.y.abs_diff(to.y)) == 1
+}
+
+/// The commands of the walk fixture, before a second connection takes the
+/// controller.
+const WALK: [Action; 4] = [
+    Action::Move(East),
+    Action::Move(North),
+    Action::Wait,
+    Action::Move(SouthEast),
+];
+
+/// The token of the walk fixture: the character steps east, north is a
+/// wall, it waits, then steps southeast; a creature bumps into it on the
+/// way (A13), and one creature stands next to it at the end. A predicate on
+/// the run (ADR 0006, Consequences).
+fn walk_token() -> ResumeToken {
+    token::token_where(|seed| {
+        let world = played(World::skeleton(seed), &WALK);
+        let character = acts(&world, CHARACTER);
+        let bumps = |creature| {
+            acts(&world, creature)
+                .iter()
+                .any(|&(_, outcome)| outcome == Outcome::Bumped(CHARACTER))
+        };
+        character.iter().map(|&(_, outcome)| outcome).eq([
+            Outcome::Stepped(East),
+            Outcome::Waited,
+            Outcome::Stepped(SouthEast),
+        ]) && (bumps(HOSTILE) || bumps(NEUTRAL))
+            && [HOSTILE, NEUTRAL]
+                .iter()
+                .filter(|&&creature| next_to_the_character(&world, creature))
+                .count()
+                == 1
+    })
+}
+
+/// Two steps southeast, toward the neutral creature.
+const TWO_STEPS: [Action; 2] = [Action::Move(SouthEast), Action::Move(SouthEast)];
+
+/// The token of the bump and attack fixtures, one world. After two steps,
+/// a move northwest bumps into the neutral creature (R13, A2): the first
+/// bump of its recording. An attack there instead is the only attack
+/// offered (A3) and the first strike of its recording; it hits and makes
+/// the creature hostile (A4), the creature strikes the character (A13),
+/// then a second attack misses. A predicate on the run (ADR 0006,
+/// Consequences).
+fn bump_and_attack_token() -> ResumeToken {
+    token::token_where(|seed| {
+        let outcomes = |world: &World| -> Vec<Outcome> {
+            acts(world, CHARACTER)
+                .into_iter()
+                .map(|(_, outcome)| outcome)
+                .collect()
+        };
+        // The entity and the outcome of the first act of `world` that
+        // `found` accepts.
+        let first = |world: &World, found: fn(Outcome) -> bool| {
+            world
+                .perceived_changes()
+                .iter()
+                .find_map(|change| match change.kind {
+                    ChangeKind::Act(outcome) if found(outcome) => Some((change.entity, outcome)),
+                    _ => None,
+                })
+        };
+        let stepped = [Outcome::Stepped(SouthEast); 2];
+        let before = played(World::skeleton(seed), &TWO_STEPS);
+        let bumped = played(before.clone(), &[Action::Move(NorthWest)]);
+        let attacks: Vec<Action> = before
+            .offers()
+            .into_iter()
+            .map(|offer| action::to_wire(offer.action))
+            .filter(|action| matches!(action, Action::Attack(_)))
+            .collect();
+        let attack = Action::Attack(NorthWest);
+        let attacked = played(before, &[attack, attack]);
+        outcomes(&bumped) == [stepped[0], stepped[1], Outcome::Bumped(NEUTRAL)]
+            && first(&bumped, |outcome| matches!(outcome, Outcome::Bumped(_)))
+                == Some((CHARACTER, Outcome::Bumped(NEUTRAL)))
+            && first(&attacked, |outcome| {
+                matches!(outcome, Outcome::Hit(_) | Outcome::Missed(_))
+            }) == Some((CHARACTER, Outcome::Hit(NEUTRAL)))
+            && attacks == [attack]
+            && outcomes(&attacked)
+                == [
+                    stepped[0],
+                    stepped[1],
+                    Outcome::Hit(NEUTRAL),
+                    Outcome::Missed(NEUTRAL),
+                ]
+            && acts(&attacked, NEUTRAL).iter().any(|&(_, outcome)| {
+                matches!(
+                    outcome,
+                    Outcome::Hit(CHARACTER) | Outcome::Missed(CHARACTER)
+                )
+            })
+    })
+}
+
+/// The commands of the death fixture: two steps toward the hostile
+/// creature, two attacks on it, then a step onto its tile.
+const DEATH: [Action; 5] = [
+    Action::Move(East),
+    Action::Move(SouthEast),
+    Action::Attack(SouthEast),
+    Action::Attack(SouthEast),
+    Action::Move(SouthEast),
+];
+
+/// The token of the death fixture: both attacks hit the hostile creature,
+/// the second kills it (A8), it strikes the character in between (A13),
+/// then the character steps onto the tile it left, next to the neutral
+/// creature. A predicate on the run (ADR 0006, Consequences).
+fn death_token() -> ResumeToken {
+    token::token_where(|seed| {
+        let world = played(World::skeleton(seed), &DEATH);
+        let character: Vec<Outcome> = acts(&world, CHARACTER)
+            .into_iter()
+            .map(|(_, outcome)| outcome)
+            .collect();
+        character
+            == [
+                Outcome::Stepped(East),
+                Outcome::Stepped(SouthEast),
+                Outcome::Hit(HOSTILE),
+                Outcome::Hit(HOSTILE),
+                Outcome::Stepped(SouthEast),
+            ]
+            && acts(&world, HOSTILE).iter().any(|&(time, outcome)| {
+                (200..300).contains(&time)
+                    && matches!(
+                        outcome,
+                        Outcome::Hit(CHARACTER) | Outcome::Missed(CHARACTER)
+                    )
+            })
+            && next_to_the_character(&world, NEUTRAL)
+    })
+}
+
+/// The token of the stranger fixture, on the test entry: the second
+/// character strikes once each 100 while the client's character waits.
+/// Its first nine strikes hit, hit, miss, miss, miss, hit, miss, hit, hit
+/// (A6): the client's character falls to 7, 4, then 1 hit point at 0, 100
+/// and 500, dies at 700, and its stranger falls to 7 at its arrival.
+fn stranger_token() -> ResumeToken {
+    let second = EntityId::new(1);
+    let pattern = [true, true, false, false, false, true, false, true, true];
+    token::token_where(|seed| {
+        (0..)
+            .zip(pattern)
+            .all(|(index, hits)| strike::strikes(seed, second, index) == hits)
+    })
+}
 
 fn start_server() -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a free local port");
@@ -114,54 +312,43 @@ fn fixture(name: &str) -> Vec<String> {
 }
 
 // The fixtures do not hold the Hello: each token below is the one its
-// recording used. To re-record after a deliberate change, paste the left side
-// of the failing `assert_eq!` into the fixture file: it prints valid JSON.
+// recording used, found by the predicate of its fixture. To re-record after
+// a deliberate change, paste the left side of the failing `assert_eq!` into
+// the fixture file: it prints valid JSON.
 
 #[test]
 fn the_walk_fixture_is_what_the_server_sends() {
-    const TOKEN: ResumeToken = ResumeToken(6);
+    let token = walk_token();
     let address = start_server();
-    let mut socket = connect(address, TOKEN);
-    let mut messages = record(
-        &mut socket,
-        &[
-            Action::Move(East),
-            Action::Move(North),
-            Action::Wait,
-            Action::Move(SouthEast),
-        ],
-    );
-    let _newer = connect(address, TOKEN);
+    let mut socket = connect(address, token);
+    let mut messages = record(&mut socket, &WALK);
+    let _newer = connect(address, token);
     messages.push(receive(&mut socket));
     assert_eq!(hex(&messages), fixture("walk.json"));
 }
 
 #[test]
 fn the_bump_fixture_is_what_the_server_sends() {
-    const TOKEN: ResumeToken = ResumeToken(19);
+    let token = bump_and_attack_token();
     let address = start_server();
-    let mut socket = connect(address, TOKEN);
+    let mut socket = connect(address, token);
     let messages = record(
         &mut socket,
-        &[
-            Action::Move(SouthEast),
-            Action::Move(SouthEast),
-            Action::Move(NorthWest),
-        ],
+        &[TWO_STEPS[0], TWO_STEPS[1], Action::Move(NorthWest)],
     );
     assert_eq!(hex(&messages), fixture("bump.json"));
 }
 
 #[test]
 fn the_attack_fixture_is_what_the_server_sends() {
-    const TOKEN: ResumeToken = ResumeToken(19);
+    let token = bump_and_attack_token();
     let address = start_server();
-    let mut socket = connect(address, TOKEN);
+    let mut socket = connect(address, token);
     let messages = record(
         &mut socket,
         &[
-            Action::Move(SouthEast),
-            Action::Move(SouthEast),
+            TWO_STEPS[0],
+            TWO_STEPS[1],
             Action::Attack(NorthWest),
             Action::Attack(NorthWest),
         ],
@@ -171,29 +358,20 @@ fn the_attack_fixture_is_what_the_server_sends() {
 
 #[test]
 fn the_death_fixture_is_what_the_server_sends() {
-    const TOKEN: ResumeToken = ResumeToken(15);
+    let token = death_token();
     let address = start_server();
-    let mut socket = connect(address, TOKEN);
-    let messages = record(
-        &mut socket,
-        &[
-            Action::Move(East),
-            Action::Move(SouthEast),
-            Action::Attack(SouthEast),
-            Action::Attack(SouthEast),
-            Action::Move(SouthEast),
-        ],
-    );
+    let mut socket = connect(address, token);
+    let messages = record(&mut socket, &DEATH);
     assert_eq!(hex(&messages), fixture("death.json"));
 }
 
 #[test]
 fn the_stranger_fixture_is_what_the_server_sends() {
-    const TOKEN: ResumeToken = ResumeToken(0x0003_0004);
+    let token = stranger_token();
     // On this world, the fourth hit lands after the fourteenth wait.
     const WAITS: usize = 14;
-    let address = start_struck_server(TOKEN);
-    let mut socket = connect(address, TOKEN);
+    let address = start_struck_server(token);
+    let mut socket = connect(address, token);
     let mut commands = vec![Action::Wait; WAITS];
     commands.push(Action::Move(South));
     let messages = record(&mut socket, &commands);

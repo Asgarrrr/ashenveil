@@ -190,6 +190,7 @@ mod tests {
     #[test]
     fn a_command_while_the_world_awaits_another_entity_is_refused() {
         let (mut world, character, _) = world_awaiting_another_player();
+        // The claims hold on every seed: the character is the first entity.
         let hosted = Registry::default().world(ResumeToken(1));
         assert_eq!(hosted.character, character);
         let before = world.clone();

@@ -4,8 +4,8 @@
 use alloc::vec::Vec;
 use core::num::NonZeroU64;
 
+use ash_core::draw::Draws;
 use ash_core::entity::{EntityId, Speed};
-use ash_core::rng::Rng;
 use ash_core::tile::TilePosition;
 use ash_core::time::Time;
 
@@ -18,9 +18,10 @@ use crate::perception::PerceivedChange;
 pub(crate) struct Effects {
     /// Written in this order.
     pub(crate) in_order: Vec<Effect>,
-    /// The RNG state after every draw that led to these effects: the
-    /// world's own when nothing drew.
-    pub(crate) rng_after: Rng,
+    /// The handle of the subject whose turn drew for these effects, with
+    /// the counts it consumed (ADR 0006, clause 5). `None` when nothing could
+    /// draw.
+    pub(crate) draws: Option<Draws>,
 }
 
 /// One change to the world.

@@ -15,7 +15,6 @@
 //! ```
 
 use ash_core::entity::{EntityId, Speed};
-use ash_core::rng::Rng;
 use ash_core::tile::{Direction, TilePosition};
 use ash_core::time::{ActionCost, Time};
 use ash_sim::action::{Action, Offer};
@@ -28,6 +27,14 @@ use ash_sim::perception::{
 };
 use ash_sim::world::World;
 
+#[path = "draw/seed.rs"]
+mod seed;
+#[path = "draw/strike.rs"]
+mod strike;
+
+use seed::seed_where;
+use strike::strikes;
+
 /// Turns after which a fight that has not ended fails.
 const MOST_TURNS: usize = 2_000;
 
@@ -38,18 +45,16 @@ fn at(x: u32, y: u32) -> TilePosition {
     TilePosition { x, y, z: 0 }
 }
 
-/// A6: whether each successive draw of a world seeded with `seed` makes a
-/// strike hit.
-fn strikes(seed: u64) -> impl Iterator<Item = bool> {
-    let mut rng = Rng::new(seed);
-    core::iter::repeat_with(move || rng.next_u64() % 100 < 70)
+/// The first seed whose first `hits` strikes of `striker` all hit.
+fn seed_of_hits(striker: EntityId, hits: u64) -> u64 {
+    seed_where(|seed| (0..hits).all(|index| strikes(seed, striker, index)))
 }
 
-/// The first seed whose first `hits` strikes all hit.
-fn seed_of_hits(hits: usize) -> u64 {
-    (0..1_000)
-        .find(|&seed| strikes(seed).take(hits).all(|hit| hit))
-        .expect("a seed of consecutive hits")
+/// The world, its victim and its striker that `build` makes from the first
+/// seed whose first four strikes of that striker all hit.
+fn on_four_hits(build: impl Fn(u64) -> (World, EntityId, EntityId)) -> (World, EntityId, EntityId) {
+    let (_, _, striker) = build(0);
+    build(seed_of_hits(striker, 4))
 }
 
 /// The entities whose death the characters perceived, in order.
@@ -96,19 +101,27 @@ fn unhurt_character(entity: EntityId, position: TilePosition) -> PerceivedEntity
 }
 
 /// Submits `choose` for the awaited entity, turn after turn, until `done`.
-fn play(
+fn play(world: &mut World, choose: impl FnMut(&World) -> Action, done: impl Fn(&World) -> bool) {
+    assert!(
+        play_at_most(world, choose, done),
+        "not done after {MOST_TURNS} turns"
+    );
+}
+
+/// `play` for `MOST_TURNS` turns at most: whether `done` came.
+fn play_at_most(
     world: &mut World,
     mut choose: impl FnMut(&World) -> Action,
     done: impl Fn(&World) -> bool,
-) {
+) -> bool {
     for _ in 0..MOST_TURNS {
         if done(world) {
-            return;
+            return true;
         }
         let action = choose(world);
         assert_eq!(world.submit(action), Ok(()), "{action:?}");
     }
-    panic!("not done after {MOST_TURNS} turns");
+    false
 }
 
 /// D18, D19: every character waits, turn after turn, until the stranger of
@@ -163,7 +176,7 @@ fn duel(seed: u64) -> Duel {
 #[test]
 fn a_character_struck_to_death_leaves_a_character_corpse_and_a_stranger_on_the_start_tile() {
     // The four strikes of the striker hit: 10, 7, 4, 1, then 0 hit points.
-    let seed = seed_of_hits(4);
+    let seed = seed_of_hits(duel(0).striker, 4);
     let Duel {
         mut world,
         victim,
@@ -271,7 +284,7 @@ fn the_entities_due_at_the_time_of_the_arrival_act_before_the_stranger() {
     // The first character strikes at speed 2, for 50. The victim, east of
     // it, bumps into it for 100. A third character waits for 50. All are due
     // at time zero in creation order (R8).
-    let seed = seed_of_hits(4);
+    let seed = seed_of_hits(World::new(0, Speed::new(2)).awaited(), 4);
     let mut world = World::new(seed, Speed::new(2));
     let striker = world.awaited();
     let victim = world.create_entity(Speed::new(1), at(2, 1), Controller::Player);
@@ -343,7 +356,7 @@ fn with_no_other_entity_due_at_the_time_of_the_arrival_the_world_awaits_the_stra
     // The striker strikes at speed 2, for 50. The victim, east of it, bumps
     // into it for 100. After the fourth hit, at 150, the striker and the
     // entry of the victim are both due at 200.
-    let seed = seed_of_hits(4);
+    let seed = seed_of_hits(World::new(0, Speed::new(2)).awaited(), 4);
     let mut world = World::new(seed, Speed::new(2));
     let striker = world.awaited();
     let victim = world.create_entity(Speed::new(1), at(2, 1), Controller::Player);
@@ -399,10 +412,12 @@ fn with_no_other_entity_due_at_the_time_of_the_arrival_the_world_awaits_the_stra
 #[test]
 fn a_stranger_has_the_speed_of_a_character_whatever_the_speed_of_the_dead_or_the_striker() {
     // The victim and the striker both have speed 2.
-    let seed = seed_of_hits(4);
-    let mut world = World::new(seed, Speed::new(2));
-    let victim = world.awaited();
-    let striker = world.create_entity(Speed::new(2), at(2, 1), Controller::Player);
+    let (mut world, victim, striker) = on_four_hits(|seed| {
+        let mut world = World::new(seed, Speed::new(2));
+        let victim = world.awaited();
+        let striker = world.create_entity(Speed::new(2), at(2, 1), Controller::Player);
+        (world, victim, striker)
+    });
 
     strike_to_death(&mut world, striker, Direction::West, victim);
     through_the_ellipsis(&mut world, victim);
@@ -433,6 +448,7 @@ struct Crowd {
     victim: EntityId,
     striker: EntityId,
     west_of_first: EntityId,
+    east_of_first: EntityId,
     north_of_second: EntityId,
     west_of_third: EntityId,
     first: EntityId,
@@ -450,7 +466,7 @@ fn crowd(seed: u64) -> Crowd {
     let striker = character(&mut world, 2, 1);
     let west_of_first = character(&mut world, 4, 1);
     let first = creature(&mut world, 5, 1);
-    character(&mut world, 6, 1);
+    let east_of_first = character(&mut world, 6, 1);
     let north_of_second = character(&mut world, 7, 2);
     let second = creature(&mut world, 7, 3);
     let third = creature(&mut world, 7, 4);
@@ -460,6 +476,7 @@ fn crowd(seed: u64) -> Crowd {
         victim,
         striker,
         west_of_first,
+        east_of_first,
         north_of_second,
         west_of_third,
         first,
@@ -479,31 +496,35 @@ fn with_death(mut before: Snapshot, victim: EntityId, tile: TilePosition) -> Sna
     before
 }
 
-#[test]
-fn the_death_of_a_character_changes_nothing_else() {
-    let seed = 7;
+/// What each character perceived just before the last strike of the
+/// striker, and the count of perceived changes then.
+type Before = (Vec<(EntityId, Snapshot)>, usize);
+
+/// The crowd of `seed`, played up to the death of the victim. `None` when
+/// the victim still lives after `MOST_TURNS` turns.
+///
+/// Before the death, the world holds an earlier corpse, a wounded
+/// character, a wounded hostile creature and an untouched neutral one: the
+/// victim hits the striker once, a character kills the first creature, and
+/// another hits the second creature once (A4, A6). Then the striker strikes
+/// the victim.
+fn crowd_to_the_death(seed: u64) -> Option<(Crowd, Before)> {
+    let mut crowd = crowd(seed);
     let Crowd {
-        mut world,
         victim,
         striker,
         west_of_first,
         north_of_second,
-        west_of_third,
         first,
         second,
-        third,
-    } = crowd(seed);
+        ..
+    } = crowd;
     let living = |world: &World, entity| !deaths(world).contains(&entity);
     let struck = |world: &World, by, target| {
         world.perceived_changes().iter().any(|change| {
             (change.entity, change.kind) == (by, ChangeKind::Act(Outcome::Hit(target)))
         })
     };
-
-    // Before the death, the world holds an earlier corpse, a wounded
-    // character, a wounded hostile creature and an untouched neutral one:
-    // the victim hits the striker once, a character kills the first
-    // creature, and another hits the second creature once (A4, A6).
     let ready = |world: &World| {
         struck(world, victim, striker)
             && !living(world, first)
@@ -511,8 +532,8 @@ fn the_death_of_a_character_changes_nothing_else() {
     };
     let mut before = Vec::new();
     let mut seen = 0;
-    play(
-        &mut world,
+    let died = play_at_most(
+        &mut crowd.world,
         |world| {
             let awaited = world.awaited();
             if (awaited == victim && !struck(world, victim, striker))
@@ -543,6 +564,78 @@ fn the_death_of_a_character_changes_nothing_else() {
         },
         |world| !living(world, victim),
     );
+    died.then_some((crowd, (before, seen)))
+}
+
+/// The first seed whose crowd run is the scenario of the test below: a
+/// predicate on the run. The hostile creature kills the characters north of
+/// it and west of the third creature before the victim dies, then every
+/// other character of the crowd, and the strangers of those three outlive
+/// the ellipsis. At each arrival, no entity but a stranger holds one of the
+/// three tiles nearest the start tile: the arrivals choose among free tiles
+/// (D8).
+fn crowd_seed() -> u64 {
+    let nearest = [START, at(2, 1), at(1, 2)];
+    seed_where(|seed| {
+        let Some((mut crowd, _)) = crowd_to_the_death(seed) else {
+            return false;
+        };
+        let killed = [crowd.north_of_second, crowd.west_of_third, crowd.victim];
+        if deaths(&crowd.world) != [crowd.first, killed[0], killed[1], killed[2]] {
+            return false;
+        }
+        let holders = [crowd.striker, crowd.second, crowd.third];
+        while crowd.world.stranger_of(crowd.victim).is_none() {
+            let seen = crowd.world.perceived_changes().len();
+            assert_eq!(crowd.world.submit(Action::Wait), Ok(()));
+            let arrived = crowd.world.perceived_changes()[seen..]
+                .iter()
+                .any(|change| matches!(change.kind, ChangeKind::Arrival(_)));
+            let held = holders.iter().any(|&holder| {
+                crowd.world.is_embodied(holder) && nearest.contains(&crowd.world.position(holder))
+            });
+            if arrived && held {
+                return false;
+            }
+        }
+        let [Some(north), Some(west), Some(last)] =
+            killed.map(|dead| crowd.world.stranger_of(dead))
+        else {
+            return false;
+        };
+        let crowd_characters = [
+            crowd.victim,
+            crowd.striker,
+            crowd.west_of_first,
+            crowd.east_of_first,
+            crowd.north_of_second,
+            crowd.west_of_third,
+        ];
+        !crowd_characters
+            .into_iter()
+            .any(|character| crowd.world.is_embodied(character))
+            && [north, west, last]
+                .into_iter()
+                .all(|stranger| crowd.world.is_embodied(stranger))
+    })
+}
+
+#[test]
+fn the_death_of_a_character_changes_nothing_else() {
+    let (
+        Crowd {
+            mut world,
+            victim,
+            striker,
+            north_of_second,
+            west_of_third,
+            first,
+            second,
+            third,
+            ..
+        },
+        (before, seen),
+    ) = crowd_to_the_death(crowd_seed()).expect("the victim dies");
     let time = world.perceived_changes()[seen].time;
 
     // The lethal hit and the death, then only the waits of the walled-in
@@ -673,12 +766,15 @@ fn the_stranger_takes_the_nearest_free_floor_tile_in_row_order() {
     for held in 0..=held_around_the_start.len() {
         // The first character holds the start tile. The victim dies far
         // from it, south of the striker.
-        let mut world = World::new(seed_of_hits(4), Speed::new(1));
-        for &tile in &held_around_the_start[..held] {
-            world.create_entity(Speed::new(1), tile, Controller::Player);
-        }
-        let victim = world.create_entity(Speed::new(1), at(4, 4), Controller::Player);
-        let striker = world.create_entity(Speed::new(1), at(4, 3), Controller::Player);
+        let (mut world, victim, striker) = on_four_hits(|seed| {
+            let mut world = World::new(seed, Speed::new(1));
+            for &tile in &held_around_the_start[..held] {
+                world.create_entity(Speed::new(1), tile, Controller::Player);
+            }
+            let victim = world.create_entity(Speed::new(1), at(4, 4), Controller::Player);
+            let striker = world.create_entity(Speed::new(1), at(4, 3), Controller::Player);
+            (world, victim, striker)
+        });
 
         strike_to_death(&mut world, striker, Direction::South, victim);
         through_the_ellipsis(&mut world, victim);
@@ -703,9 +799,12 @@ fn the_stranger_takes_the_tile_of_the_death_when_it_is_the_nearest_free_one() {
     // The first character holds the start tile. The victim stands east of
     // it, the first tile one move away in row order, and is struck from
     // the east.
-    let mut world = World::new(seed_of_hits(4), Speed::new(1));
-    let victim = world.create_entity(Speed::new(1), at(2, 1), Controller::Player);
-    let striker = world.create_entity(Speed::new(1), at(3, 1), Controller::Player);
+    let (mut world, victim, striker) = on_four_hits(|seed| {
+        let mut world = World::new(seed, Speed::new(1));
+        let victim = world.create_entity(Speed::new(1), at(2, 1), Controller::Player);
+        let striker = world.create_entity(Speed::new(1), at(3, 1), Controller::Player);
+        (world, victim, striker)
+    });
 
     strike_to_death(&mut world, striker, Direction::West, victim);
     through_the_ellipsis(&mut world, victim);
@@ -721,10 +820,13 @@ fn the_stranger_arrives_on_the_start_tile_after_the_first_character_walked_away(
     // From (3, 1), the first free tile one move away in row order would be
     // (2, 1).
     let away = at(3, 1);
-    let mut world = World::new(seed_of_hits(4), Speed::new(1));
+    let (mut world, victim, striker) = on_four_hits(|seed| {
+        let mut world = World::new(seed, Speed::new(1));
+        let victim = world.create_entity(Speed::new(1), at(4, 4), Controller::Player);
+        let striker = world.create_entity(Speed::new(1), at(4, 3), Controller::Player);
+        (world, victim, striker)
+    });
     let first = world.awaited();
-    let victim = world.create_entity(Speed::new(1), at(4, 4), Controller::Player);
-    let striker = world.create_entity(Speed::new(1), at(4, 3), Controller::Player);
 
     play(
         &mut world,
@@ -773,12 +875,15 @@ fn the_stranger_takes_the_tile_fewest_moves_away_not_the_nearest_in_a_straight_l
         at(5, 4),
         at(6, 4),
     ];
-    let mut world = World::new(seed_of_hits(4), Speed::new(1));
-    for tile in within_five_moves {
-        world.create_entity(Speed::new(1), tile, Controller::Player);
-    }
-    let striker = world.create_entity(Speed::new(1), at(7, 2), Controller::Player);
-    let victim = world.create_entity(Speed::new(1), at(7, 3), Controller::Player);
+    let (mut world, victim, striker) = on_four_hits(|seed| {
+        let mut world = World::new(seed, Speed::new(1));
+        for tile in within_five_moves {
+            world.create_entity(Speed::new(1), tile, Controller::Player);
+        }
+        let striker = world.create_entity(Speed::new(1), at(7, 2), Controller::Player);
+        let victim = world.create_entity(Speed::new(1), at(7, 3), Controller::Player);
+        (world, victim, striker)
+    });
 
     strike_to_death(&mut world, striker, Direction::South, victim);
     through_the_ellipsis(&mut world, victim);
@@ -792,7 +897,7 @@ fn the_stranger_takes_the_tile_fewest_moves_away_not_the_nearest_in_a_straight_l
 
 #[test]
 fn a_stranger_dies_in_turn_and_a_second_stranger_arrives() {
-    let seed = seed_of_hits(4);
+    let seed = seed_of_hits(duel(0).striker, 4);
     let run = || {
         let Duel {
             mut world,

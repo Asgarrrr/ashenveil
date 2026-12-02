@@ -15,6 +15,7 @@ use ash_protocol::message::{
     Action, ChangeKind, ClientMessage, Direction, Disposition, Outcome, PerceivedChange,
     ResumeToken, ServerMessage, Snapshot,
 };
+use ash_sim::perception::{ChangeKind as SimKind, Outcome as SimOutcome};
 use ash_sim::world::World;
 use tungstenite::{Message, WebSocket};
 
@@ -22,11 +23,10 @@ use tungstenite::{Message, WebSocket};
 mod action;
 #[path = "websocket/change.rs"]
 mod change;
+#[path = "websocket/token.rs"]
+mod token;
 
 type Socket = WebSocket<TcpStream>;
-
-/// The token of the web fixture `attack.json`.
-const TOKEN: ResumeToken = ResumeToken(19);
 
 /// Two steps toward the neutral creature, then an attack on it.
 const COMMANDS: [Action; 3] = [
@@ -35,6 +35,33 @@ const COMMANDS: [Action; 3] = [
     Action::Attack(Direction::NorthWest),
 ];
 
+/// The play of the test on the skeleton world of `seed`: `COMMANDS`.
+/// Returns the neutral creature when the simulation accepts each of them
+/// and the attack strikes it; `None` otherwise.
+fn play(seed: u64) -> Option<EntityId> {
+    let mut world = World::skeleton(seed);
+    let character = world.awaited();
+    let neutral = EntityId::new(2);
+    let accepted = COMMANDS
+        .into_iter()
+        .all(|action| world.submit(action::to_sim(action)).is_ok());
+    let struck = world.perceived_changes().iter().any(|change| {
+        change.entity == character
+            && matches!(
+                change.kind,
+                SimKind::Act(SimOutcome::Hit(target) | SimOutcome::Missed(target))
+                    if target == neutral
+            )
+    });
+    (accepted && struck).then_some(neutral)
+}
+
+/// The token of a world where `play` holds: a predicate on the run (ADR
+/// 0006, Consequences).
+fn token() -> ResumeToken {
+    token::token_where(|seed| play(seed).is_some())
+}
+
 fn start_server() -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a free local port");
     let address = listener.local_addr().expect("a bound address");
@@ -42,9 +69,9 @@ fn start_server() -> SocketAddr {
     address
 }
 
-/// Connects with `TOKEN`, having received `received` perceived changes of
+/// Connects with `token`, having received `received` perceived changes of
 /// its world.
-fn connect(address: SocketAddr, received: u64) -> Socket {
+fn connect(address: SocketAddr, token: ResumeToken, received: u64) -> Socket {
     let stream = TcpStream::connect(address).expect("the server accepts");
     // A missing reply fails the test instead of hanging it.
     stream
@@ -52,13 +79,7 @@ fn connect(address: SocketAddr, received: u64) -> Socket {
         .expect("a read timeout");
     let (mut socket, _) =
         tungstenite::client(format!("ws://{address}/"), stream).expect("a WebSocket handshake");
-    send(
-        &mut socket,
-        ClientMessage::Hello {
-            token: TOKEN,
-            received,
-        },
-    );
+    send(&mut socket, ClientMessage::Hello { token, received });
     socket
 }
 
@@ -106,9 +127,12 @@ fn disposition(message: Option<ServerMessage>, creature: EntityId) -> Option<Dis
 #[test]
 fn the_change_of_disposition_reaches_the_client_and_a_later_snapshot_shows_it() {
     let address = start_server();
-    let mut replay = World::skeleton(ash_server::world_seed(TOKEN));
+    let token = token();
+    let seed = ash_server::world_seed(token);
+    let struck = play(seed).expect("the world of the token plays the test");
+    let mut replay = World::skeleton(seed);
     let character = replay.awaited();
-    let mut socket = connect(address, 0);
+    let mut socket = connect(address, token, 0);
 
     let Some(ServerMessage::Snapshot(first)) = receive(&mut socket) else {
         panic!("expected the first snapshot");
@@ -119,6 +143,7 @@ fn the_change_of_disposition_reaches_the_client_and_a_later_snapshot_shows_it() 
         .find(|perceived| perceived.disposition == Some(Disposition::Neutral))
         .map(|perceived| perceived.entity)
         .expect("the world holds a neutral creature");
+    assert_eq!(neutral, struck);
 
     let mut received = Vec::new();
     let mut reply = Vec::new();
@@ -190,7 +215,7 @@ fn the_change_of_disposition_reaches_the_client_and_a_later_snapshot_shows_it() 
     // creature as hostile (A4, R16).
     let count = u64::try_from(received.len()).expect("a small count");
     for held in [0, count] {
-        let mut socket = connect(address, held);
+        let mut socket = connect(address, token, held);
         let (changes, snapshot) = receive_turn(&mut socket);
         let skipped = usize::try_from(held).expect("a small count");
         assert_eq!(changes, received[skipped..], "{held} changes held");

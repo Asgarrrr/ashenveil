@@ -21,12 +21,13 @@ use ash_sim::death::Died;
 use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange, PerceivedCorpse};
 use ash_sim::world::World;
 
-/// A seed where the character kills the hostile creature of the skeleton
-/// world before the creature kills it, and can then step onto its tile.
-const SKELETON_SEED: u64 = 1;
+#[path = "draw/seed.rs"]
+mod seed;
+#[path = "draw/strike.rs"]
+mod strike;
 
-/// The seed of the passage worlds.
-const SEED: u64 = 0;
+use seed::seed_where;
+use strike::strikes;
 
 /// Turns after which a fight that has not ended fails.
 const MOST_TURNS: usize = 2_000;
@@ -115,14 +116,23 @@ fn assert_replays(run: &World, setup: impl Fn() -> World, viewer: EntityId) {
 
 #[test]
 fn the_killed_hostile_creature_leaves_its_corpse_where_it_died_and_a_move_onto_it_is_a_step() {
-    let mut world = World::skeleton(SKELETON_SEED);
-    let character = world.awaited();
-    let hostile = perception::snapshot(&world, character)
-        .entities
-        .iter()
-        .find(|perceived| perceived.disposition == Some(Disposition::Hostile))
-        .map(|perceived| perceived.entity)
-        .expect("the skeleton world holds a hostile creature");
+    let hostile_of = |world: &World| {
+        perception::snapshot(world, world.awaited())
+            .entities
+            .iter()
+            .find(|perceived| perceived.disposition == Some(Disposition::Hostile))
+            .map(|perceived| perceived.entity)
+            .expect("the skeleton world holds a hostile creature")
+    };
+    // A6: the first two strikes of the character hit and kill the creature.
+    // The first strike of the creature misses: of its at most four strikes
+    // before then, three hit at most, and leave the character alive.
+    let start = World::skeleton(0);
+    let (character, hostile) = (start.awaited(), hostile_of(&start));
+    let seed = seed_where(|seed| {
+        strikes(seed, character, 0) && strikes(seed, character, 1) && !strikes(seed, hostile, 0)
+    });
+    let mut world = World::skeleton(seed);
     assert_eq!(corpses(&world, character), []);
 
     // The character strikes the creature until it dies. The tile of the
@@ -173,7 +183,7 @@ fn the_killed_hostile_creature_leaves_its_corpse_where_it_died_and_a_move_onto_i
         [creature_corpse(hostile, died_at)]
     );
 
-    assert_replays(&world, || World::skeleton(SKELETON_SEED), character);
+    assert_replays(&world, || World::skeleton(seed), character);
 }
 
 /// The narrow passage at (7, 3) holds the first creature. A wall stands on
@@ -211,32 +221,50 @@ fn passage(seed: u64) -> Passage {
     }
 }
 
-#[test]
-fn two_deaths_on_one_tile_leave_two_corpses_in_the_order_of_the_deaths() {
+/// The passage of `seed`, after the hunter struck south whenever a creature
+/// stood in the passage, and every other character waited, until two
+/// deaths or `MOST_TURNS` turns.
+fn hunt_in_passage(seed: u64) -> Passage {
+    let mut cast = passage(seed);
     let Passage {
-        mut world,
-        watcher,
         hunter,
         first,
         second,
-    } = passage(SEED);
-
-    // The hunter strikes south whenever a creature stands in the passage;
-    // every other character waits. So both creatures die there.
+        ..
+    } = cast;
     for _ in 0..MOST_TURNS {
-        if deaths(&world).len() == 2 {
+        if deaths(&cast.world).len() == 2 {
             break;
         }
         let in_passage = [first, second]
             .into_iter()
-            .any(|creature| standing(&world, creature) == Some(PASSAGE));
-        let action = if world.awaited() == hunter && in_passage {
+            .any(|creature| standing(&cast.world, creature) == Some(PASSAGE));
+        let action = if cast.world.awaited() == hunter && in_passage {
             Action::Attack(Direction::South)
         } else {
             Action::Wait
         };
-        assert_eq!(world.submit(action), Ok(()), "{action:?}");
+        assert_eq!(cast.world.submit(action), Ok(()), "{action:?}");
     }
+    cast
+}
+
+#[test]
+fn two_deaths_on_one_tile_leave_two_corpses_in_the_order_of_the_deaths() {
+    // The first seed where the hostile creature does not kill the hunter: a
+    // predicate on the run.
+    let seed = seed_where(|seed| {
+        let cast = hunt_in_passage(seed);
+        cast.world.is_embodied(cast.hunter)
+    });
+    // So both creatures die in the passage.
+    let Passage {
+        world,
+        watcher,
+        first,
+        second,
+        ..
+    } = hunt_in_passage(seed);
     assert_eq!(deaths(&world), [first, second]);
 
     // D2, D3: two corpses on one tile, in the order of the deaths.
@@ -248,7 +276,7 @@ fn two_deaths_on_one_tile_leave_two_corpses_in_the_order_of_the_deaths() {
         ]
     );
 
-    assert_replays(&world, || passage(SEED).world, watcher);
+    assert_replays(&world, || passage(seed).world, watcher);
 }
 
 /// The first creature stands in the corner at (7, 4), the second at (5, 3),
@@ -285,6 +313,26 @@ fn corners(seed: u64) -> Corners {
     }
 }
 
+/// A6: each striker kills its creature with its first two strikes. The
+/// first creature, hostile from the start, misses its two strikes before
+/// it dies, so no character it can reach dies of the second, provoked
+/// later.
+fn corners_seed() -> u64 {
+    let Corners {
+        first_striker,
+        second_striker,
+        first,
+        ..
+    } = corners(0);
+    seed_where(|seed| {
+        [first_striker, second_striker]
+            .into_iter()
+            .all(|striker| strikes(seed, striker, 0) && strikes(seed, striker, 1))
+            && !strikes(seed, first, 0)
+            && !strikes(seed, first, 1)
+    })
+}
+
 #[test]
 fn two_deaths_on_two_tiles_leave_their_corpses_in_the_order_of_the_deaths() {
     let Corners {
@@ -294,7 +342,7 @@ fn two_deaths_on_two_tiles_leave_their_corpses_in_the_order_of_the_deaths() {
         second_striker,
         first,
         second,
-    } = corners(SEED);
+    } = corners(corners_seed());
 
     // One striker strikes south until the first creature dies, then the
     // other strikes east until the second dies. Every other character waits.
@@ -325,5 +373,5 @@ fn two_deaths_on_two_tiles_leave_their_corpses_in_the_order_of_the_deaths() {
         ]
     );
 
-    assert_replays(&world, || corners(SEED).world, watcher);
+    assert_replays(&world, || corners(corners_seed()).world, watcher);
 }

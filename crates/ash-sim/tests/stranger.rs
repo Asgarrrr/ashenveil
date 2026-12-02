@@ -24,6 +24,14 @@ use ash_sim::death::Died;
 use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange, PerceivedCorpse};
 use ash_sim::world::World;
 
+#[path = "draw/seed.rs"]
+mod seed;
+#[path = "draw/strike.rs"]
+mod strike;
+
+use seed::seed_where;
+use strike::strikes;
+
 /// Turns after which a fight that has not ended fails.
 const MOST_TURNS: usize = 2_000;
 
@@ -310,9 +318,24 @@ fn each_stranger_of_a_chain_perceives_from_its_own_arrival_to_its_own_death() {
 /// its striker perceives the condition, and no hit points.
 #[test]
 fn a_stranger_perceives_its_own_hit_points_and_never_its_own_condition() {
-    let mut world = World::new(0, Speed::new(1));
-    let striker = world.awaited();
-    let victim = world.create_entity(Speed::new(1), at(2, 1), Controller::Player);
+    let pair = |seed| {
+        let mut world = World::new(seed, Speed::new(1));
+        let victim = world.create_entity(Speed::new(1), at(2, 1), Controller::Player);
+        (world, victim)
+    };
+    // A6: three of the first four strikes hit and the fifth kills, at 400.
+    // The sixth, on the stranger, misses and the seventh hits.
+    let striker = pair(0).0.awaited();
+    let seed = seed_where(|seed| {
+        (0..4)
+            .filter(|&index| strikes(seed, striker, index))
+            .count()
+            == 3
+            && strikes(seed, striker, 4)
+            && !strikes(seed, striker, 5)
+            && strikes(seed, striker, 6)
+    });
+    let (mut world, victim) = pair(seed);
     strike_to_death(&mut world, striker, Direction::East, victim);
     through_the_ellipsis(&mut world, victim);
     let stranger = stranger_after(&world, victim);

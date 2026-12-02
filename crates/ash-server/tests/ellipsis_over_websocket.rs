@@ -3,15 +3,17 @@
 //!
 //! The client walks the character of the skeleton world, its only
 //! character, to the hostile creature, and waits next to it until it dies.
-//! It plans each command on a replay of the world, which gives every
+//! A play on the simulation plans the commands; the client sends them and
+//! checks each reply against a replay of the world, which gives every
 //! message the server must send.
 
 use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::sync::OnceLock;
 use std::thread;
 use std::time::Duration;
 
-use ash_core::entity::EntityId;
-use ash_core::tile::TilePosition;
+use ash_core::entity::{EntityId, Speed};
+use ash_core::tile::Direction;
 use ash_core::time::Time;
 use ash_protocol::message::{
     Action, ClientMessage, Died, Offer, PerceivedCorpse, PerceivedEntity, ResumeToken,
@@ -26,24 +28,61 @@ use tungstenite::{Message, WebSocket};
 
 #[path = "websocket/action.rs"]
 mod action;
+#[path = "websocket/approach.rs"]
+mod approach;
 #[path = "websocket/change.rs"]
 mod change;
 #[path = "websocket/disposition.rs"]
 mod disposition;
 #[path = "websocket/health.rs"]
 mod health;
+#[path = "websocket/token.rs"]
+mod token;
 
 type Socket = WebSocket<TcpStream>;
-
-/// The token of a world where no entity is due at the arrival, after it,
-/// before the stranger.
-const TOKEN: ResumeToken = ResumeToken(6);
 
 /// D18: a stranger has 10 hit points and a healing time of 1000.
 const ELLIPSIS: u64 = 10_000;
 
 /// The commands after which a character that has not died fails the test.
 const MOST_COMMANDS: usize = 200;
+
+/// The token of a world where the character of the test dies, and no
+/// entity is due at the arrival, after it, before the stranger: the arrival
+/// is the last change its controller perceives. A predicate on the run
+/// (ADR 0006, Consequences).
+fn token() -> ResumeToken {
+    // Each connection of the test names it: the search runs once.
+    static TOKEN: OnceLock<ResumeToken> = OnceLock::new();
+    *TOKEN.get_or_init(|| token::token_where(|seed| play(seed).is_some()))
+}
+
+/// The play of the test on the skeleton world of `seed`: the character
+/// walks to the hostile creature and waits next to it until it dies.
+/// Returns the commands, the last one lethal, when the arrival is the last
+/// change the controller perceives; `None` otherwise.
+fn play(seed: u64) -> Option<Vec<Action>> {
+    let mut world = World::skeleton(seed);
+    let first = world.awaited();
+    let hostile = EntityId::new(1);
+    let mut commands = Vec::new();
+    for _ in 0..MOST_COMMANDS {
+        if let Some(stranger) = world.stranger_of(first) {
+            let last = world
+                .perceived_changes_of(first)
+                .chain(world.perceived_changes_of(stranger))
+                .last()
+                .is_some_and(|change| {
+                    change.entity == stranger && matches!(change.kind, ChangeKind::Arrival(_))
+                });
+            return last.then_some(commands);
+        }
+        let action = approach::toward_the_hostile(&world, first, hostile);
+        assert_eq!(world.submit(action::to_sim(action)), Ok(()), "{action:?}");
+        commands.push(action);
+    }
+    None
+}
 
 fn start_server() -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a free local port");
@@ -52,7 +91,7 @@ fn start_server() -> SocketAddr {
     address
 }
 
-/// Connects with `TOKEN`, having received `received` perceived changes.
+/// Connects with `token()`, having received `received` perceived changes.
 fn connect(address: SocketAddr, received: usize) -> Socket {
     let stream = TcpStream::connect(address).expect("the server accepts");
     // A missing reply fails the test instead of hanging it.
@@ -65,7 +104,7 @@ fn connect(address: SocketAddr, received: usize) -> Socket {
     send(
         &mut socket,
         ClientMessage::Hello {
-            token: TOKEN,
+            token: token(),
             received,
         },
     );
@@ -106,6 +145,19 @@ fn reply(socket: &mut Socket) -> Vec<ServerMessage> {
     }
 }
 
+/// R6: the cost of the act of a creature of the skeleton world, at speed 2,
+/// that had `outcome`. The direction of a move or an attack changes no
+/// cost (R5, A5).
+fn cost_of(outcome: Outcome) -> u64 {
+    let action = match outcome {
+        Outcome::Waited => SimAction::Wait,
+        Outcome::Stepped(direction) => SimAction::Move(direction),
+        Outcome::Bumped(_) => SimAction::Move(Direction::North),
+        Outcome::Hit(_) | Outcome::Missed(_) => SimAction::Attack(Direction::North),
+    };
+    action.cost(Speed::new(2)).units()
+}
+
 fn perceived(change: PerceivedChange) -> ServerMessage {
     ServerMessage::Perceived(change::to_wire(change))
 }
@@ -117,13 +169,17 @@ struct Session {
     /// The first character the client's controller drove.
     first: EntityId,
     hostile: EntityId,
+    /// The play of the test on the world of the token.
+    commands: Vec<Action>,
 }
 
 impl Session {
     /// Opens the session: the greeting is the snapshot of the character and
     /// its turn.
     fn open(address: SocketAddr) -> Self {
-        let world = World::skeleton(ash_server::world_seed(TOKEN));
+        let seed = ash_server::world_seed(token());
+        let commands = play(seed).expect("the world of the token plays the test");
+        let world = World::skeleton(seed);
         let first = world.awaited();
         let hostile = perception::snapshot(&world, first)
             .entities
@@ -138,6 +194,7 @@ impl Session {
             world,
             first,
             hostile,
+            commands,
         };
         assert_eq!(greeting, [session.snapshot(first), session.awaited(first)]);
         session
@@ -162,39 +219,23 @@ impl Session {
             .collect()
     }
 
-    /// The first character takes `action`; returns the reply.
+    /// The first character takes `action`. Returns the reply, after
+    /// checking it against the replay: the changes since the command, the
+    /// snapshot of a stranger that arrived meanwhile, then its turn.
     fn command(&mut self, action: Action) -> Vec<ServerMessage> {
         let entity = self.first;
+        let seen = self.controller().len();
         send(&mut self.socket, ClientMessage::Command { entity, action });
         let reply = reply(&mut self.socket);
         assert_eq!(self.world.submit(action::to_sim(action)), Ok(()));
-        reply
-    }
-
-    /// The offered move that brings the first character closest to the
-    /// hostile creature; a wait once it stands next to it, or when no move
-    /// is offered.
-    fn toward_the_hostile(&self) -> Action {
-        let from = self.world.position(self.first);
-        let target = self.world.position(self.hostile);
-        let distance = |position: TilePosition| {
-            position
-                .x
-                .abs_diff(target.x)
-                .max(position.y.abs_diff(target.y))
-        };
-        if distance(from) == 1 {
-            return Action::Wait;
+        let mut expected = self.changes_since(seen);
+        let driven = self.world.stranger_of(entity).unwrap_or(entity);
+        if driven != entity {
+            expected.push(self.snapshot(driven));
         }
-        self.world
-            .offers()
-            .into_iter()
-            .filter_map(|offer| match offer.action {
-                SimAction::Move(direction) => Some(direction),
-                SimAction::Wait | SimAction::Attack(_) => None,
-            })
-            .min_by_key(|&direction| distance(from.step(direction)))
-            .map_or(Action::Wait, Action::Move)
+        expected.push(self.awaited(driven));
+        assert_eq!(reply, expected, "after {action:?}");
+        reply
     }
 
     /// The snapshot of `character` as the server must send it.
@@ -250,19 +291,16 @@ impl Session {
         }
     }
 
-    /// The first character walks to the hostile creature and waits next to
-    /// it until it dies. Returns the count of changes before the lethal
-    /// command, and the reply to it.
+    /// The client sends the commands of the play, the last one lethal.
+    /// Returns the count of changes before the lethal command, and the
+    /// reply to it.
     fn until_dead(&mut self) -> (usize, Vec<ServerMessage>) {
-        for _ in 0..MOST_COMMANDS {
+        let mut lethal = (0, Vec::new());
+        for action in self.commands.clone() {
             let seen = self.controller().len();
-            let action = self.toward_the_hostile();
-            let reply = self.command(action);
-            if !self.world.is_embodied(self.first) {
-                return (seen, reply);
-            }
+            lethal = (seen, self.command(action));
         }
-        panic!("the character lives after {MOST_COMMANDS} commands");
+        lethal
     }
 }
 
@@ -284,7 +322,6 @@ fn the_lethal_reply_holds_the_hit_the_death_the_arrival_10_000_later_and_the_str
         .find(|change| change.entity == first && change.kind == ChangeKind::Death)
         .map(|change| change.time.units())
         .expect("the character died");
-    assert_eq!(died, 700);
     let arrival = session.world.position(stranger);
     let mut expected = session.changes_since(seen);
     expected.push(session.snapshot(stranger));
@@ -311,9 +348,9 @@ fn the_lethal_reply_holds_the_hit_the_death_the_arrival_10_000_later_and_the_str
         ]
     );
     // D19: the world ran meanwhile. Each creature acted when due through
-    // the whole ellipsis: from 750, 50 after the death, to 10 675, its last
-    // turn before the arrival, never more than 50 apart, the cost of a move
-    // at speed 2.
+    // the whole ellipsis: from 50 after the death at the latest, to 25
+    // before the arrival, its last turn before it, never more than 50
+    // apart, the cost of a move at speed 2.
     let neutral = perception::snapshot(&session.world, stranger)
         .entities
         .iter()
@@ -338,10 +375,48 @@ fn the_lethal_reply_holds_the_hit_the_death_the_arrival_10_000_later_and_the_str
             .max();
         (times.first().copied(), times.last().copied(), longest)
     };
-    assert_eq!(
-        [span(session.hostile), span(neutral)],
-        [(Some(750), Some(10_675), Some(50)); 2]
-    );
+    for entity in [session.hostile, neutral] {
+        let (first_act, last_act, longest) = span(entity);
+        assert!(
+            first_act.is_some_and(|time| time <= died + 50)
+                && last_act == Some(died + ELLIPSIS - 25)
+                && longest.is_some_and(|gap| gap <= 50),
+            "{entity:?}: {:?}",
+            span(entity)
+        );
+    }
+    // R6: from its last act at the death at the latest, each act of a
+    // creature follows the one before it by the cost of that one. The
+    // hostile creature struck at the death, so its first act after it comes
+    // the cost of an attack later.
+    let acts = |entity| -> Vec<(u64, Outcome)> {
+        session
+            .world
+            .perceived_changes()
+            .iter()
+            .filter(|change| change.entity == entity)
+            .filter_map(|change| match change.kind {
+                ChangeKind::Act(outcome) => Some((change.time.units(), outcome)),
+                _ => None,
+            })
+            .collect()
+    };
+    for entity in [session.hostile, neutral] {
+        let acts = acts(entity);
+        let from = acts
+            .iter()
+            .rposition(|&(time, _)| time <= died)
+            .expect("an act before the death");
+        for pair in acts[from..].windows(2) {
+            let [(time, outcome), (next, _)] = [pair[0], pair[1]];
+            assert_eq!(next - time, cost_of(outcome), "{entity:?}: {pair:?}");
+        }
+    }
+    let after_the_death = acts(session.hostile)
+        .into_iter()
+        .find(|&(time, _)| time > died)
+        .map(|(time, _)| time);
+    assert_eq!(after_the_death, Some(died + cost_of(Outcome::Hit(first))));
 }
 
 #[test]

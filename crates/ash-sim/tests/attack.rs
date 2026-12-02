@@ -21,6 +21,15 @@ use ash_sim::controller::Controller;
 use ash_sim::perception::{ChangeKind, Outcome};
 use ash_sim::world::World;
 
+#[path = "draw/seed.rs"]
+mod seed;
+#[path = "draw/strike.rs"]
+mod strike;
+
+use seed::seed_where;
+use strike::strikes;
+
+/// Any seed: the claims of the tests that use it hold on every seed.
 const SEED: u64 = 17;
 
 /// Character turns after which a fight that has not seen both a hit and a
@@ -71,13 +80,20 @@ fn outcomes_of(world: &World, entity: EntityId) -> Vec<Outcome> {
         .collect()
 }
 
+/// A seed whose first two strikes of the character are a hit and a miss,
+/// in either order (A6).
+fn hit_and_miss() -> u64 {
+    let (_, character, _) = world_with_creature(0, at(2, 1));
+    seed_where(|seed| strikes(seed, character, 0) != strikes(seed, character, 1))
+}
+
 /// The character strikes whenever an attack is offered and waits
 /// otherwise, until it has hit and missed. Every attack is offered at 100
 /// (A5) and delays the character's next turn by 100.
 ///
 /// The creature dies at its second hit (A6 to A8). A seed whose second hit
 /// comes before its first miss cannot show a miss: the fight fails on it,
-/// by name.
+/// by name. `hit_and_miss` gives a seed that shows both.
 fn fight(seed: u64) -> (World, EntityId, EntityId) {
     let (mut world, character, creature) = world_with_creature(seed, at(2, 1));
     let attacks = |world: &World| {
@@ -162,7 +178,7 @@ fn an_attacker_of_speed_2_pays_50() {
 
 #[test]
 fn explicit_attacks_on_the_creature_are_perceived_hits_and_misses() {
-    let (world, character, creature) = fight(SEED);
+    let (world, character, creature) = fight(hit_and_miss());
     let outcomes: Vec<Outcome> = outcomes_of(&world, character)
         .into_iter()
         .filter(|&outcome| is_attack(outcome))
@@ -198,7 +214,7 @@ fn a_refused_attack_after_the_wander_has_drawn_changes_nothing() {
     // East is floor and holds no entity; north is a wall (A3, R10).
     for direction in [Direction::East, Direction::North] {
         assert_eq!(world.submit(Action::Attack(direction)), Err(Refused));
-        // F4, R10: no RNG draw, no clock, no write.
+        // F4, R10: no draw, no clock, no write.
         assert_eq!(world.clock(), untouched.clock());
         assert_eq!(world.offers(), offers);
         assert_eq!(world.command_log(), untouched.command_log());
@@ -252,10 +268,22 @@ fn the_wander_draws_only_among_the_offers_that_are_not_attacks() {
 
 #[test]
 fn the_wander_never_attacks_the_character_next_to_it() {
-    let (mut world, character, creature) = world_with_creature(SEED, at(2, 1));
-    for _ in 0..500 {
-        world.submit(Action::Wait).expect("a wait is never refused");
-    }
+    let after_waits = |seed| {
+        let (mut world, character, creature) = world_with_creature(seed, at(2, 1));
+        for _ in 0..500 {
+            world.submit(Action::Wait).expect("a wait is never refused");
+        }
+        (world, character, creature)
+    };
+    // The first seed whose run shows the creature bump into an entity: a
+    // predicate on the run. The character is the only other entity.
+    let seed = seed_where(|seed| {
+        let (world, _, creature) = after_waits(seed);
+        outcomes_of(&world, creature)
+            .iter()
+            .any(|outcome| matches!(outcome, Outcome::Bumped(_)))
+    });
+    let (world, character, creature) = after_waits(seed);
     let creature_outcomes = outcomes_of(&world, creature);
     assert!(
         creature_outcomes.contains(&Outcome::Bumped(character)),
@@ -282,7 +310,8 @@ fn an_entity_of_another_controller_is_offered_the_same_attack() {
 
 #[test]
 fn the_fight_replays_identically() {
-    let (first, ..) = fight(SEED);
+    let seed = hit_and_miss();
+    let (first, ..) = fight(seed);
     assert!(
         first
             .command_log()
@@ -291,7 +320,7 @@ fn the_fight_replays_identically() {
         "the log holds no attack"
     );
 
-    let (mut replay, ..) = world_with_creature(SEED, at(2, 1));
+    let (mut replay, ..) = world_with_creature(seed, at(2, 1));
     for &action in first.command_log() {
         assert_eq!(replay.submit(action), Ok(()), "{action:?}");
     }

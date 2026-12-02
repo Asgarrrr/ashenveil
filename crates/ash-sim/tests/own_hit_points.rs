@@ -24,8 +24,13 @@ use ash_sim::controller::Controller;
 use ash_sim::perception::{ChangeKind, Outcome, PerceivedChange};
 use ash_sim::world::World;
 
-/// A6: the first four draws of seed 2 hit, at 10, 26, 51 and 36 of 100.
-const SEED: u64 = 2;
+#[path = "draw/seed.rs"]
+mod seed;
+#[path = "draw/strike.rs"]
+mod strike;
+
+use seed::seed_where;
+use strike::strikes;
 
 /// Turns after which a fight and the ellipsis after it, 200 waits of the
 /// striker, have not ended fails.
@@ -36,7 +41,10 @@ fn the_struck_character_perceives_its_hit_points_and_the_striker_its_condition()
     // The striker holds the start tile and strikes the character east of
     // it on each of its turns; the struck character waits on each of its
     // own. Both have speed 1: an attack costs 100, a wait 50 (R6, A5).
-    let mut world = World::new(SEED, Speed::new(1));
+    // A6: the first four strikes hit.
+    let striker = World::new(0, Speed::new(1)).awaited();
+    let seed = seed_where(|seed| (0..4).all(|index| strikes(seed, striker, index)));
+    let mut world = World::new(seed, Speed::new(1));
     let striker = world.awaited();
     let east = TilePosition { x: 2, y: 1, z: 0 };
     let struck = world.create_entity(Speed::new(1), east, Controller::Player);
