@@ -162,9 +162,9 @@ test("the recorded walk gives the map, positions, clock, costs and log", () => {
 
   assert.equal(world.controlled, 0);
   // R16: each creature is one more perceived entity, stepped like the
-  // character: entity 1 east, east through the door at (8, 4), south,
-  // east, south from (7, 4), entity 2 northeast, northeast, north,
-  // southeast from (1, 4).
+  // character: entity 1 east onto the door at (8, 4), east, south, east,
+  // south from (7, 4), entity 2 northeast, northeast, north, southeast
+  // from (1, 4).
   assert.deepEqual(positions(world), [
     [0, { x: 3, y: 2, z: 0 }],
     [1, { x: 10, y: 6, z: 0 }],

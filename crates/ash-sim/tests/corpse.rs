@@ -1,7 +1,8 @@
 //! Acceptance of spec 0003, slice S1: a death leaves a corpse.
 //!
-//! The fixed map, with x to the east and y to the south; the character
-//! starts at (1, 1):
+//! The old room of the fixed map, with x to the east and y to the south;
+//! the character starts at (1, 1). The doors at (8, 4) and (4, 5) lead to
+//! the rest of the 30 by 20 map (`crates/ash-sim/tests/fixed_map.rs`):
 //!
 //! ```text
 //!   012345678
@@ -9,8 +10,8 @@
 //! 1 #.......#
 //! 2 #....#..#
 //! 3 #.....#.#
-//! 4 #.......#
-//! 5 #########
+//! 4 #........
+//! 5 ####.####
 //! ```
 
 use ash_core::entity::{EntityId, Speed};
@@ -280,10 +281,11 @@ fn two_deaths_on_one_tile_leave_two_corpses_in_the_order_of_the_deaths() {
     assert_replays(&world, || passage(seed).world, watcher);
 }
 
-/// The first creature stands in the corner at (7, 4), the second at (5, 3),
-/// north and west of it: the order of the deaths is not the order of the
-/// tiles. Walls, R11 and waiting characters leave each creature no move. A
-/// striking character stands north of the first, another west of the second.
+/// The first creature stands at (7, 4), west of the door at (8, 4), the
+/// second at (5, 3), north and west of it: the order of the deaths is not
+/// the order of the tiles. Walls, R11 and waiting characters, one on the
+/// door, leave each creature no move. A striking character stands north of
+/// the first, another west of the second.
 struct Corners {
     world: World,
     watcher: EntityId,
