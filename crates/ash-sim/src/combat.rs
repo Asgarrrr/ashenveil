@@ -9,10 +9,9 @@ use ash_core::draw::{self, Draws, Purpose};
 use ash_core::entity::EntityId;
 use ash_core::tile::Direction;
 
-use crate::controller::Disposition;
 use crate::death;
 use crate::effect::Effect;
-use crate::perception::{ChangeKind, Outcome, PerceivedChange, Perception};
+use crate::perception::{ChangeKind, Disposition, Outcome, PerceivedChange, Perception};
 use crate::regard::MemoryOfAHarm;
 use crate::species::Species;
 use crate::world::World;

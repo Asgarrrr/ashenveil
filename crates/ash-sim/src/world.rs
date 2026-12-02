@@ -13,25 +13,12 @@ use crate::combat::Health;
 use crate::controller::{self, Controller};
 use crate::death::{self, Corpse};
 use crate::effect::{Effect, Effects};
-use crate::map::Map;
+use crate::map::{CHARACTER_START, HOSTILE_START, Map, NEUTRAL_START};
 use crate::own_state::OwnState;
-use crate::perception::{ChangeKind, PerceivedChange, Perception};
+use crate::perception::{self, ChangeKind, PerceivedChange, Perception};
 use crate::regard::MemoryOfAHarm;
 use crate::scheduler::{Entry, Scheduler};
 use crate::species::{Parameters, Species};
-
-/// Where the character stands when the world begins: a floor tile of the
-/// fixed map. The first character of every world starts there (D8).
-pub(crate) const CHARACTER_START: TilePosition = TilePosition { x: 1, y: 1, z: 0 };
-
-/// Where the being hostile by nature stands when the world begins: a floor
-/// tile of the fixed map, at the far end of the hall, 26 moves from the
-/// character (C38).
-const HOSTILE_START: TilePosition = TilePosition { x: 27, y: 2, z: 0 };
-
-/// Where the neutral creature stands when the world begins: a floor tile of
-/// the fixed map, in the corridor (C38).
-const NEUTRAL_START: TilePosition = TilePosition { x: 20, y: 9, z: 0 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Entity {
@@ -154,7 +141,6 @@ impl World {
                 parameters,
                 position,
                 controller,
-                health: Health::full(parameters.hit_points),
             }],
             draws: None,
         });
@@ -302,15 +288,10 @@ impl World {
             Some(death) => &from_arrival[..=death],
             None => from_arrival,
         };
-        let perceives = move |change: &&PerceivedChange| match change.kind {
-            ChangeKind::HitPoints { .. } => change.entity == character,
-            ChangeKind::Condition(_) => change.entity != character,
-            ChangeKind::Act(_)
-            | ChangeKind::Death
-            | ChangeKind::Disposition { .. }
-            | ChangeKind::Arrival(_) => true,
-        };
-        lived.iter().filter(perceives).copied()
+        lived
+            .iter()
+            .filter(move |change| perception::perceives(character, change))
+            .copied()
     }
 
     /// D4, D11: the rank of the first corpse `character` recognizes, as
@@ -454,7 +435,6 @@ impl World {
                     parameters,
                     position,
                     controller,
-                    health,
                 } => {
                     let id = self.ids.issue();
                     // The first entity has no turn to join: the world begins
@@ -466,7 +446,7 @@ impl World {
                             position,
                             controller,
                             parameters,
-                            health,
+                            health: Health::full(parameters.hit_points),
                             waiting_time: 0,
                             memories: Vec::new(),
                         },
@@ -478,7 +458,6 @@ impl World {
                     time,
                     parameters,
                     position,
-                    health,
                 } => {
                     let id = self.ids.issue();
                     self.embody(
@@ -487,7 +466,7 @@ impl World {
                             position,
                             controller: Controller::Player,
                             parameters,
-                            health,
+                            health: Health::full(parameters.hit_points),
                             waiting_time: 0,
                             memories: Vec::new(),
                         },
@@ -643,9 +622,8 @@ mod tests {
 
     use super::*;
     use crate::combat::Condition;
-    use crate::controller::Disposition;
     use crate::healing;
-    use crate::perception::Outcome;
+    use crate::perception::{Disposition, Outcome};
     use crate::regard::Regard;
 
     /// The parameters of `species`, at speed `speed`, with a healing time
@@ -844,16 +822,16 @@ mod tests {
             let mut world = World::new(0, Speed::new(1));
             let attacker = world.awaited();
             reseed(&mut world, |seed| first_strike_hits(seed, attacker));
-            world.apply(Effects {
-                in_order: alloc::vec![Effect::Create {
-                    parameters: Species::Character.parameters(),
-                    position: east,
-                    controller: Controller::Player,
-                    health: Health { current, max: 20 },
-                }],
-                draws: None,
-            });
-            let target = world.occupant(east).expect("the target stands east");
+            let target = create(
+                &mut world,
+                Parameters {
+                    hit_points: 20,
+                    ..Species::Character.parameters()
+                },
+                east,
+                Controller::Player,
+                Health { current, max: 20 },
+            );
 
             assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
 
@@ -891,19 +869,19 @@ mod tests {
         let attacker = world.awaited();
         reseed(&mut world, |seed| first_strike_hits(seed, attacker));
         let east = TilePosition { x: 2, y: 1, z: 0 };
-        world.apply(Effects {
-            in_order: alloc::vec![Effect::Create {
-                parameters: Species::Character.parameters(),
-                position: east,
-                controller: Controller::Player,
-                health: Health {
-                    current: 17,
-                    max: 20,
-                },
-            }],
-            draws: None,
-        });
-        let target = world.occupant(east).expect("the target stands east");
+        let target = create(
+            &mut world,
+            Parameters {
+                hit_points: 20,
+                ..Species::Character.parameters()
+            },
+            east,
+            Controller::Player,
+            Health {
+                current: 17,
+                max: 20,
+            },
+        );
 
         assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
 
@@ -944,10 +922,12 @@ mod tests {
         let east = TilePosition { x: 2, y: 1, z: 0 };
         world.apply(Effects {
             in_order: alloc::vec![Effect::Create {
-                parameters: Species::Character.parameters(),
+                parameters: Parameters {
+                    hit_points: 4,
+                    ..Species::Character.parameters()
+                },
                 position: east,
                 controller: Controller::Player,
-                health: Health { current: 4, max: 4 },
             }],
             draws: None,
         });
@@ -987,16 +967,13 @@ mod tests {
         let attacker = world.awaited();
         reseed(&mut world, |seed| first_strike_hits(seed, attacker));
         let east = TilePosition { x: 2, y: 1, z: 0 };
-        world.apply(Effects {
-            in_order: alloc::vec![Effect::Create {
-                parameters: Species::NeutralCreature.parameters(),
-                position: east,
-                controller: Controller::Simulation,
-                health: Health { current: 3, max: 6 },
-            }],
-            draws: None,
-        });
-        let target = world.occupant(east).expect("the target stands east");
+        let target = create(
+            &mut world,
+            Species::NeutralCreature.parameters(),
+            east,
+            Controller::Simulation,
+            Health { current: 3, max: 6 },
+        );
 
         assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
 
@@ -1206,8 +1183,9 @@ mod tests {
         }
     }
 
-    /// A new entity at `position`, with `parameters` and `health`, as a
-    /// creation writes it.
+    /// A new entity at `position`, with `parameters`, as a creation writes
+    /// it, then left `health` by a damage (A6). The maximum of `health` is
+    /// the hit points of `parameters`.
     fn create(
         world: &mut World,
         parameters: Parameters,
@@ -1220,11 +1198,15 @@ mod tests {
                 parameters,
                 position,
                 controller,
-                health,
             }],
             draws: None,
         });
-        world.occupant(position).expect("the entity stands there")
+        let entity = world.occupant(position).expect("the entity stands there");
+        world.apply(Effects {
+            in_order: alloc::vec![Effect::Damage { entity, health }],
+            draws: None,
+        });
+        entity
     }
 
     /// The character `character` waits on its next turn, every other
@@ -1716,7 +1698,10 @@ mod tests {
         };
         let victim = create(
             &mut world,
-            authored(Species::Character, 1, 100),
+            Parameters {
+                hit_points: 20,
+                ..authored(Species::Character, 1, 100)
+            },
             east,
             Controller::Player,
             dying,

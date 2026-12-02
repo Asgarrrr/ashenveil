@@ -20,8 +20,8 @@ use ash_protocol::message::{
     ServerMessage, Snapshot,
 };
 use ash_sim::action::Action as SimAction;
-use ash_sim::controller::Disposition as SimDisposition;
 use ash_sim::death::Died as SimDied;
+use ash_sim::perception::Disposition as SimDisposition;
 use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange};
 use ash_sim::world::World;
 use tungstenite::{Message, WebSocket};

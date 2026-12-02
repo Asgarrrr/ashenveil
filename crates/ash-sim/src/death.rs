@@ -9,11 +9,11 @@ use ash_core::entity::EntityId;
 use ash_core::tile::TilePosition;
 use ash_core::time::Time;
 
-use crate::combat::Health;
 use crate::effect::Effect;
+use crate::map;
 use crate::perception::{ChangeKind, PerceivedChange};
 use crate::species::{Parameters, Species};
-use crate::world::{self, World};
+use crate::world::World;
 
 /// What a death leaves on the tile where the entity died (D2). Not an
 /// entity: it has no id of its own, no scheduler entry and no controller.
@@ -101,7 +101,6 @@ pub(crate) fn arrival(world: &World, dead: EntityId) -> Vec<Effect> {
             time: world.clock(),
             parameters,
             position: arrival_tile(world, dead),
-            health: Health::full(parameters.hit_points),
         },
     ]
 }
@@ -114,7 +113,7 @@ fn arrival_tile(world: &World, dead: EntityId) -> TilePosition {
     let free = |tile| world.occupant(tile).is_none();
     let nearest = world
         .map()
-        .moves_from(world::CHARACTER_START)
+        .moves_from(map::CHARACTER_START)
         .into_iter()
         .filter(|&(tile, _)| free(tile))
         .min_by_key(|&(tile, moves)| (moves, tile.y, tile.x));

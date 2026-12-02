@@ -7,7 +7,7 @@ use ash_protocol::message::{
     Outcome as WireOutcome, PerceivedChange as WireChange,
 };
 use ash_sim::combat::Condition as SimCondition;
-use ash_sim::controller::Disposition as SimDisposition;
+use ash_sim::perception::Disposition as SimDisposition;
 use ash_sim::perception::{
     ChangeKind as SimKind, Outcome as SimOutcome, PerceivedChange as SimChange,
 };
