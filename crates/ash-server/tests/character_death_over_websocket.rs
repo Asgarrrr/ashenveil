@@ -8,10 +8,9 @@
 //! on a replay of the world, which gives the changes the server must send:
 //! those of the characters the client's controller drove (spec 0003, S5).
 
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::net::{SocketAddr, TcpListener};
 use std::sync::OnceLock;
 use std::thread;
-use std::time::Duration;
 
 use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::{Direction, TilePosition};
@@ -26,18 +25,20 @@ use ash_sim::controller::Controller;
 use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange};
 use ash_sim::species::Species;
 use ash_sim::world::World;
-use tungstenite::{Message, WebSocket};
+use tungstenite::Message;
+
+use connection::{Socket, send};
 
 #[path = "websocket/action.rs"]
 mod action;
 #[path = "websocket/change.rs"]
 mod change;
+#[path = "websocket/connection.rs"]
+mod connection;
 #[path = "websocket/strike.rs"]
 mod strike;
 #[path = "websocket/token.rs"]
 mod token;
-
-type Socket = WebSocket<TcpStream>;
 
 /// The second character, created after the client's (F2).
 const SECOND: EntityId = EntityId::new(1);
@@ -75,30 +76,9 @@ fn start_server() -> SocketAddr {
     address
 }
 
-/// Connects with `token()`, having received `received` perceived changes.
 fn connect(address: SocketAddr, received: usize) -> Socket {
-    let stream = TcpStream::connect(address).expect("the server accepts");
-    // A missing reply fails the test instead of hanging it.
-    stream
-        .set_read_timeout(Some(Duration::from_secs(5)))
-        .expect("a read timeout");
-    let (mut socket, _) =
-        tungstenite::client(format!("ws://{address}/"), stream).expect("a WebSocket handshake");
     let received = u64::try_from(received).expect("a small count");
-    send(
-        &mut socket,
-        ClientMessage::Hello {
-            token: token(),
-            received,
-        },
-    );
-    socket
-}
-
-fn send(socket: &mut Socket, message: ClientMessage) {
-    socket
-        .send(Message::binary(message.encode()))
-        .expect("the server reads");
+    connection::connect(address, token(), received)
 }
 
 /// The next message from the server; `None` when the connection ended or the

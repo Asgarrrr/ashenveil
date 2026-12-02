@@ -10,29 +10,30 @@
 //! start too far for a creature to reach the character in a few commands.
 //! `stranger` is a recording of the struck entry.
 
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::net::{SocketAddr, TcpListener};
 use std::thread;
-use std::time::Duration;
 
 use ash_core::entity::EntityId;
 use ash_core::tile::TilePosition;
 use ash_protocol::message::{Action, ClientMessage, Direction, ResumeToken, ServerMessage};
 use ash_sim::perception::{ChangeKind, Outcome};
 use ash_sim::world::World;
-use tungstenite::{Message, WebSocket};
+use tungstenite::Message;
 
 use Direction::{East, North, NorthWest, South, SouthEast};
 
+use connection::{Socket, send};
+
 #[path = "websocket/action.rs"]
 mod action;
+#[path = "websocket/connection.rs"]
+mod connection;
 #[path = "websocket/near.rs"]
 mod near;
 #[path = "websocket/strike.rs"]
 mod strike;
 #[path = "websocket/token.rs"]
 mod token;
-
-type Socket = WebSocket<TcpStream>;
 
 /// The entities of the near world, in their order of creation (F2).
 const CHARACTER: EntityId = EntityId::new(0);
@@ -240,21 +241,7 @@ fn start_struck_server(token: ResumeToken) -> SocketAddr {
 }
 
 fn connect(address: SocketAddr, token: ResumeToken) -> Socket {
-    let stream = TcpStream::connect(address).expect("the server accepts");
-    // A missing reply fails the test instead of hanging it.
-    stream
-        .set_read_timeout(Some(Duration::from_secs(5)))
-        .expect("a read timeout");
-    let (mut socket, _) =
-        tungstenite::client(format!("ws://{address}/"), stream).expect("a WebSocket handshake");
-    send(&mut socket, ClientMessage::Hello { token, received: 0 });
-    socket
-}
-
-fn send(socket: &mut Socket, message: ClientMessage) {
-    socket
-        .send(Message::binary(message.encode()))
-        .expect("the server reads");
+    connection::connect(address, token, 0)
 }
 
 /// The next message from the server.

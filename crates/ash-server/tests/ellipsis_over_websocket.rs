@@ -7,10 +7,9 @@
 //! checks each reply against a replay of the world, which gives every
 //! message the server must send.
 
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::net::{SocketAddr, TcpListener};
 use std::sync::OnceLock;
 use std::thread;
-use std::time::Duration;
 
 use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::Direction;
@@ -24,7 +23,9 @@ use ash_sim::death::Died as SimDied;
 use ash_sim::perception::Disposition as SimDisposition;
 use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange};
 use ash_sim::world::World;
-use tungstenite::{Message, WebSocket};
+use tungstenite::Message;
+
+use connection::{Socket, send};
 
 #[path = "websocket/action.rs"]
 mod action;
@@ -32,14 +33,14 @@ mod action;
 mod approach;
 #[path = "websocket/change.rs"]
 mod change;
+#[path = "websocket/connection.rs"]
+mod connection;
 #[path = "websocket/disposition.rs"]
 mod disposition;
 #[path = "websocket/health.rs"]
 mod health;
 #[path = "websocket/token.rs"]
 mod token;
-
-type Socket = WebSocket<TcpStream>;
 
 /// D18: a stranger has 10 hit points and a healing time of 1000.
 const ELLIPSIS: u64 = 10_000;
@@ -91,30 +92,9 @@ fn start_server() -> SocketAddr {
     address
 }
 
-/// Connects with `token()`, having received `received` perceived changes.
 fn connect(address: SocketAddr, received: usize) -> Socket {
-    let stream = TcpStream::connect(address).expect("the server accepts");
-    // A missing reply fails the test instead of hanging it.
-    stream
-        .set_read_timeout(Some(Duration::from_secs(5)))
-        .expect("a read timeout");
-    let (mut socket, _) =
-        tungstenite::client(format!("ws://{address}/"), stream).expect("a WebSocket handshake");
     let received = u64::try_from(received).expect("a small count");
-    send(
-        &mut socket,
-        ClientMessage::Hello {
-            token: token(),
-            received,
-        },
-    );
-    socket
-}
-
-fn send(socket: &mut Socket, message: ClientMessage) {
-    socket
-        .send(Message::binary(message.encode()))
-        .expect("the server reads");
+    connection::connect(address, token(), received)
 }
 
 /// The next message from the server; `None` when the connection ended or the

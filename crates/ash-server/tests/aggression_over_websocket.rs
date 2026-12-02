@@ -7,9 +7,8 @@
 //! sends them and checks each reply against a replay of the world, which
 //! gives every message the server must send.
 
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::net::{SocketAddr, TcpListener};
 use std::thread;
-use std::time::Duration;
 
 use ash_core::entity::EntityId;
 use ash_core::tile::Direction;
@@ -22,7 +21,9 @@ use ash_sim::death::Died as SimDied;
 use ash_sim::perception::Disposition as SimDisposition;
 use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange};
 use ash_sim::world::World;
-use tungstenite::{Message, WebSocket};
+use tungstenite::Message;
+
+use connection::{Socket, send};
 
 #[path = "websocket/action.rs"]
 mod action;
@@ -30,14 +31,14 @@ mod action;
 mod approach;
 #[path = "websocket/change.rs"]
 mod change;
+#[path = "websocket/connection.rs"]
+mod connection;
 #[path = "websocket/disposition.rs"]
 mod disposition;
 #[path = "websocket/health.rs"]
 mod health;
 #[path = "websocket/token.rs"]
 mod token;
-
-type Socket = WebSocket<TcpStream>;
 
 /// The commands after which a character that has not died fails the test.
 const MOST_COMMANDS: usize = 200;
@@ -126,21 +127,7 @@ fn start_server() -> SocketAddr {
 }
 
 fn connect(address: SocketAddr, token: ResumeToken) -> Socket {
-    let stream = TcpStream::connect(address).expect("the server accepts");
-    // A missing reply fails the test instead of hanging it.
-    stream
-        .set_read_timeout(Some(Duration::from_secs(5)))
-        .expect("a read timeout");
-    let (mut socket, _) =
-        tungstenite::client(format!("ws://{address}/"), stream).expect("a WebSocket handshake");
-    send(&mut socket, ClientMessage::Hello { token, received: 0 });
-    socket
-}
-
-fn send(socket: &mut Socket, message: ClientMessage) {
-    socket
-        .send(Message::binary(message.encode()))
-        .expect("the server reads");
+    connection::connect(address, token, 0)
 }
 
 /// The next message from the server; `None` when the connection ended or the
