@@ -1,11 +1,25 @@
-//! The world of the test entry `ash_server::serve_with_near_creatures`, on
-//! the simulation, for the tests that plan or replay a session with it.
+//! The test entry `ash_server::serve_with_near_creatures`: its server, and
+//! its world on the simulation, for the tests that plan or replay a session
+//! with it.
+
+use std::net::{SocketAddr, TcpListener};
+use std::thread;
 
 use ash_core::entity::Speed;
 use ash_core::tile::TilePosition;
+use ash_protocol::message::ResumeToken;
 use ash_sim::controller::Controller;
 use ash_sim::species::Species;
 use ash_sim::world::World;
+
+/// A server whose world of `token` is that of the near entry: its creatures
+/// start near the character (`world`).
+pub fn start_near_server(token: ResumeToken) -> SocketAddr {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a free local port");
+    let address = listener.local_addr().expect("a bound address");
+    thread::spawn(move || ash_server::serve_with_near_creatures(listener, token));
+    address
+}
 
 /// The skeleton world of `seed`, except that the hostile creature stands at
 /// (7, 4) and the neutral one at (1, 4), their start tiles before the map

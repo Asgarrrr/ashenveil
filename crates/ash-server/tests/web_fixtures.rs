@@ -23,6 +23,7 @@ use tungstenite::Message;
 use Direction::{East, North, NorthWest, South, SouthEast};
 
 use connection::{Socket, send};
+use near::start_near_server;
 
 #[path = "websocket/action.rs"]
 mod action;
@@ -220,15 +221,6 @@ fn stranger_token() -> ResumeToken {
             .zip(pattern)
             .all(|(index, hits)| strike::strikes(seed, second, index) == hits)
     })
-}
-
-/// A server whose world of `token` is that of the near entry: its creatures
-/// start near the character (`near::world`).
-fn start_near_server(token: ResumeToken) -> SocketAddr {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("a free local port");
-    let address = listener.local_addr().expect("a bound address");
-    thread::spawn(move || ash_server::serve_with_near_creatures(listener, token));
-    address
 }
 
 /// A server whose world of `token` is that of the test entry: a second

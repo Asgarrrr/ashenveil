@@ -7,9 +7,6 @@
 //! the character next to the neutral creature, then it attacks it. A replay
 //! of those commands plans the test.
 
-use std::net::{SocketAddr, TcpListener};
-use std::thread;
-
 use ash_core::entity::EntityId;
 use ash_protocol::message::{
     Action, ChangeKind, ClientMessage, Direction, Disposition, Outcome, PerceivedChange,
@@ -19,6 +16,7 @@ use ash_sim::perception::{ChangeKind as SimKind, Outcome as SimOutcome};
 
 use connection::{connect, send};
 use message::receive;
+use near::start_near_server;
 use turn::receive_turn;
 
 #[path = "websocket/action.rs"]
@@ -68,15 +66,6 @@ fn play(seed: u64) -> Option<EntityId> {
 /// 0006, Consequences).
 fn token() -> ResumeToken {
     token::token_where(|seed| play(seed).is_some())
-}
-
-/// A server whose world of `token` is that of the near entry: its creatures
-/// start near the character (`near::world`).
-fn start_near_server(token: ResumeToken) -> SocketAddr {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("a free local port");
-    let address = listener.local_addr().expect("a bound address");
-    thread::spawn(move || ash_server::serve_with_near_creatures(listener, token));
-    address
 }
 
 /// The disposition the snapshot `message` shows for `creature`.

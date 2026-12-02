@@ -6,9 +6,6 @@
 //! strikes kills the hostile creature. A play of those commands on the
 //! simulation gives the tile of the death.
 
-use std::net::{SocketAddr, TcpListener};
-use std::thread;
-
 use ash_core::entity::EntityId;
 use ash_core::tile::TilePosition;
 use ash_protocol::message::{
@@ -19,6 +16,7 @@ use ash_sim::perception::{self, ChangeKind};
 
 use connection::{connect, send};
 use message::receive;
+use near::start_near_server;
 use turn::receive_turn;
 
 #[path = "websocket/action.rs"]
@@ -78,15 +76,6 @@ fn play(seed: u64) -> Option<(EntityId, TilePosition)> {
 /// 0006, Consequences).
 fn token() -> ResumeToken {
     token::token_where(|seed| play(seed).is_some())
-}
-
-/// A server whose world of `token` is that of the near entry: its creatures
-/// start near the character (`near::world`).
-fn start_near_server(token: ResumeToken) -> SocketAddr {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("a free local port");
-    let address = listener.local_addr().expect("a bound address");
-    thread::spawn(move || ash_server::serve_with_near_creatures(listener, token));
-    address
 }
 
 /// The snapshot `message` is.
