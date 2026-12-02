@@ -9,7 +9,6 @@ use ash_core::entity::EntityId;
 use ash_core::tile::TilePosition;
 use ash_core::time::Time;
 
-use crate::combat::Health;
 use crate::effect::Effect;
 use crate::map;
 use crate::perception::{ChangeKind, PerceivedChange};
@@ -102,7 +101,6 @@ pub(crate) fn arrival(world: &World, dead: EntityId) -> Vec<Effect> {
             time: world.clock(),
             parameters,
             position: arrival_tile(world, dead),
-            health: Health::full(parameters.hit_points),
         },
     ]
 }

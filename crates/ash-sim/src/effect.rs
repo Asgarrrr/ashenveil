@@ -76,7 +76,6 @@ pub(crate) enum Effect {
         parameters: Parameters,
         position: TilePosition,
         controller: Controller,
-        health: Health,
     },
     /// The stranger of the dead character `dead`: a new character at
     /// `position`, due at `time`, after every entity already due then (D6,
@@ -88,6 +87,5 @@ pub(crate) enum Effect {
         time: Time,
         parameters: Parameters,
         position: TilePosition,
-        health: Health,
     },
 }
