@@ -579,7 +579,9 @@ impl World {
     }
 
     /// The own state of `entity`, the third input of its controller (ADR
-    /// 0007). Only its own controller may read it.
+    /// 0007). A controller reads only the own state of its entity; the
+    /// whole-map perception reads that of another entity to derive its
+    /// disposition (C5).
     pub(crate) fn own_state(&self, entity: EntityId) -> OwnState<'_> {
         let entity = self.entity(entity);
         OwnState::new(&entity.parameters, &entity.memories)
@@ -644,6 +646,7 @@ mod tests {
     use crate::controller::Disposition;
     use crate::healing;
     use crate::perception::Outcome;
+    use crate::regard::Regard;
 
     /// The parameters of `species`, at speed `speed`, with a healing time
     /// of `healing_time` (C2).
@@ -1188,8 +1191,8 @@ mod tests {
         }
     }
 
-    /// A13: a creature never attacks a creature, even a hostile one: its
-    /// move into it stays a bump, whatever its own disposition.
+    /// R13, A1: a creature's move into another entity is a bump, even into
+    /// a hostile creature, whatever its own disposition.
     #[test]
     fn the_move_of_a_creature_into_a_hostile_creature_is_a_bump_whatever_its_disposition() {
         for species in [Species::NeutralCreature, Species::BeingHostileByNature] {
@@ -1251,7 +1254,9 @@ mod tests {
     /// H2: the healing time a creation names stays through a change of
     /// disposition, which writes the memory of a harm alone, and the waiting
     /// time adds up across it (H4). The creature waits at speed 2, 25 each
-    /// (R6), so 40 waits make 1000.
+    /// (R6), so 40 waits make 1000. A guard: no code writes the parameters
+    /// after the creation, so a harm changes no parameter, the healing time
+    /// included (C39).
     #[test]
     fn a_creature_keeps_its_healing_numbers_through_a_change_of_disposition() {
         let mut world = World::new(0, Speed::new(1));
@@ -1287,6 +1292,125 @@ mod tests {
         heal_by_waiting(&mut world, creature);
         assert_eq!(world.health(creature), Health { current: 6, max: 6 });
         assert_eq!(world.waiting_time(creature), 0);
+    }
+
+    /// C10, C11, C6: past zero, at 50, the character strikes the neutral
+    /// creature east of it. The creature remembers the harm by the species
+    /// of the characters at 50, and the change of disposition is stamped
+    /// 50, hit or miss.
+    #[test]
+    fn a_harm_past_zero_is_remembered_and_perceived_at_the_time_of_the_strike() {
+        let mut world = World::new(0, Speed::new(1));
+        let character = world.awaited();
+        assert_eq!(world.submit(Action::Wait), Ok(()));
+        let strike = world.clock();
+        assert_eq!(strike, Time::new(50));
+        let creature = world.create_entity(
+            Species::NeutralCreature.parameters(),
+            TilePosition { x: 2, y: 1, z: 0 },
+            Controller::Simulation,
+        );
+
+        assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
+
+        assert_eq!(
+            world
+                .own_state(creature)
+                .memory_of_a_harm(Species::Character),
+            Some(MemoryOfAHarm {
+                species: Species::Character,
+                time: strike,
+            })
+        );
+        let dispositions: Vec<PerceivedChange> = world
+            .perceived_changes
+            .iter()
+            .filter(|change| matches!(change.kind, ChangeKind::Disposition { .. }))
+            .copied()
+            .collect();
+        assert_eq!(
+            dispositions,
+            [PerceivedChange {
+                time: strike,
+                entity: creature,
+                kind: ChangeKind::Disposition {
+                    toward: character,
+                    disposition: Disposition::Hostile,
+                },
+            }]
+        );
+    }
+
+    /// The memory of a harm by the species of the characters at `time`.
+    fn harm_by_a_character(time: u64) -> MemoryOfAHarm {
+        MemoryOfAHarm {
+            species: Species::Character,
+            time: Time::new(time),
+        }
+    }
+
+    /// `entity` remembers `memory`, as an attack it receives writes it.
+    fn remember(world: &mut World, entity: EntityId, memory: MemoryOfAHarm) {
+        world.apply(Effects {
+            in_order: alloc::vec![Effect::Remember { entity, memory }],
+            draws: None,
+        });
+    }
+
+    /// C11: an entity holds at most one memory of a harm per species, and a
+    /// new harm by that species sets the time again.
+    #[test]
+    fn a_second_harm_by_one_species_leaves_one_memory_with_the_later_time() {
+        let mut world = World::new(0, Speed::new(1));
+        let creature = world.create_entity(
+            Species::NeutralCreature.parameters(),
+            TilePosition { x: 2, y: 1, z: 0 },
+            Controller::Simulation,
+        );
+
+        for time in [10, 20] {
+            remember(&mut world, creature, harm_by_a_character(time));
+        }
+
+        assert_eq!(world.entity(creature).memories, [harm_by_a_character(20)]);
+    }
+
+    /// F6: the memories of a harm are saved world state. Two worlds that
+    /// differ by one memory alone differ.
+    #[test]
+    fn two_worlds_that_differ_by_one_memory_of_a_harm_differ() {
+        let world = |remembers: bool| {
+            let mut world = World::new(0, Speed::new(1));
+            let creature = world.create_entity(
+                Species::NeutralCreature.parameters(),
+                TilePosition { x: 2, y: 1, z: 0 },
+                Controller::Simulation,
+            );
+            if remembers {
+                remember(&mut world, creature, harm_by_a_character(0));
+            }
+            world
+        };
+        assert_ne!(world(true), world(false));
+    }
+
+    /// F6, C2: the parameters of an entity are saved world state. Two
+    /// worlds that differ by one authored regard alone differ.
+    #[test]
+    fn two_worlds_that_differ_by_one_authored_regard_differ() {
+        let world = |regard: Regard| {
+            let mut world = World::new(0, Speed::new(1));
+            let parameters = Species::NeutralCreature
+                .parameters()
+                .with_regard(Species::NeutralCreature, regard);
+            world.create_entity(
+                parameters,
+                TilePosition { x: 2, y: 1, z: 0 },
+                Controller::Simulation,
+            );
+            world
+        };
+        assert_ne!(world(Regard::Threat), world(Regard::Indifferent));
     }
 
     /// H2: a creature created hostile has the healing time of a creature,

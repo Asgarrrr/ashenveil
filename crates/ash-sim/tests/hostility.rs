@@ -414,7 +414,7 @@ fn a_move_into_the_hostile_creature_costs_the_attack_divided_by_speed() {
 
 #[test]
 fn the_move_of_any_character_into_the_hostile_creature_is_the_attack_on_it() {
-    // A1: the mover is a character by its controller, not by its id. The
+    // A1: the mover is a character by its species, not by its id. The
     // second character acts before the first turn of the creature (R8).
     let mut world = World::new(SEED, Speed::new(1));
     let second = world.create_entity(
@@ -462,8 +462,9 @@ fn a_move_into_another_character_is_a_bump() {
 
 #[test]
 fn the_move_of_a_creature_into_the_hostile_creature_is_a_bump() {
-    // A13: a creature never attacks a creature. The mover stands north of
-    // the hostile creature and acts before it (R8).
+    // R13, A1: a creature's move into another entity is a bump, never an
+    // attack. The mover stands north of the hostile creature and acts
+    // before it (R8).
     let mut bumps = 0;
     for seed in 0..32 {
         let mut world = World::new(seed, Speed::new(1));

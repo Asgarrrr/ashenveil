@@ -35,7 +35,7 @@ use std::collections::{BTreeSet, VecDeque};
 use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::{Direction, Terrain, TilePosition};
 use ash_sim::action::{Action, Refused};
-use ash_sim::controller::Controller;
+use ash_sim::controller::{Controller, Disposition};
 use ash_sim::perception::{self, ChangeKind};
 use ash_sim::species::Species;
 use ash_sim::world::World;
@@ -172,6 +172,28 @@ fn the_skeleton_world_starts_its_entities_on_the_named_tiles() {
     assert_eq!(
         [start(0), start(1), start(2)],
         [at(1, 1), at(27, 2), at(20, 9)]
+    );
+}
+
+/// C38, C34: the character perceives the being hostile by nature, hostile
+/// from the start, on its start tile, and the neutral creature on the other.
+#[test]
+fn the_character_perceives_the_hostile_creature_at_27_2_and_the_neutral_one_at_20_9() {
+    let world = World::skeleton(SEED);
+    let perceived: Vec<(TilePosition, Option<Disposition>)> =
+        perception::snapshot(&world, world.awaited())
+            .entities
+            .into_iter()
+            .map(|entity| (entity.position, entity.disposition))
+            .collect();
+
+    assert_eq!(
+        perceived,
+        [
+            (at(1, 1), None),
+            (at(27, 2), Some(Disposition::Hostile)),
+            (at(20, 9), Some(Disposition::Neutral)),
+        ]
     );
 }
 

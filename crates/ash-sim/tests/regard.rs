@@ -268,6 +268,47 @@ fn a_character_struck_by_a_character_shows_no_disposition() {
     }
 }
 
+/// C5, C37, spec 0005 S3: a harm by a creature changes no disposition
+/// toward the characters.
+#[test]
+fn a_fight_between_two_creatures_changes_no_disposition() {
+    let mut struck_and_alive = 0;
+    for seed in ANY_SEEDS {
+        let (mut world, neutral, hostile) = two_creatures(seed, Regard::Threat);
+        let character = world.awaited();
+
+        wait(&mut world, WAITS);
+
+        assert!(
+            world
+                .perceived_changes()
+                .iter()
+                .all(|change| !matches!(change.kind, ChangeKind::Disposition { .. })),
+            "seed {seed}"
+        );
+        // The being hostile by nature strikes back the neutral creature
+        // (C11), which the character still perceives neutral while it lives.
+        if world.is_embodied(neutral) {
+            assert!(
+                outcomes_of(&world, hostile)
+                    .iter()
+                    .any(|&outcome| attacks(outcome, neutral)),
+                "seed {seed}"
+            );
+            assert_eq!(
+                disposition(&world, character, neutral),
+                Some(Disposition::Neutral),
+                "seed {seed}"
+            );
+            struck_and_alive += 1;
+        }
+    }
+    assert!(
+        struck_and_alive > 0,
+        "the neutral creature dies on every seed"
+    );
+}
+
 #[test]
 fn a_fight_between_two_creatures_replays_identically() {
     for seed in ANY_SEEDS {
