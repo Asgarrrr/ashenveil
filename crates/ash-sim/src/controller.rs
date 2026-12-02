@@ -37,14 +37,3 @@ pub(crate) fn choose(
         None => ash_core::invariant!("no drive of {:?} is active", perception.viewer()),
     }
 }
-
-/// C5: what a character perceives of a creature: a kind, never a number
-/// (R18). Spec 0005, S3: hostile when the creature regards the species of
-/// the characters as a threat, neutral otherwise. Derived, never stored.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Disposition {
-    /// A character's move into the creature is an attack on it (A1).
-    Hostile,
-    /// A character's move into the creature is a bump (A2).
-    Neutral,
-}

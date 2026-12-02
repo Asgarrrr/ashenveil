@@ -18,8 +18,8 @@ use ash_protocol::message::{
     Action, ChangeKind as WireKind, ClientMessage, Died, Offer, Outcome as WireOutcome,
     PerceivedCorpse, PerceivedEntity, ResumeToken, ServerMessage, Snapshot,
 };
-use ash_sim::controller::Disposition as SimDisposition;
 use ash_sim::death::Died as SimDied;
+use ash_sim::perception::Disposition as SimDisposition;
 use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange};
 use ash_sim::world::World;
 use tungstenite::{Message, WebSocket};

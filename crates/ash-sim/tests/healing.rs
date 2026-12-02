@@ -22,8 +22,10 @@ use ash_core::tile::{Direction, TilePosition};
 use ash_core::time::Time;
 use ash_sim::action::Action;
 use ash_sim::combat::Condition;
-use ash_sim::controller::{Controller, Disposition};
-use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange, PerceivedHealth, Turn};
+use ash_sim::controller::Controller;
+use ash_sim::perception::{
+    self, ChangeKind, Disposition, Outcome, PerceivedChange, PerceivedHealth, Turn,
+};
 use ash_sim::species::Species;
 use ash_sim::world::World;
 

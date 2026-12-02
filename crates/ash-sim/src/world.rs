@@ -630,9 +630,8 @@ mod tests {
 
     use super::*;
     use crate::combat::Condition;
-    use crate::controller::Disposition;
     use crate::healing;
-    use crate::perception::Outcome;
+    use crate::perception::{Disposition, Outcome};
     use crate::regard::Regard;
 
     /// The parameters of `species`, at speed `speed`, with a healing time

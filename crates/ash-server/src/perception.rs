@@ -8,8 +8,8 @@ use ash_protocol::message::{
     PerceivedEntity, PerceivedHealth, ServerMessage, Snapshot,
 };
 use ash_sim::combat::Condition as SimCondition;
-use ash_sim::controller::Disposition as SimDisposition;
 use ash_sim::death::Died as SimDied;
+use ash_sim::perception::Disposition as SimDisposition;
 use ash_sim::perception::{
     self, ChangeKind as SimKind, Outcome as SimOutcome, PerceivedChange as SimChange,
     PerceivedHealth as SimHealth, Turn,
