@@ -6,6 +6,7 @@ use ash_core::tile::{Direction, TilePosition};
 use ash_sim::action::{Action, Refused};
 use ash_sim::controller::Controller;
 use ash_sim::perception::{self, ChangeKind, Outcome};
+use ash_sim::species::Species;
 use ash_sim::world::World;
 
 #[path = "draw/seed.rs"]
@@ -32,7 +33,11 @@ fn at(x: u32, y: u32) -> TilePosition {
 fn fight(seed: u64) -> (World, EntityId, EntityId) {
     let mut world = World::new(seed, Speed::new(2));
     let character = world.awaited();
-    let creature = world.create_entity(Speed::new(2), at(2, 1), Controller::Aggression);
+    let creature = world.create_entity(
+        Species::BeingHostileByNature.parameters(),
+        at(2, 1),
+        Controller::Simulation,
+    );
     (world, character, creature)
 }
 
@@ -52,10 +57,28 @@ struct Earlier {
 fn crowd(seed: u64, last: bool) -> (World, Earlier, Option<EntityId>) {
     let mut world = World::new(seed, Speed::new(2));
     let first = world.awaited();
-    let second = world.create_entity(Speed::new(2), at(3, 1), Controller::Player);
-    let hostile = world.create_entity(Speed::new(2), at(2, 1), Controller::Aggression);
-    let neutral = world.create_entity(Speed::new(2), at(7, 4), Controller::Wander);
-    let last = last.then(|| world.create_entity(Speed::new(2), at(1, 4), Controller::Wander));
+    let second = world.create_entity(
+        Species::Character.parameters().with_speed(Speed::new(2)),
+        at(3, 1),
+        Controller::Player,
+    );
+    let hostile = world.create_entity(
+        Species::BeingHostileByNature.parameters(),
+        at(2, 1),
+        Controller::Simulation,
+    );
+    let neutral = world.create_entity(
+        Species::NeutralCreature.parameters(),
+        at(7, 4),
+        Controller::Simulation,
+    );
+    let last = last.then(|| {
+        world.create_entity(
+            Species::NeutralCreature.parameters(),
+            at(1, 4),
+            Controller::Simulation,
+        )
+    });
     let earlier = Earlier {
         first,
         second,

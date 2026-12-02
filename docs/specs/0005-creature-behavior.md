@@ -333,7 +333,7 @@ server and the client together. A unit test named below is no
   - Exit: the human walks through the rooms, the corridor and the hall in
     the browser.
 
-### - [ ] S3 — One controller
+### - [x] S3 — One controller
 
 - Files: `crates/ash-sim/src/{controller,world,action,combat,effect,perception,death}.rs`,
   `crates/ash-sim/src/{species,regard,own_state,drive}.rs` (new),
@@ -770,3 +770,64 @@ report.
    compares its result with the walk it replaces, and no perf budget
    measures it. A deterministic test would need a counter in the
    production code.
+
+### S3 — 2026-12-02, with the slice report
+
+No stop. One `implementer`, one `reviewer`, one mutation run and one fix
+batch. The amendments below are proposed; the human confirms them with
+the slice report.
+
+1. Files of S3: 19 files name `Controller::Aggression` or
+   `Controller::Wander` on `c43535f`, not 16. The new signature of
+   `World::create_entity` and the new shape of `ChangeKind::Disposition`
+   also reach `crates/ash-sim/src/{healing,lib}.rs`,
+   `crates/ash-sim/tests/{fixed_map,own_hit_points}.rs`,
+   `crates/ash-server/src/connection.rs` (test module),
+   `crates/ash-server/tests/{character_death,own_hit_points}_over_websocket.rs`
+   and `crates/ash-server/tests/websocket/{change,near}.rs`. The wire and
+   the five fixtures do not change.
+2. Creation: `World::create_entity(Parameters, TilePosition, Controller)`.
+   `Species::parameters()` gives the parameters of a species;
+   `Parameters::with_speed` and `Parameters::with_regard` author the
+   deviation of one individual (C2). The controller stays a separate
+   argument (ADR 0007, clause 6). The healing time of H2 is now a
+   parameter; `healing::default_healing_time` is gone.
+3. A provocation emits one change of disposition. Its `toward` names the
+   character that struck. Every character perceives it:
+   `perceived_changes_of` does not filter by `toward` until S4. The wire
+   drops `toward`.
+4. `Regard` has two values, indifferent and threat. Prey and rival wait
+   for the drive that reads them.
+5. Every attack leaves a memory of a harm in its target that lives on, a
+   character and a being hostile by nature included. Nothing observable
+   follows (C37), but world equality sees the memory.
+6. A rule that asks "is this a character" reads the species: the
+   move-attack of A1, the perceived hit points, the kind of a death, the
+   disposition. The stop of the clock at a turn reads the controller
+   (R2). The two agree in every reachable world.
+7. The species of the characters holds the same ranking of drives as the
+   creatures. A character under the simulation that holds a memory would
+   strike. No production path creates one. S4 gives the distances and
+   must keep C37.
+8. The perception derives the disposition of a creature from the own
+   state of that creature. The controller still reads another entity
+   through its perception alone (ADR 0007, clause 2).
+9. "A change of controller changes no parameter" holds by construction:
+   `Effect::ChangeDisposition` is gone, and nothing writes a controller
+   after the creation. No test can prove it. The unit test
+   `a_change_of_disposition_of_a_character_crashes` leaves with the
+   effect; `a_character_struck_by_a_character_shows_no_disposition`
+   covers C37.
+10. Six tests change their name from wander to roam, with the same body.
+    The claims of `aggression`, `provoked`, `hostility` and `creature`
+    are unchanged; the expected changes of disposition now also pin
+    `toward`.
+11. Acceptance gains, after the mutation run: a fight between two
+    creatures changes no disposition; a memory names the time of the
+    harm; a second harm by one species replaces the first; two worlds
+    that differ by a memory, or by an authored regard, are not equal;
+    the skeleton world proves which creature stands on which start tile.
+12. Two counts of draws rest on one long-run test,
+    `over_the_long_run_each_count_is_the_number_of_draws_of_its_purpose`:
+    a pick among no candidate draws nothing, and a creature next to a
+    threat draws no roam. No focused test proves either.

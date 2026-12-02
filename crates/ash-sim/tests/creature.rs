@@ -20,6 +20,7 @@ use ash_core::time::Time;
 use ash_sim::action::Action;
 use ash_sim::controller::Controller;
 use ash_sim::perception::{ChangeKind, Outcome, PerceivedChange};
+use ash_sim::species::Species;
 use ash_sim::world::World;
 
 #[path = "draw/seed.rs"]
@@ -34,12 +35,16 @@ fn at(x: u32, y: u32) -> TilePosition {
     TilePosition { x, y, z: 0 }
 }
 
-/// The character, created first, and a wandering creature of speed 2 (R6)
+/// The character, created first, and a neutral creature of speed 2 (R6)
 /// at `start`.
 fn world_with_creature(seed: u64, start: TilePosition) -> (World, EntityId, EntityId) {
     let mut world = World::new(seed, Speed::new(1));
     let character = world.awaited();
-    let creature = world.create_entity(Speed::new(2), start, Controller::Wander);
+    let creature = world.create_entity(
+        Species::NeutralCreature.parameters(),
+        start,
+        Controller::Simulation,
+    );
     (world, character, creature)
 }
 
@@ -67,7 +72,7 @@ fn acts(world: &World) -> Vec<Act> {
             ChangeKind::Act(outcome) => (change.time, change.entity, outcome),
             ChangeKind::Death
             | ChangeKind::Condition(_)
-            | ChangeKind::Disposition(_)
+            | ChangeKind::Disposition { .. }
             | ChangeKind::Arrival(_)
             | ChangeKind::HitPoints { .. } => {
                 panic!("unexpected {change:?}")
@@ -265,7 +270,7 @@ fn after_waits(seed: u64) -> (World, EntityId, EntityId) {
 }
 
 #[test]
-fn the_creature_wanders_only_through_actions_the_rules_allow() {
+fn the_creature_roams_only_through_actions_the_rules_allow() {
     // The first seed whose run shows the creature bump into an entity: a
     // predicate on the run. The character is the only other entity.
     let seed = seed_where(|seed| {
@@ -281,7 +286,7 @@ fn the_creature_wanders_only_through_actions_the_rules_allow() {
         .iter()
         .filter(|(_, outcome)| matches!(outcome, Outcome::Stepped(_) | Outcome::Bumped(_)))
         .count();
-    assert!(moves > 100, "the creature hardly wanders: {moves} moves");
+    assert!(moves > 100, "the creature hardly roams: {moves} moves");
     // The creature bumps the character too: the bump names it, and the
     // character stays where it waits.
     assert!(

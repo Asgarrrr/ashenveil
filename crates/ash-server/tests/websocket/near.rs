@@ -4,6 +4,7 @@
 use ash_core::entity::Speed;
 use ash_core::tile::TilePosition;
 use ash_sim::controller::Controller;
+use ash_sim::species::Species;
 use ash_sim::world::World;
 
 /// The skeleton world of `seed`, except that the hostile creature stands at
@@ -12,7 +13,15 @@ use ash_sim::world::World;
 pub fn world(seed: u64) -> World {
     let at = |x, y| TilePosition { x, y, z: 0 };
     let mut world = World::new(seed, Speed::new(1));
-    world.create_entity(Speed::new(2), at(7, 4), Controller::Aggression);
-    world.create_entity(Speed::new(2), at(1, 4), Controller::Wander);
+    world.create_entity(
+        Species::BeingHostileByNature.parameters(),
+        at(7, 4),
+        Controller::Simulation,
+    );
+    world.create_entity(
+        Species::NeutralCreature.parameters(),
+        at(1, 4),
+        Controller::Simulation,
+    );
     world
 }

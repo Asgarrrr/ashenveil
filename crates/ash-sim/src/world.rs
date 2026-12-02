@@ -10,22 +10,23 @@ use ash_core::time::Time;
 
 use crate::action::{self, Action, Offer, Refused};
 use crate::combat::Health;
-use crate::controller::Controller;
+use crate::controller::{self, Controller};
 use crate::death::{self, Corpse};
 use crate::effect::{Effect, Effects};
-use crate::healing;
 use crate::map::Map;
+use crate::own_state::OwnState;
 use crate::perception::{ChangeKind, PerceivedChange, Perception};
+use crate::regard::MemoryOfAHarm;
 use crate::scheduler::{Entry, Scheduler};
-use crate::{aggression, wander};
+use crate::species::{Parameters, Species};
 
 /// Where the character stands when the world begins: a floor tile of the
 /// fixed map. The first character of every world starts there (D8).
 pub(crate) const CHARACTER_START: TilePosition = TilePosition { x: 1, y: 1, z: 0 };
 
-/// Where the hostile creature stands when the world begins: a floor tile of
-/// the fixed map, at the far end of the hall, 26 moves from the character
-/// (C38).
+/// Where the being hostile by nature stands when the world begins: a floor
+/// tile of the fixed map, at the far end of the hall, 26 moves from the
+/// character (C38).
 const HOSTILE_START: TilePosition = TilePosition { x: 27, y: 2, z: 0 };
 
 /// Where the neutral creature stands when the world begins: a floor tile of
@@ -35,14 +36,17 @@ const NEUTRAL_START: TilePosition = TilePosition { x: 20, y: 9, z: 0 };
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Entity {
     id: EntityId,
-    speed: Speed,
     position: TilePosition,
     controller: Controller,
+    /// C2, F6: its own copy of the parameters of its species, set at the
+    /// creation and never changed after it, its healing time included (H2).
+    parameters: Parameters,
     health: Health,
-    /// H2: set at the creation, never changed after it.
-    healing_time: NonZeroU64,
     /// H3, H4: the time units waited since the last hit point regained.
     waiting_time: u64,
+    /// C11, F6: at most one memory of a harm per species, written by the
+    /// attacks it receives (C39).
+    memories: Vec<MemoryOfAHarm>,
 }
 
 /// D6, F6: the stranger of a dead character, as the world records it at
@@ -112,28 +116,33 @@ impl World {
             perceived_changes: Vec::new(),
             command_log: Vec::new(),
         };
-        world.create_entity(character_speed, CHARACTER_START, Controller::Player);
+        let character = Species::Character.parameters().with_speed(character_speed);
+        world.create_entity(character, CHARACTER_START, Controller::Player);
         world
     }
 
-    /// The world of the skeleton, from `seed`: the character, then a
-    /// hostile and a neutral creature (A4), under the aggression and the
-    /// wander, both at speed 2 (R6, R8, A13). A replay of a world's accepted
-    /// commands starts from it too.
+    /// The world of the skeleton, from `seed`: the character, then the
+    /// being hostile by nature and the neutral creature, with the parameters
+    /// of their species (C34), under the simulation (C1). A replay of a
+    /// world's accepted commands starts from it too.
     pub fn skeleton(seed: u64) -> Self {
         let mut world = Self::new(seed, Speed::new(1));
-        world.create_entity(Speed::new(2), HOSTILE_START, Controller::Aggression);
-        world.create_entity(Speed::new(2), NEUTRAL_START, Controller::Wander);
+        for (species, start) in [
+            (Species::BeingHostileByNature, HOSTILE_START),
+            (Species::NeutralCreature, NEUTRAL_START),
+        ] {
+            world.create_entity(species.parameters(), start, Controller::Simulation);
+        }
         world
     }
 
-    /// Creates an entity at `position`, due now: after every entity created
-    /// before it (R8), with the healing time of what it creates (H2). A
-    /// position off the floor, or already occupied, crashes through
-    /// `invariant!`.
+    /// Creates an entity at `position` with its own copy of `parameters`
+    /// and all its hit points, due now: after every entity created before
+    /// it (C2, R8). A position off the floor, or already occupied, crashes
+    /// through `invariant!`.
     pub fn create_entity(
         &mut self,
-        speed: Speed,
+        parameters: Parameters,
         position: TilePosition,
         controller: Controller,
     ) -> EntityId {
@@ -142,11 +151,10 @@ impl World {
         }
         self.apply(Effects {
             in_order: alloc::vec![Effect::Create {
-                speed,
+                parameters,
                 position,
                 controller,
-                health: Health::full(controller),
-                healing_time: healing::default_healing_time(controller),
+                health: Health::full(parameters.hit_points),
             }],
             draws: None,
         });
@@ -183,7 +191,7 @@ impl World {
     /// costs (R9, R14).
     fn offers_of(&self, entity: EntityId) -> Vec<Offer> {
         let speed = self.speed(entity);
-        action::offered(&Perception::whole_map(self), entity)
+        action::offered(&Perception::whole_map(self, entity), entity)
             .map(|action| Offer {
                 action,
                 cost: action.cost(speed),
@@ -250,8 +258,8 @@ impl World {
     /// character that awaits a player connection. A refused move or attack
     /// changes nothing (R10, R11, A3).
     pub fn submit(&mut self, action: Action) -> Result<(), Refused> {
-        let perception = Perception::whole_map(self);
         let actor = self.awaited();
+        let perception = Perception::whole_map(self, actor);
         let effects = action::resolve(self, &perception, actor, action, self.draws_of(actor))?;
         self.apply(effects);
         // Controller input, not world state (F6): replay evidence only.
@@ -299,7 +307,7 @@ impl World {
             ChangeKind::Condition(_) => change.entity != character,
             ChangeKind::Act(_)
             | ChangeKind::Death
-            | ChangeKind::Disposition(_)
+            | ChangeKind::Disposition { .. }
             | ChangeKind::Arrival(_) => true,
         };
         lived.iter().filter(perceives).copied()
@@ -368,22 +376,19 @@ impl World {
                     },
                     Lookup::Embodied(row) => {
                         let controller = self.entities[row].controller;
-                        let perception = Perception::whole_map(self);
+                        if controller == Controller::Player {
+                            return;
+                        }
+                        let perception = Perception::whole_map(self, entity);
                         // One handle for the turn: the choice and the
                         // resolution draw from the same counts.
                         let mut draws = self.draws_of(entity);
-                        let action = match controller {
-                            Controller::Player => return,
-                            Controller::Wander => {
-                                wander::choose(&mut draws, &self.offers_of(entity))
-                            }
-                            Controller::Aggression => aggression::choose(
-                                &perception,
-                                entity,
-                                &mut draws,
-                                &self.offers_of(entity),
-                            ),
-                        };
+                        let action = controller::choose(
+                            &perception,
+                            &self.own_state(entity),
+                            &mut draws,
+                            &self.offers_of(entity),
+                        );
                         let Ok(effects) = action::resolve(self, &perception, entity, action, draws)
                         else {
                             ash_core::invariant!(
@@ -429,17 +434,11 @@ impl World {
                     waiting.health = health;
                     waiting.waiting_time = waiting_time;
                 }
-                // A4, A13: the disposition derives from the controller, so
-                // the change writes the controller it names.
-                Effect::ChangeDisposition {
-                    entity,
-                    disposition,
-                } => {
-                    let creature = self.entity_mut(entity);
-                    if creature.controller == Controller::Player {
-                        ash_core::invariant!("the character {entity:?} has no disposition");
-                    }
-                    creature.controller = Controller::of(disposition);
+                // C11: a new harm by a species sets the time again.
+                Effect::Remember { entity, memory } => {
+                    let memories = &mut self.entity_mut(entity).memories;
+                    memories.retain(|held| held.species != memory.species);
+                    memories.push(memory);
                 }
                 Effect::Remove { entity } => {
                     let row = self.row(entity);
@@ -452,11 +451,10 @@ impl World {
                     self.corpses.push((rank, corpse));
                 }
                 Effect::Create {
-                    speed,
+                    parameters,
                     position,
                     controller,
                     health,
-                    healing_time,
                 } => {
                     let id = self.ids.issue();
                     // The first entity has no turn to join: the world begins
@@ -465,12 +463,12 @@ impl World {
                     self.embody(
                         Entity {
                             id,
-                            speed,
                             position,
                             controller,
+                            parameters,
                             health,
-                            healing_time,
                             waiting_time: 0,
+                            memories: Vec::new(),
                         },
                         now,
                     );
@@ -478,21 +476,20 @@ impl World {
                 Effect::CreateStranger {
                     dead,
                     time,
-                    speed,
+                    parameters,
                     position,
                     health,
-                    healing_time,
                 } => {
                     let id = self.ids.issue();
                     self.embody(
                         Entity {
                             id,
-                            speed,
                             position,
                             controller: Controller::Player,
+                            parameters,
                             health,
-                            healing_time,
                             waiting_time: 0,
+                            memories: Vec::new(),
                         },
                         time,
                     );
@@ -573,13 +570,21 @@ impl World {
     }
 
     pub(crate) fn speed(&self, entity: EntityId) -> Speed {
-        self.entity(entity).speed
+        self.entity(entity).parameters.speed
     }
 
-    /// What drives `entity`: a player connection for a character, the
-    /// simulation for a creature.
-    pub(crate) fn controller(&self, entity: EntityId) -> Controller {
-        self.entity(entity).controller
+    /// The species of `entity` (C2).
+    pub(crate) fn species(&self, entity: EntityId) -> Species {
+        self.entity(entity).parameters.species
+    }
+
+    /// The own state of `entity`, the third input of its controller (ADR
+    /// 0007). A controller reads only the own state of its entity; the
+    /// whole-map perception reads that of another entity to derive its
+    /// disposition (C5).
+    pub(crate) fn own_state(&self, entity: EntityId) -> OwnState<'_> {
+        let entity = self.entity(entity);
+        OwnState::new(&entity.parameters, &entity.memories)
     }
 
     /// The hit points of `entity` (A7). Only its own controller may learn
@@ -591,7 +596,7 @@ impl World {
     /// The healing time of `entity` (H2). Only its own controller may learn
     /// it (H7).
     pub(crate) fn healing_time(&self, entity: EntityId) -> NonZeroU64 {
-        self.entity(entity).healing_time
+        self.entity(entity).parameters.healing_time
     }
 
     /// The waiting time of `entity` (H4). Only its own controller may learn
@@ -639,7 +644,18 @@ mod tests {
     use super::*;
     use crate::combat::Condition;
     use crate::controller::Disposition;
+    use crate::healing;
     use crate::perception::Outcome;
+    use crate::regard::Regard;
+
+    /// The parameters of `species`, at speed `speed`, with a healing time
+    /// of `healing_time` (C2).
+    fn authored(species: Species, speed: u64, healing_time: u64) -> Parameters {
+        Parameters {
+            healing_time: NonZeroU64::new(healing_time).expect("a healing time"),
+            ..species.parameters().with_speed(Speed::new(speed))
+        }
+    }
 
     /// The seeds `reseed` tries. A predicate that none of them accepts fails
     /// the test by name instead of hanging it.
@@ -719,7 +735,8 @@ mod tests {
     #[should_panic(expected = "invariant violated")]
     fn an_entity_created_on_another_crashes() {
         let mut world = World::new(0, Speed::new(1));
-        world.create_entity(Speed::new(2), CHARACTER_START, Controller::Wander);
+        let creature = Species::NeutralCreature.parameters();
+        world.create_entity(creature, CHARACTER_START, Controller::Simulation);
     }
 
     #[test]
@@ -727,7 +744,8 @@ mod tests {
     fn an_entity_created_on_a_wall_crashes() {
         let mut world = World::new(0, Speed::new(1));
         let wall = TilePosition { x: 0, y: 0, z: 0 };
-        world.create_entity(Speed::new(2), wall, Controller::Wander);
+        let creature = Species::NeutralCreature.parameters();
+        world.create_entity(creature, wall, Controller::Simulation);
     }
 
     #[test]
@@ -736,9 +754,9 @@ mod tests {
         let character = world.awaited();
         let [removed, second, third] = [2, 4, 6].map(|x| {
             world.create_entity(
-                Speed::new(2),
+                Species::BeingHostileByNature.parameters(),
                 TilePosition { x, y: 1, z: 0 },
-                Controller::Aggression,
+                Controller::Simulation,
             )
         });
         let scheduled = world.scheduler.clone();
@@ -764,9 +782,9 @@ mod tests {
         let character = world.awaited();
         let [dead, wounded] = [2, 4].map(|x| {
             world.create_entity(
-                Speed::new(2),
+                Species::BeingHostileByNature.parameters(),
                 TilePosition { x, y: 1, z: 0 },
-                Controller::Aggression,
+                Controller::Simulation,
             )
         });
         // One creature left the world, as at its death (A8). A hit wounded
@@ -828,11 +846,10 @@ mod tests {
             reseed(&mut world, |seed| first_strike_hits(seed, attacker));
             world.apply(Effects {
                 in_order: alloc::vec![Effect::Create {
-                    speed: Speed::new(1),
+                    parameters: Species::Character.parameters(),
                     position: east,
                     controller: Controller::Player,
                     health: Health { current, max: 20 },
-                    healing_time: healing::default_healing_time(Controller::Player),
                 }],
                 draws: None,
             });
@@ -876,14 +893,13 @@ mod tests {
         let east = TilePosition { x: 2, y: 1, z: 0 };
         world.apply(Effects {
             in_order: alloc::vec![Effect::Create {
-                speed: Speed::new(1),
+                parameters: Species::Character.parameters(),
                 position: east,
                 controller: Controller::Player,
                 health: Health {
                     current: 17,
                     max: 20,
                 },
-                healing_time: healing::default_healing_time(Controller::Player),
             }],
             draws: None,
         });
@@ -928,11 +944,10 @@ mod tests {
         let east = TilePosition { x: 2, y: 1, z: 0 };
         world.apply(Effects {
             in_order: alloc::vec![Effect::Create {
-                speed: Speed::new(1),
+                parameters: Species::Character.parameters(),
                 position: east,
                 controller: Controller::Player,
                 health: Health { current: 4, max: 4 },
-                healing_time: healing::default_healing_time(Controller::Player),
             }],
             draws: None,
         });
@@ -974,11 +989,10 @@ mod tests {
         let east = TilePosition { x: 2, y: 1, z: 0 };
         world.apply(Effects {
             in_order: alloc::vec![Effect::Create {
-                speed: Speed::new(2),
+                parameters: Species::NeutralCreature.parameters(),
                 position: east,
-                controller: Controller::Wander,
+                controller: Controller::Simulation,
                 health: Health { current: 3, max: 6 },
-                healing_time: healing::default_healing_time(Controller::Wander),
             }],
             draws: None,
         });
@@ -1014,9 +1028,9 @@ mod tests {
     fn a_damage_writes_the_health_it_carries_and_perceives_nothing() {
         let mut world = World::new(0, Speed::new(1));
         let creature = world.create_entity(
-            Speed::new(2),
+            Species::BeingHostileByNature.parameters(),
             TilePosition { x: 2, y: 1, z: 0 },
-            Controller::Aggression,
+            Controller::Simulation,
         );
         // Not what a hit leaves of 6 hit points (A6), and below every
         // threshold (A10).
@@ -1088,12 +1102,16 @@ mod tests {
     }
 
     #[test]
-    fn a_wandering_creature_next_to_an_entity_is_offered_the_attack() {
-        // R3: the offers do not depend on the controller. The wander sets
-        // the attack aside itself (A13).
+    fn a_neutral_creature_next_to_an_entity_is_offered_the_attack() {
+        // R3: the offers do not depend on the controller. The roam sets the
+        // attack aside itself (C22).
         let mut world = World::new(0, Speed::new(1));
         let east = TilePosition { x: 2, y: 1, z: 0 };
-        let creature = world.create_entity(Speed::new(2), east, Controller::Wander);
+        let creature = world.create_entity(
+            Species::NeutralCreature.parameters(),
+            east,
+            Controller::Simulation,
+        );
         let attacks: Vec<Action> = world
             .offers_of(creature)
             .into_iter()
@@ -1115,9 +1133,9 @@ mod tests {
             draws: None,
         });
         assert_eq!(world.head(), (Time::ZERO, Entry::Turn(mover)));
-        let controller = world.controller(mover);
+        let controller = world.species(mover);
 
-        let perception = Perception::whole_map(&world);
+        let perception = Perception::whole_map(&world, mover);
         let Ok(effects) = action::resolve(
             &world,
             &perception,
@@ -1160,49 +1178,49 @@ mod tests {
     }
 
     /// A13: whatever its disposition, a creature's move into a character is
-    /// a bump (R13), never the attack of A1. The wander can draw that move;
-    /// the aggression never does: it attacks instead.
+    /// a bump (R13), never the attack of A1. A neutral creature can draw
+    /// that move; a hostile one never does: it attacks instead.
     #[test]
     fn the_move_of_a_creature_into_a_character_is_a_bump_whatever_its_disposition() {
-        for controller in [Controller::Wander, Controller::Aggression] {
+        for species in [Species::NeutralCreature, Species::BeingHostileByNature] {
             let mut world = World::new(0, Speed::new(1));
             let character = world.awaited();
             let east = TilePosition { x: 2, y: 1, z: 0 };
-            let creature = world.create_entity(Speed::new(2), east, controller);
+            let creature = world.create_entity(species.parameters(), east, Controller::Simulation);
             assert_bump(world, creature, Direction::West, character);
         }
     }
 
-    /// A13: a creature never attacks a creature, even a hostile one: its
-    /// move into it stays a bump, whatever its own disposition.
+    /// R13, A1: a creature's move into another entity is a bump, even into
+    /// a hostile creature, whatever its own disposition.
     #[test]
     fn the_move_of_a_creature_into_a_hostile_creature_is_a_bump_whatever_its_disposition() {
-        for controller in [Controller::Wander, Controller::Aggression] {
+        for species in [Species::NeutralCreature, Species::BeingHostileByNature] {
             let mut world = World::new(0, Speed::new(1));
             let at = |x| TilePosition { x, y: 1, z: 0 };
-            let mover = world.create_entity(Speed::new(2), at(3), controller);
-            let target = world.create_entity(Speed::new(2), at(4), Controller::Aggression);
+            let simulation = Controller::Simulation;
+            let mover = world.create_entity(species.parameters(), at(3), simulation);
+            let hostile = Species::BeingHostileByNature.parameters();
+            let target = world.create_entity(hostile, at(4), simulation);
             assert_bump(world, mover, Direction::East, target);
         }
     }
 
-    /// A new entity at `position`, at speed `speed`, with `health` and
-    /// `healing_time`, as a creation writes it.
+    /// A new entity at `position`, with `parameters` and `health`, as a
+    /// creation writes it.
     fn create(
         world: &mut World,
-        speed: u64,
+        parameters: Parameters,
         position: TilePosition,
         controller: Controller,
         health: Health,
-        healing_time: u64,
     ) -> EntityId {
         world.apply(Effects {
             in_order: alloc::vec![Effect::Create {
-                speed: Speed::new(speed),
+                parameters,
                 position,
                 controller,
                 health,
-                healing_time: NonZeroU64::new(healing_time).expect("a healing time"),
             }],
             draws: None,
         });
@@ -1234,26 +1252,36 @@ mod tests {
     }
 
     /// H2: the healing time a creation names stays through a change of
-    /// disposition, which writes the controller alone, and the waiting time
-    /// adds up across it (H4). The creature waits at speed 2, 25 each (R6),
-    /// so 40 waits make 1000.
+    /// disposition, which writes the memory of a harm alone, and the waiting
+    /// time adds up across it (H4). The creature waits at speed 2, 25 each
+    /// (R6), so 40 waits make 1000. A guard: no code writes the parameters
+    /// after the creation, so a harm changes no parameter, the healing time
+    /// included (C39).
     #[test]
     fn a_creature_keeps_its_healing_numbers_through_a_change_of_disposition() {
         let mut world = World::new(0, Speed::new(1));
+        let character = world.awaited();
         let east = TilePosition { x: 2, y: 1, z: 0 };
         let wounded = Health { current: 5, max: 6 };
-        let creature = create(&mut world, 2, east, Controller::Wander, wounded, 1000);
+        let neutral = authored(Species::NeutralCreature, 2, 1000);
+        let creature = create(&mut world, neutral, east, Controller::Simulation, wounded);
         for _ in 0..20 {
             heal_by_waiting(&mut world, creature);
         }
         world.apply(Effects {
-            in_order: alloc::vec![Effect::ChangeDisposition {
+            in_order: alloc::vec![Effect::Remember {
                 entity: creature,
-                disposition: Disposition::Hostile,
+                memory: MemoryOfAHarm {
+                    species: Species::Character,
+                    time: world.clock(),
+                },
             }],
             draws: None,
         });
-        assert_eq!(world.controller(creature), Controller::Aggression);
+        assert_eq!(
+            Perception::whole_map(&world, character).disposition(creature),
+            Some(Disposition::Hostile)
+        );
         assert_eq!(world.healing_time(creature).get(), 1000);
         assert_eq!(world.waiting_time(creature), 500);
 
@@ -1266,13 +1294,136 @@ mod tests {
         assert_eq!(world.waiting_time(creature), 0);
     }
 
+    /// C10, C11, C6: past zero, at 50, the character strikes the neutral
+    /// creature east of it. The creature remembers the harm by the species
+    /// of the characters at 50, and the change of disposition is stamped
+    /// 50, hit or miss.
+    #[test]
+    fn a_harm_past_zero_is_remembered_and_perceived_at_the_time_of_the_strike() {
+        let mut world = World::new(0, Speed::new(1));
+        let character = world.awaited();
+        assert_eq!(world.submit(Action::Wait), Ok(()));
+        let strike = world.clock();
+        assert_eq!(strike, Time::new(50));
+        let creature = world.create_entity(
+            Species::NeutralCreature.parameters(),
+            TilePosition { x: 2, y: 1, z: 0 },
+            Controller::Simulation,
+        );
+
+        assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
+
+        assert_eq!(
+            world
+                .own_state(creature)
+                .memory_of_a_harm(Species::Character),
+            Some(MemoryOfAHarm {
+                species: Species::Character,
+                time: strike,
+            })
+        );
+        let dispositions: Vec<PerceivedChange> = world
+            .perceived_changes
+            .iter()
+            .filter(|change| matches!(change.kind, ChangeKind::Disposition { .. }))
+            .copied()
+            .collect();
+        assert_eq!(
+            dispositions,
+            [PerceivedChange {
+                time: strike,
+                entity: creature,
+                kind: ChangeKind::Disposition {
+                    toward: character,
+                    disposition: Disposition::Hostile,
+                },
+            }]
+        );
+    }
+
+    /// The memory of a harm by the species of the characters at `time`.
+    fn harm_by_a_character(time: u64) -> MemoryOfAHarm {
+        MemoryOfAHarm {
+            species: Species::Character,
+            time: Time::new(time),
+        }
+    }
+
+    /// `entity` remembers `memory`, as an attack it receives writes it.
+    fn remember(world: &mut World, entity: EntityId, memory: MemoryOfAHarm) {
+        world.apply(Effects {
+            in_order: alloc::vec![Effect::Remember { entity, memory }],
+            draws: None,
+        });
+    }
+
+    /// C11: an entity holds at most one memory of a harm per species, and a
+    /// new harm by that species sets the time again.
+    #[test]
+    fn a_second_harm_by_one_species_leaves_one_memory_with_the_later_time() {
+        let mut world = World::new(0, Speed::new(1));
+        let creature = world.create_entity(
+            Species::NeutralCreature.parameters(),
+            TilePosition { x: 2, y: 1, z: 0 },
+            Controller::Simulation,
+        );
+
+        for time in [10, 20] {
+            remember(&mut world, creature, harm_by_a_character(time));
+        }
+
+        assert_eq!(world.entity(creature).memories, [harm_by_a_character(20)]);
+    }
+
+    /// F6: the memories of a harm are saved world state. Two worlds that
+    /// differ by one memory alone differ.
+    #[test]
+    fn two_worlds_that_differ_by_one_memory_of_a_harm_differ() {
+        let world = |remembers: bool| {
+            let mut world = World::new(0, Speed::new(1));
+            let creature = world.create_entity(
+                Species::NeutralCreature.parameters(),
+                TilePosition { x: 2, y: 1, z: 0 },
+                Controller::Simulation,
+            );
+            if remembers {
+                remember(&mut world, creature, harm_by_a_character(0));
+            }
+            world
+        };
+        assert_ne!(world(true), world(false));
+    }
+
+    /// F6, C2: the parameters of an entity are saved world state. Two
+    /// worlds that differ by one authored regard alone differ.
+    #[test]
+    fn two_worlds_that_differ_by_one_authored_regard_differ() {
+        let world = |regard: Regard| {
+            let mut world = World::new(0, Speed::new(1));
+            let parameters = Species::NeutralCreature
+                .parameters()
+                .with_regard(Species::NeutralCreature, regard);
+            world.create_entity(
+                parameters,
+                TilePosition { x: 2, y: 1, z: 0 },
+                Controller::Simulation,
+            );
+            world
+        };
+        assert_ne!(world(Regard::Threat), world(Regard::Indifferent));
+    }
+
     /// H2: a creature created hostile has the healing time of a creature,
     /// as a neutral one has.
     #[test]
     fn a_creature_created_hostile_has_a_healing_time_of_100() {
         let mut world = World::new(0, Speed::new(1));
         let east = TilePosition { x: 2, y: 1, z: 0 };
-        let creature = world.create_entity(Speed::new(2), east, Controller::Aggression);
+        let creature = world.create_entity(
+            Species::BeingHostileByNature.parameters(),
+            east,
+            Controller::Simulation,
+        );
         assert_eq!(world.healing_time(creature).get(), 100);
     }
 
@@ -1283,7 +1434,11 @@ mod tests {
     fn a_struck_creature_regains_a_hit_point_on_its_4th_wait() {
         let mut world = World::new(0, Speed::new(1));
         let east = TilePosition { x: 2, y: 1, z: 0 };
-        let creature = world.create_entity(Speed::new(2), east, Controller::Wander);
+        let creature = world.create_entity(
+            Species::NeutralCreature.parameters(),
+            east,
+            Controller::Simulation,
+        );
         let wounded = Health { current: 5, max: 6 };
         world.apply(Effects {
             in_order: alloc::vec![Effect::Damage {
@@ -1311,7 +1466,13 @@ mod tests {
             current: 7,
             max: 10,
         };
-        let character = create(&mut world, 1, east, Controller::Player, health, 100);
+        let character = create(
+            &mut world,
+            authored(Species::Character, 1, 100),
+            east,
+            Controller::Player,
+            health,
+        );
         while world.awaited() != character {
             assert_eq!(world.submit(Action::Wait), Ok(()));
         }
@@ -1337,7 +1498,13 @@ mod tests {
             current: 9,
             max: 10,
         };
-        let character = create(&mut world, 1, east, Controller::Player, health, 100);
+        let character = create(
+            &mut world,
+            authored(Species::Character, 1, 100),
+            east,
+            Controller::Player,
+            health,
+        );
         let change = |time, kind| PerceivedChange {
             time: Time::new(time),
             entity: character,
@@ -1377,7 +1544,13 @@ mod tests {
             current: 7,
             max: 10,
         };
-        let character = create(&mut world, 1, east, Controller::Player, health, 20);
+        let character = create(
+            &mut world,
+            authored(Species::Character, 1, 20),
+            east,
+            Controller::Player,
+            health,
+        );
 
         assert_eq!(
             wait_of(&mut world, character),
@@ -1412,7 +1585,13 @@ mod tests {
             current: 9,
             max: 10,
         };
-        let character = create(&mut world, 1, east, Controller::Player, health, 20);
+        let character = create(
+            &mut world,
+            authored(Species::Character, 1, 20),
+            east,
+            Controller::Player,
+            health,
+        );
 
         let change = |kind| PerceivedChange {
             time: Time::ZERO,
@@ -1463,13 +1642,13 @@ mod tests {
     fn an_entity_due_at_the_arrival_before_the_death_comes_before_the_arrival() {
         let mut world = World::new(0, Speed::new(1));
         let early = world.awaited();
+        let character = Species::Character.parameters();
         let striker = create(
             &mut world,
-            1,
+            character,
             TilePosition { x: 2, y: 1, z: 0 },
             Controller::Player,
-            Health::full(Controller::Player),
-            1000,
+            Health::full(character.hit_points),
         );
         let dying = Health {
             current: 1,
@@ -1477,11 +1656,10 @@ mod tests {
         };
         let victim = create(
             &mut world,
-            1,
+            character,
             TilePosition { x: 3, y: 1, z: 0 },
             Controller::Player,
             dying,
-            1000,
         );
         world.apply(Effects {
             in_order: alloc::vec![Effect::EndTurn {
@@ -1536,7 +1714,13 @@ mod tests {
             current: 1,
             max: 20,
         };
-        let victim = create(&mut world, 1, east, Controller::Player, dying, 100);
+        let victim = create(
+            &mut world,
+            authored(Species::Character, 1, 100),
+            east,
+            Controller::Player,
+            dying,
+        );
         strike_to_death_at_zero(&mut world, victim);
 
         wait_until(&mut world, |world| world.stranger_of(victim).is_some());
@@ -1604,9 +1788,9 @@ mod tests {
         assert_eq!(world.clock(), Time::new(50));
 
         let creature = world.create_entity(
-            Speed::new(2),
+            Species::NeutralCreature.parameters(),
             TilePosition { x: 3, y: 1, z: 0 },
-            Controller::Wander,
+            Controller::Simulation,
         );
 
         assert_eq!(world.clock(), Time::new(50));
@@ -1635,20 +1819,5 @@ mod tests {
         );
         assert_eq!(world.clock(), Time::new(100));
         assert_eq!(world.awaited(), character);
-    }
-
-    /// A4: a character has no disposition, so no change can name one.
-    #[test]
-    #[should_panic(expected = "has no disposition")]
-    fn a_change_of_disposition_of_a_character_crashes() {
-        let mut world = World::new(0, Speed::new(1));
-        let character = world.awaited();
-        world.apply(Effects {
-            in_order: alloc::vec![Effect::ChangeDisposition {
-                entity: character,
-                disposition: Disposition::Hostile,
-            }],
-            draws: None,
-        });
     }
 }

@@ -12,14 +12,16 @@
 extern crate alloc;
 
 pub mod action;
-mod aggression;
 pub mod combat;
 pub mod controller;
 pub mod death;
+mod drive;
 mod effect;
 mod healing;
 mod map;
+mod own_state;
 pub mod perception;
+pub mod regard;
 pub mod scheduler;
-mod wander;
+pub mod species;
 pub mod world;

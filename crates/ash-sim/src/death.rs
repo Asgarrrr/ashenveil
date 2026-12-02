@@ -4,21 +4,16 @@
 //! D17).
 
 use alloc::vec::Vec;
-use core::num::NonZeroU64;
 
-use ash_core::entity::{EntityId, Speed};
+use ash_core::entity::EntityId;
 use ash_core::tile::TilePosition;
 use ash_core::time::Time;
 
 use crate::combat::Health;
-use crate::controller::Controller;
 use crate::effect::Effect;
-use crate::healing;
 use crate::perception::{ChangeKind, PerceivedChange};
+use crate::species::{Parameters, Species};
 use crate::world::{self, World};
-
-/// D6, R6: the speed of a character, which a stranger has.
-const CHARACTER_SPEED: u64 = 1;
 
 /// What a death leaves on the tile where the entity died (D2). Not an
 /// entity: it has no id of its own, no scheduler entry and no controller.
@@ -45,9 +40,9 @@ pub enum Died {
 /// dead character then opens an ellipsis: its stranger's arrival is
 /// pending to its end (D9, D17).
 pub(crate) fn effects(world: &World, entity: EntityId) -> Vec<Effect> {
-    let died = match world.controller(entity) {
-        Controller::Player => Died::Character,
-        Controller::Wander | Controller::Aggression => Died::Creature,
+    let died = match world.species(entity) {
+        Species::Character => Died::Character,
+        Species::BeingHostileByNature | Species::NeutralCreature => Died::Creature,
     };
     let mut effects = alloc::vec![
         Effect::Remove { entity },
@@ -79,21 +74,18 @@ pub(crate) fn effects(world: &World, entity: EntityId) -> Vec<Effect> {
 /// its healing time. Today the stranger's: 10 times 1000. Never the
 /// numbers of the dead character.
 fn ellipsis() -> u64 {
-    let full = u64::from(stranger_health().max).checked_mul(stranger_healing_time().get());
+    let stranger = stranger();
+    let full = u64::from(stranger.hit_points).checked_mul(stranger.healing_time.get());
     let Some(ellipsis) = full else {
         ash_core::invariant!("the ellipsis outlasts a time")
     };
     ellipsis
 }
 
-/// D6, A7: a stranger has all the hit points of a character.
-fn stranger_health() -> Health {
-    Health::full(Controller::Player)
-}
-
-/// D6, H2: a stranger has the healing time of a character.
-fn stranger_healing_time() -> NonZeroU64 {
-    healing::default_healing_time(Controller::Player)
+/// D6, C2: a stranger has the parameters of the species of the characters:
+/// their hit points, healing time and speed.
+fn stranger() -> Parameters {
+    Species::Character.parameters()
 }
 
 /// D7 to D10: the arrival of the stranger of `dead`, which comes now, at
@@ -101,15 +93,15 @@ fn stranger_healing_time() -> NonZeroU64 {
 /// stranger is created on the tile D8 gives on the world as it is now, due
 /// now, after every entity still due now.
 pub(crate) fn arrival(world: &World, dead: EntityId) -> Vec<Effect> {
+    let parameters = stranger();
     alloc::vec![
         Effect::Unschedule,
         Effect::CreateStranger {
             dead,
             time: world.clock(),
-            speed: Speed::new(CHARACTER_SPEED),
+            parameters,
             position: arrival_tile(world, dead),
-            health: stranger_health(),
-            healing_time: stranger_healing_time(),
+            health: Health::full(parameters.hit_points),
         },
     ]
 }
@@ -134,7 +126,10 @@ fn arrival_tile(world: &World, dead: EntityId) -> TilePosition {
 
 #[cfg(test)]
 mod tests {
+    use ash_core::entity::Speed;
+
     use super::*;
+    use crate::controller::Controller;
 
     /// D8: a creature holds its tile as a character does.
     #[test]
@@ -143,8 +138,13 @@ mod tests {
         // The first character holds the start tile. Of the tiles one move
         // from it, the creature holds the first in row order.
         let mut world = World::new(0, Speed::new(1));
-        world.create_entity(Speed::new(2), tile(2, 1), Controller::Wander);
-        let victim = world.create_entity(Speed::new(1), tile(4, 4), Controller::Player);
+        let creature = Species::NeutralCreature.parameters();
+        world.create_entity(creature, tile(2, 1), Controller::Simulation);
+        let victim = world.create_entity(
+            Species::Character.parameters(),
+            tile(4, 4),
+            Controller::Player,
+        );
 
         let arrivals: Vec<TilePosition> = arrival(&world, victim)
             .into_iter()

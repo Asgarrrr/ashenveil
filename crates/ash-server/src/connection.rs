@@ -183,6 +183,7 @@ mod tests {
     use ash_protocol::message::{ChangeKind, PerceivedHealth, ResumeToken};
     use ash_sim::action::Action as SimAction;
     use ash_sim::controller::Controller;
+    use ash_sim::species::Species;
 
     use super::*;
     use crate::perception::tests::world_awaiting_another_player;
@@ -231,7 +232,8 @@ mod tests {
         let mut world = World::new(0, Speed::new(1));
         let character = world.awaited();
         let east = TilePosition { x: 2, y: 1, z: 0 };
-        let striker = world.create_entity(Speed::new(1), east, Controller::Player);
+        let striker =
+            world.create_entity(Species::Character.parameters(), east, Controller::Player);
         for _ in 0..100 {
             if !world.is_embodied(character) {
                 break;
