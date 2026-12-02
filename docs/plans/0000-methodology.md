@@ -109,7 +109,8 @@ Layout rules:
   glossary concept, so a slice touches one module.
 - **One module file style.** `foo.rs` + `foo/`; `foo/mod.rs` is denied by
   `clippy::mod_module_files`.
-- **Tests.** Unit tests inline (`#[cfg(test)] mod tests`). Integration tests in
+- **Tests.** Unit tests in `foo/tests.rs`, declared by `#[cfg(test)] mod tests;`
+  in `foo.rs`; a protected file keeps its tests inline. Integration tests in
   `crates/<crate>/tests/`. Test data in `tests/fixtures/`.
 - **No catch-all files.** `utils.rs`, `helpers.rs`, `common.rs`, `misc.rs` are
   refused by an `xtask` file-name check. A helper belongs to the concept it serves.
