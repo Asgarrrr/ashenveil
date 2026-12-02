@@ -255,7 +255,7 @@ with a failing acceptance test. S6 changes the protocol and ships the
 server and the client together. A unit test named below is no
 `cargo xtask accept` target: `cargo xtask verify` runs it.
 
-### - [ ] S1 — Keyed draws
+### - [x] S1 — Keyed draws
 
 - Files: `crates/ash-core/src/draw.rs` (new), `crates/ash-core/src/lib.rs`,
   `crates/ash-sim/src/{world,action,combat,wander,aggression,effect}.rs`,
@@ -654,7 +654,9 @@ Wander and Aggression leave the code in S3, as they left the glossary.
 
 The first `implementer` stopped at commit `a38107d`: the draws are keyed
 and `keyed_draws` passes, but the re-pinning exceeded one context. The
-human answered the stop report on 2026-11-30 (amendments 1 and 4).
+human answered the stop report on 2026-11-30 (amendments 1 and 4). The
+human confirmed amendments 1 to 14 on 2026-12-02, with the delivery of
+S1 (#82).
 
 1. S1 stays one slice, one branch and one pull request. Two more
    `implementer` batches finish it, each in a fresh context: the tests of
