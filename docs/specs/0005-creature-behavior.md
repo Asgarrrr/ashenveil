@@ -700,7 +700,10 @@ human answered the stop report on 2026-11-30 (amendments 1 and 4).
    test that names a seed"; it did not count the server tests, the
    fixtures or the web test.
 10. A literal seed or token stays only where the claim of the test holds
-    on every seed. A doc comment on the test says so.
+    on every seed. A doc comment on the test says so. One exception:
+    `worlds_of_different_tokens_differ` keeps two literal tokens. Its
+    claim is that the seed of a token reaches the draws of its world, and
+    a predicate on those draws would restate it.
 11. Every search of a seed or a token is bounded: 1 000 seeds in
     `ash-sim`, 10 000 tokens in `ash-server`. A search that finds too few
     fails the test by name; it never hangs.

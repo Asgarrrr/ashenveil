@@ -223,6 +223,11 @@ mod tests {
         assert_eq!(replay, world);
     }
 
+    /// The two tokens are literals, not found by a predicate: the claim is
+    /// that the seed of a token reaches the draws of its world, and a
+    /// predicate on those draws would restate it. If a change of the draws
+    /// makes these two worlds behave the same, take another pair: the
+    /// claim stands.
     #[test]
     fn worlds_of_different_tokens_differ() {
         let registry = Registry::default();
