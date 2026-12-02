@@ -31,6 +31,7 @@ use Direction::{East, North, South, SouthEast};
 
 use connection::{Socket, connect, send};
 use message::receive;
+use turn::receive_turn;
 
 #[path = "websocket/action.rs"]
 mod action;
@@ -44,6 +45,8 @@ mod disposition;
 mod health;
 #[path = "websocket/message.rs"]
 mod message;
+#[path = "websocket/turn.rs"]
+mod turn;
 
 /// The claims on its world hold on every seed: the character steps east
 /// at 0 and 100 onto tiles no creature reaches by then, and no creature
@@ -55,18 +58,6 @@ fn start_server() -> SocketAddr {
     let address = listener.local_addr().expect("a bound address");
     thread::spawn(move || ash_server::serve(listener));
     address
-}
-
-/// The perceived changes the server sends in a row, then the message after
-/// them.
-fn receive_turn(socket: &mut Socket) -> (Vec<PerceivedChange>, Option<ServerMessage>) {
-    let mut changes = Vec::new();
-    loop {
-        match receive(socket) {
-            Some(ServerMessage::Perceived(change)) => changes.push(change),
-            other => return (changes, other),
-        }
-    }
 }
 
 fn command(entity: EntityId, action: Action) -> ClientMessage {

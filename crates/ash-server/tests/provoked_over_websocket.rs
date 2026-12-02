@@ -17,8 +17,9 @@ use ash_protocol::message::{
 };
 use ash_sim::perception::{ChangeKind as SimKind, Outcome as SimOutcome};
 
-use connection::{Socket, connect, send};
+use connection::{connect, send};
 use message::receive;
+use turn::receive_turn;
 
 #[path = "websocket/action.rs"]
 mod action;
@@ -32,6 +33,8 @@ mod message;
 mod near;
 #[path = "websocket/token.rs"]
 mod token;
+#[path = "websocket/turn.rs"]
+mod turn;
 
 /// Two steps toward the neutral creature, then an attack on it.
 const COMMANDS: [Action; 3] = [
@@ -74,18 +77,6 @@ fn start_near_server(token: ResumeToken) -> SocketAddr {
     let address = listener.local_addr().expect("a bound address");
     thread::spawn(move || ash_server::serve_with_near_creatures(listener, token));
     address
-}
-
-/// The perceived changes the server sends in a row, then the message after
-/// them.
-fn receive_turn(socket: &mut Socket) -> (Vec<PerceivedChange>, Option<ServerMessage>) {
-    let mut changes = Vec::new();
-    loop {
-        match receive(socket) {
-            Some(ServerMessage::Perceived(change)) => changes.push(change),
-            other => return (changes, other),
-        }
-    }
 }
 
 /// The disposition the snapshot `message` shows for `creature`.

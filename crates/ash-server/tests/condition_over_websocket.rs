@@ -26,6 +26,7 @@ use ash_sim::world::World;
 
 use connection::{Socket, send};
 use message::receive;
+use turn::receive_turn;
 
 #[path = "websocket/action.rs"]
 mod action;
@@ -37,6 +38,8 @@ mod connection;
 mod message;
 #[path = "websocket/token.rs"]
 mod token;
+#[path = "websocket/turn.rs"]
+mod turn;
 
 /// The hunt gives up after this many commands.
 const MOST_COMMANDS: usize = 300;
@@ -84,18 +87,6 @@ fn start_server() -> SocketAddr {
 fn connect(address: SocketAddr, token: ResumeToken, received: usize) -> Socket {
     let received = u64::try_from(received).expect("a small count");
     connection::connect(address, token, received)
-}
-
-/// The perceived changes the server sends in a row, then the message after
-/// them.
-fn receive_turn(socket: &mut Socket) -> (Vec<PerceivedChange>, Option<ServerMessage>) {
-    let mut changes = Vec::new();
-    loop {
-        match receive(socket) {
-            Some(ServerMessage::Perceived(change)) => changes.push(change),
-            other => return (changes, other),
-        }
-    }
 }
 
 /// The changes `character` perceived on `world` after the first `seen`, as
