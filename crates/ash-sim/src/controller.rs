@@ -2,10 +2,13 @@
 //! controller chooses under the same rules (R3).
 
 use ash_core::draw::Draws;
+use ash_core::entity::EntityId;
 
-use crate::action::{Action, Offer};
+use crate::action::{self, Action, Offer};
+use crate::effect::Effects;
 use crate::own_state::OwnState;
 use crate::perception::Perception;
+use crate::world::World;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Controller {
@@ -36,4 +39,28 @@ pub(crate) fn choose(
         Some(action) => action,
         None => ash_core::invariant!("no drive of {:?} is active", perception.viewer()),
     }
+}
+
+/// C1, ADR 0001: the turn of `entity`, which the simulation drives: its
+/// choice, then the resolution of that choice, as effects for `apply`. It
+/// reads `world` and writes nothing. A choice the rules refuse crashes
+/// through `invariant!`.
+pub(crate) fn simulation_turn(world: &World, entity: EntityId) -> Effects {
+    let perception = Perception::whole_map(world, entity);
+    // One handle for the turn: the choice and the resolution draw from the
+    // same counts.
+    let mut draws = world.draws_of(entity);
+    let action = choose(
+        &perception,
+        &world.own_state(entity),
+        &mut draws,
+        &world.offers_of(entity),
+    );
+    let Ok(effects) = action::resolve(world, &perception, entity, action, draws) else {
+        ash_core::invariant!(
+            "the {:?} of {entity:?} chose a refused action",
+            Controller::Simulation
+        )
+    };
+    effects
 }

@@ -176,7 +176,7 @@ impl World {
 
     /// The offers of `entity`: the actions the rules allow it, with their
     /// costs (R9, R14).
-    fn offers_of(&self, entity: EntityId) -> Vec<Offer> {
+    pub(crate) fn offers_of(&self, entity: EntityId) -> Vec<Offer> {
         let speed = self.speed(entity);
         action::offered(&Perception::whole_map(self, entity), entity)
             .map(|action| Offer {
@@ -357,27 +357,10 @@ impl World {
                         draws: None,
                     },
                     Lookup::Embodied(row) => {
-                        let controller = self.entities[row].controller;
-                        if controller == Controller::Player {
+                        if self.entities[row].controller == Controller::Player {
                             return;
                         }
-                        let perception = Perception::whole_map(self, entity);
-                        // One handle for the turn: the choice and the
-                        // resolution draw from the same counts.
-                        let mut draws = self.draws_of(entity);
-                        let action = controller::choose(
-                            &perception,
-                            &self.own_state(entity),
-                            &mut draws,
-                            &self.offers_of(entity),
-                        );
-                        let Ok(effects) = action::resolve(self, &perception, entity, action, draws)
-                        else {
-                            ash_core::invariant!(
-                                "the {controller:?} of {entity:?} chose a refused action"
-                            )
-                        };
-                        effects
+                        controller::simulation_turn(self, entity)
                     }
                 },
             };
