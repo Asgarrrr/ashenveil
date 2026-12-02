@@ -14,9 +14,6 @@
 //! 5 ####.####
 //! ```
 
-use std::net::{SocketAddr, TcpListener};
-use std::thread;
-
 use ash_core::entity::EntityId;
 use ash_core::tile::{Direction, TilePosition};
 use ash_core::time::{ActionCost, Time};
@@ -31,6 +28,7 @@ use Direction::{East, North, South, SouthEast};
 
 use connection::{Socket, connect, send};
 use message::receive;
+use server::start_server;
 use turn::receive_turn;
 
 #[path = "websocket/action.rs"]
@@ -45,6 +43,8 @@ mod disposition;
 mod health;
 #[path = "websocket/message.rs"]
 mod message;
+#[path = "websocket/server.rs"]
+mod server;
 #[path = "websocket/turn.rs"]
 mod turn;
 
@@ -52,13 +52,6 @@ mod turn;
 /// at 0 and 100 onto tiles no creature reaches by then, and no creature
 /// can kill it before 300.
 const TOKEN: ResumeToken = ResumeToken(0x0123_4567_89ab_cdef);
-
-fn start_server() -> SocketAddr {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("a free local port");
-    let address = listener.local_addr().expect("a bound address");
-    thread::spawn(move || ash_server::serve(listener));
-    address
-}
 
 fn command(entity: EntityId, action: Action) -> ClientMessage {
     ClientMessage::Command { entity, action }

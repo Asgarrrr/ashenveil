@@ -8,8 +8,7 @@
 //! each command on the simulation; it sends them and checks each reply
 //! against a replay of the accepted commands.
 
-use std::net::{SocketAddr, TcpListener};
-use std::thread;
+use std::net::SocketAddr;
 
 use ash_core::entity::EntityId;
 use ash_core::tile::TilePosition;
@@ -22,6 +21,7 @@ use ash_sim::world::World;
 
 use connection::{Socket, send};
 use message::receive;
+use server::start_server;
 use turn::receive_turn;
 
 #[path = "websocket/action.rs"]
@@ -36,6 +36,8 @@ mod disposition;
 mod health;
 #[path = "websocket/message.rs"]
 mod message;
+#[path = "websocket/server.rs"]
+mod server;
 #[path = "websocket/token.rs"]
 mod token;
 #[path = "websocket/turn.rs"]
@@ -91,13 +93,6 @@ fn play(seed: u64) -> Option<Vec<Step>> {
         steps.push((action::to_wire(action), ahead));
     }
     None
-}
-
-fn start_server() -> SocketAddr {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("a free local port");
-    let address = listener.local_addr().expect("a bound address");
-    thread::spawn(move || ash_server::serve(listener));
-    address
 }
 
 fn connect(address: SocketAddr, token: ResumeToken) -> Socket {
