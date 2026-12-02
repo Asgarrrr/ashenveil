@@ -24,6 +24,7 @@ use ash_protocol::message::{
 use ash_sim::action::Action as SimAction;
 use ash_sim::controller::Controller;
 use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange};
+use ash_sim::species::Species;
 use ash_sim::world::World;
 use tungstenite::{Message, WebSocket};
 
@@ -133,7 +134,11 @@ fn reply(socket: &mut Socket) -> Vec<ServerMessage> {
 fn replay() -> (World, EntityId, EntityId) {
     let mut world = World::new(ash_server::world_seed(token()), Speed::new(1));
     let first = world.awaited();
-    let second = world.create_entity(Speed::new(1), EAST_OF_START, Controller::Player);
+    let second = world.create_entity(
+        Species::Character.parameters(),
+        EAST_OF_START,
+        Controller::Player,
+    );
     assert_eq!(second, SECOND);
     (world, first, second)
 }

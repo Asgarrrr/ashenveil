@@ -20,7 +20,7 @@ pub fn to_wire(change: SimChange) -> WireChange {
             SimKind::Act(outcome) => WireKind::Act(outcome_to_wire(outcome)),
             SimKind::Death => WireKind::Death,
             SimKind::Condition(condition) => WireKind::Condition(condition_to_wire(condition)),
-            SimKind::Disposition(disposition) => WireKind::Disposition(match disposition {
+            SimKind::Disposition { disposition, .. } => WireKind::Disposition(match disposition {
                 SimDisposition::Hostile => WireDisposition::Hostile,
                 SimDisposition::Neutral => WireDisposition::Neutral,
             }),

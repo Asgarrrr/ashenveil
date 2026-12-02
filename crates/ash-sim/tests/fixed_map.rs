@@ -37,6 +37,7 @@ use ash_core::tile::{Direction, Terrain, TilePosition};
 use ash_sim::action::{Action, Refused};
 use ash_sim::controller::Controller;
 use ash_sim::perception::{self, ChangeKind};
+use ash_sim::species::Species;
 use ash_sim::world::World;
 
 use Direction::{East, NorthEast, NorthWest, South, SouthEast, SouthWest};
@@ -223,8 +224,16 @@ fn a_move_through_each_door_is_allowed_and_a_diagonal_past_a_door_post_is_refuse
 #[test]
 fn with_the_start_tile_held_the_stranger_arrives_on_the_nearest_free_tile_first_in_row_order() {
     let mut world = World::new(SEED, Speed::new(1));
-    let striker = world.create_entity(Speed::new(1), at(2, 1), Controller::Player);
-    let victim = world.create_entity(Speed::new(1), at(3, 1), Controller::Player);
+    let striker = world.create_entity(
+        Species::Character.parameters(),
+        at(2, 1),
+        Controller::Player,
+    );
+    let victim = world.create_entity(
+        Species::Character.parameters(),
+        at(3, 1),
+        Controller::Player,
+    );
 
     let mut turns = 0;
     let stranger = loop {

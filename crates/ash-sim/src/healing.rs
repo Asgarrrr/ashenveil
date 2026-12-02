@@ -1,30 +1,15 @@
 //! Healing: an entity regaining hit points, today only by waiting (H1 to
-//! H5). Each entity holds its healing time and its waiting time, saved
-//! world state (F6).
+//! H5). Each entity holds its healing time, a parameter of its species
+//! (C34), and its waiting time, saved world state (F6).
 
 use alloc::vec::Vec;
-use core::num::NonZeroU64;
 
 use ash_core::entity::EntityId;
 use ash_core::time::ActionCost;
 
 use crate::combat::{self, Health};
-use crate::controller::Controller;
 use crate::effect::Effect;
 use crate::world::World;
-
-/// H2: the healing time of an entity whose creation names none, read from
-/// what it creates: 1000 for a character, 100 for a creature. Read at the
-/// creation alone: a later change of controller never changes it.
-pub(crate) fn default_healing_time(controller: Controller) -> NonZeroU64 {
-    match controller {
-        Controller::Player => CHARACTER_HEALING_TIME,
-        Controller::Wander | Controller::Aggression => CREATURE_HEALING_TIME,
-    }
-}
-
-const CHARACTER_HEALING_TIME: NonZeroU64 = NonZeroU64::new(1000).expect("not zero");
-const CREATURE_HEALING_TIME: NonZeroU64 = NonZeroU64::new(100).expect("not zero");
 
 /// H3 to H6: what the wait of `entity`, which costs `cost`, heals, in
 /// order. The wait adds its cost to the waiting time. Each time the waiting

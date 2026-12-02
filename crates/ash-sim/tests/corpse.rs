@@ -20,6 +20,7 @@ use ash_sim::action::Action;
 use ash_sim::controller::{Controller, Disposition};
 use ash_sim::death::Died;
 use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange, PerceivedCorpse};
+use ash_sim::species::Species;
 use ash_sim::world::World;
 
 #[path = "draw/seed.rs"]
@@ -209,11 +210,31 @@ fn passage(seed: u64) -> Passage {
     let watcher = world.awaited();
     // The second creature to die is created first: the order of the deaths
     // is not the order of creation, nor the order of the ids.
-    let second = world.create_entity(Speed::new(2), at(7, 4), Controller::Wander);
-    world.create_entity(Speed::new(1), at(6, 4), Controller::Player);
-    let hunter = world.create_entity(Speed::new(1), at(7, 2), Controller::Player);
-    let first = world.create_entity(Speed::new(2), PASSAGE, Controller::Aggression);
-    world.create_entity(Speed::new(1), at(8, 4), Controller::Player);
+    let second = world.create_entity(
+        Species::NeutralCreature.parameters(),
+        at(7, 4),
+        Controller::Simulation,
+    );
+    world.create_entity(
+        Species::Character.parameters(),
+        at(6, 4),
+        Controller::Player,
+    );
+    let hunter = world.create_entity(
+        Species::Character.parameters(),
+        at(7, 2),
+        Controller::Player,
+    );
+    let first = world.create_entity(
+        Species::BeingHostileByNature.parameters(),
+        PASSAGE,
+        Controller::Simulation,
+    );
+    world.create_entity(
+        Species::Character.parameters(),
+        at(8, 4),
+        Controller::Player,
+    );
     Passage {
         world,
         watcher,
@@ -299,14 +320,46 @@ fn corners(seed: u64) -> Corners {
     let mut world = World::new(seed, Speed::new(1));
     let watcher = world.awaited();
     // Created first, the second creature to die has the lower id.
-    let second = world.create_entity(Speed::new(2), at(5, 3), Controller::Wander);
-    let second_striker = world.create_entity(Speed::new(1), at(4, 3), Controller::Player);
-    world.create_entity(Speed::new(1), at(4, 4), Controller::Player);
-    world.create_entity(Speed::new(1), at(5, 4), Controller::Player);
-    world.create_entity(Speed::new(1), at(6, 4), Controller::Player);
-    let first_striker = world.create_entity(Speed::new(1), at(7, 3), Controller::Player);
-    let first = world.create_entity(Speed::new(2), at(7, 4), Controller::Aggression);
-    world.create_entity(Speed::new(1), at(8, 4), Controller::Player);
+    let second = world.create_entity(
+        Species::NeutralCreature.parameters(),
+        at(5, 3),
+        Controller::Simulation,
+    );
+    let second_striker = world.create_entity(
+        Species::Character.parameters(),
+        at(4, 3),
+        Controller::Player,
+    );
+    world.create_entity(
+        Species::Character.parameters(),
+        at(4, 4),
+        Controller::Player,
+    );
+    world.create_entity(
+        Species::Character.parameters(),
+        at(5, 4),
+        Controller::Player,
+    );
+    world.create_entity(
+        Species::Character.parameters(),
+        at(6, 4),
+        Controller::Player,
+    );
+    let first_striker = world.create_entity(
+        Species::Character.parameters(),
+        at(7, 3),
+        Controller::Player,
+    );
+    let first = world.create_entity(
+        Species::BeingHostileByNature.parameters(),
+        at(7, 4),
+        Controller::Simulation,
+    );
+    world.create_entity(
+        Species::Character.parameters(),
+        at(8, 4),
+        Controller::Player,
+    );
     Corners {
         world,
         watcher,

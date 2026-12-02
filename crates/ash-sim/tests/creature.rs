@@ -20,6 +20,7 @@ use ash_core::time::Time;
 use ash_sim::action::Action;
 use ash_sim::controller::Controller;
 use ash_sim::perception::{ChangeKind, Outcome, PerceivedChange};
+use ash_sim::species::Species;
 use ash_sim::world::World;
 
 #[path = "draw/seed.rs"]
@@ -39,7 +40,11 @@ fn at(x: u32, y: u32) -> TilePosition {
 fn world_with_creature(seed: u64, start: TilePosition) -> (World, EntityId, EntityId) {
     let mut world = World::new(seed, Speed::new(1));
     let character = world.awaited();
-    let creature = world.create_entity(Speed::new(2), start, Controller::Wander);
+    let creature = world.create_entity(
+        Species::NeutralCreature.parameters(),
+        start,
+        Controller::Simulation,
+    );
     (world, character, creature)
 }
 
@@ -67,7 +72,7 @@ fn acts(world: &World) -> Vec<Act> {
             ChangeKind::Act(outcome) => (change.time, change.entity, outcome),
             ChangeKind::Death
             | ChangeKind::Condition(_)
-            | ChangeKind::Disposition(_)
+            | ChangeKind::Disposition { .. }
             | ChangeKind::Arrival(_)
             | ChangeKind::HitPoints { .. } => {
                 panic!("unexpected {change:?}")

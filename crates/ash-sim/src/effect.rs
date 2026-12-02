@@ -2,17 +2,18 @@
 //! writes them to the world.
 
 use alloc::vec::Vec;
-use core::num::NonZeroU64;
 
 use ash_core::draw::Draws;
-use ash_core::entity::{EntityId, Speed};
+use ash_core::entity::EntityId;
 use ash_core::tile::TilePosition;
 use ash_core::time::Time;
 
 use crate::combat::Health;
-use crate::controller::{Controller, Disposition};
+use crate::controller::Controller;
 use crate::death::Corpse;
 use crate::perception::PerceivedChange;
+use crate::regard::MemoryOfAHarm;
+use crate::species::Parameters;
 
 /// Everything one resolution changes, applied once.
 pub(crate) struct Effects {
@@ -43,10 +44,12 @@ pub(crate) enum Effect {
     /// `entity` leaves the world: it is no longer embodied (A8). Its id
     /// stays issued, and the scheduler keeps its entry (F2, F3).
     Remove { entity: EntityId },
-    /// The creature `entity` now has this disposition (A4).
-    ChangeDisposition {
+    /// An attack on `entity` leaves it this memory of a harm, in place of
+    /// the one it held of the same species (C10, C11). Never the choice of
+    /// `entity` (C39).
+    Remember {
         entity: EntityId,
-        disposition: Disposition,
+        memory: MemoryOfAHarm,
     },
     /// A death leaves this corpse, after every corpse of an earlier death
     /// (D2). No effect removes or moves a corpse.
@@ -67,13 +70,13 @@ pub(crate) enum Effect {
     ScheduleArrival { dead: EntityId, due: Time },
     /// A new entity at `position`, due now: at time zero when it is the
     /// first of its world. The world issues its id as it writes this (F2).
-    /// It has waited for no time yet (H2, H4).
+    /// It has its own copy of `parameters` (C2), has waited for no time yet
+    /// (H2, H4) and remembers no harm (C11).
     Create {
-        speed: Speed,
+        parameters: Parameters,
         position: TilePosition,
         controller: Controller,
         health: Health,
-        healing_time: NonZeroU64,
     },
     /// The stranger of the dead character `dead`: a new character at
     /// `position`, due at `time`, after every entity already due then (D6,
@@ -83,9 +86,8 @@ pub(crate) enum Effect {
     CreateStranger {
         dead: EntityId,
         time: Time,
-        speed: Speed,
+        parameters: Parameters,
         position: TilePosition,
         health: Health,
-        healing_time: NonZeroU64,
     },
 }

@@ -106,7 +106,7 @@ fn change_to_wire(change: SimChange) -> PerceivedChange {
             SimKind::Act(outcome) => ChangeKind::Act(outcome_to_wire(outcome)),
             SimKind::Death => ChangeKind::Death,
             SimKind::Condition(condition) => ChangeKind::Condition(condition_to_wire(condition)),
-            SimKind::Disposition(disposition) => {
+            SimKind::Disposition { disposition, .. } => {
                 ChangeKind::Disposition(disposition_to_wire(disposition))
             }
             SimKind::Arrival(position) => ChangeKind::Arrival(position),
@@ -161,6 +161,7 @@ pub mod tests {
     use ash_core::tile::{Direction, TilePosition};
     use ash_sim::action::Action;
     use ash_sim::controller::Controller;
+    use ash_sim::species::Species;
 
     use super::*;
 
@@ -173,7 +174,7 @@ pub mod tests {
         let mut world = World::new(0, Speed::new(1));
         let character = world.awaited();
         let other = world.create_entity(
-            Speed::new(2),
+            Species::Character.parameters().with_speed(Speed::new(2)),
             TilePosition { x: 3, y: 1, z: 0 },
             Controller::Player,
         );
@@ -225,7 +226,11 @@ pub mod tests {
         let mut world = World::new(0, Speed::new(1));
         let attacker = world.awaited();
         let east = TilePosition { x: 2, y: 1, z: 0 };
-        let target = world.create_entity(Speed::new(2), east, Controller::Player);
+        let target = world.create_entity(
+            Species::Character.parameters().with_speed(Speed::new(2)),
+            east,
+            Controller::Player,
+        );
         let health = |world: &World, viewer: EntityId| match snapshot(world, viewer) {
             ServerMessage::Snapshot(snapshot) => snapshot
                 .entities
@@ -294,7 +299,7 @@ pub mod tests {
         let mut world = World::new(0, Speed::new(1));
         let striker = world.awaited();
         let east = TilePosition { x: 2, y: 1, z: 0 };
-        let victim = world.create_entity(Speed::new(1), east, Controller::Player);
+        let victim = world.create_entity(Species::Character.parameters(), east, Controller::Player);
 
         let mut turns = 0;
         while world.stranger_of(victim).is_none() {
@@ -331,10 +336,26 @@ pub mod tests {
         let viewer = world.awaited();
         let at = |x, y| TilePosition { x, y, z: 0 };
         // Created first, the second victim has the lower id.
-        world.create_entity(Speed::new(1), at(5, 3), Controller::Player);
-        let second_striker = world.create_entity(Speed::new(1), at(4, 3), Controller::Player);
-        let first_striker = world.create_entity(Speed::new(1), at(7, 3), Controller::Player);
-        world.create_entity(Speed::new(1), at(7, 4), Controller::Player);
+        world.create_entity(
+            Species::Character.parameters(),
+            at(5, 3),
+            Controller::Player,
+        );
+        let second_striker = world.create_entity(
+            Species::Character.parameters(),
+            at(4, 3),
+            Controller::Player,
+        );
+        let first_striker = world.create_entity(
+            Species::Character.parameters(),
+            at(7, 3),
+            Controller::Player,
+        );
+        world.create_entity(
+            Species::Character.parameters(),
+            at(7, 4),
+            Controller::Player,
+        );
 
         let mut died = 0;
         for _ in 0..STRIKE_TURNS {

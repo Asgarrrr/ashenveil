@@ -24,6 +24,7 @@ use ash_sim::combat::Condition;
 use ash_sim::controller::Controller;
 use ash_sim::death::Died;
 use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange, PerceivedCorpse};
+use ash_sim::species::Species;
 use ash_sim::world::World;
 
 #[path = "draw/seed.rs"]
@@ -124,7 +125,11 @@ fn the_arrival_follows_the_death_and_begins_the_changes_of_the_stranger() {
     // arrival names a tile other than the start tile.
     let mut world = World::new(0, Speed::new(1));
     let striker = world.awaited();
-    let victim = world.create_entity(Speed::new(1), at(2, 1), Controller::Player);
+    let victim = world.create_entity(
+        Species::Character.parameters(),
+        at(2, 1),
+        Controller::Player,
+    );
 
     strike_to_death(&mut world, striker, Direction::East, victim);
     through_the_ellipsis(&mut world, victim);
@@ -221,8 +226,16 @@ fn the_arrival_names_the_tile_of_the_stranger_not_of_the_death() {
     // it, south of the striker: the stranger takes (2, 1), the first free
     // tile one move from the start tile.
     let mut world = World::new(0, Speed::new(1));
-    let victim = world.create_entity(Speed::new(1), at(4, 4), Controller::Player);
-    let striker = world.create_entity(Speed::new(1), at(4, 3), Controller::Player);
+    let victim = world.create_entity(
+        Species::Character.parameters(),
+        at(4, 4),
+        Controller::Player,
+    );
+    let striker = world.create_entity(
+        Species::Character.parameters(),
+        at(4, 3),
+        Controller::Player,
+    );
 
     strike_to_death(&mut world, striker, Direction::South, victim);
     let death = *world
@@ -252,7 +265,11 @@ fn each_stranger_of_a_chain_perceives_from_its_own_arrival_to_its_own_death() {
     // victim, then each stranger, arrives on (2, 1) and dies there.
     let mut world = World::new(0, Speed::new(1));
     let striker = world.awaited();
-    let victim = world.create_entity(Speed::new(1), at(2, 1), Controller::Player);
+    let victim = world.create_entity(
+        Species::Character.parameters(),
+        at(2, 1),
+        Controller::Player,
+    );
     strike_to_death(&mut world, striker, Direction::East, victim);
     through_the_ellipsis(&mut world, victim);
     let first = stranger_after(&world, victim);
@@ -322,7 +339,11 @@ fn each_stranger_of_a_chain_perceives_from_its_own_arrival_to_its_own_death() {
 fn a_stranger_perceives_its_own_hit_points_and_never_its_own_condition() {
     let pair = |seed| {
         let mut world = World::new(seed, Speed::new(1));
-        let victim = world.create_entity(Speed::new(1), at(2, 1), Controller::Player);
+        let victim = world.create_entity(
+            Species::Character.parameters(),
+            at(2, 1),
+            Controller::Player,
+        );
         (world, victim)
     };
     // A6: three of the first four strikes hit and the fifth kills, at 400.
@@ -428,10 +449,20 @@ struct Cast {
 
 fn cast(seed: u64) -> Cast {
     let mut world = World::new(seed, Speed::new(1));
-    let character =
-        |world: &mut World, x, y| world.create_entity(Speed::new(1), at(x, y), Controller::Player);
-    let creature =
-        |world: &mut World, x, y| world.create_entity(Speed::new(2), at(x, y), Controller::Wander);
+    let character = |world: &mut World, x, y| {
+        world.create_entity(
+            Species::Character.parameters(),
+            at(x, y),
+            Controller::Player,
+        )
+    };
+    let creature = |world: &mut World, x, y| {
+        world.create_entity(
+            Species::NeutralCreature.parameters(),
+            at(x, y),
+            Controller::Simulation,
+        )
+    };
     let victim = world.awaited();
     let striker = character(&mut world, 2, 1);
     let early_killer = character(&mut world, 4, 1);

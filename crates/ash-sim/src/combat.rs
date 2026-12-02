@@ -9,10 +9,12 @@ use ash_core::draw::{self, Draws, Purpose};
 use ash_core::entity::EntityId;
 use ash_core::tile::Direction;
 
-use crate::controller::{Controller, Disposition};
+use crate::controller::Disposition;
 use crate::death;
 use crate::effect::Effect;
 use crate::perception::{ChangeKind, Outcome, PerceivedChange, Perception};
+use crate::regard::MemoryOfAHarm;
+use crate::species::Species;
 use crate::world::World;
 
 /// A6: the percentage of attacks that hit.
@@ -33,14 +35,12 @@ pub(crate) struct Health {
 }
 
 impl Health {
-    /// A7: the hit points an entity starts with, all of them: 10 for a
-    /// character, 6 for a creature. Provisional numbers.
-    pub(crate) fn full(controller: Controller) -> Self {
-        let max = match controller {
-            Controller::Player => 10,
-            Controller::Wander | Controller::Aggression => 6,
-        };
-        Self { current: max, max }
+    /// A7: all the `hit_points` an entity has, which it starts with (C34).
+    pub(crate) fn full(hit_points: u32) -> Self {
+        Self {
+            current: hit_points,
+            max: hit_points,
+        }
     }
 
     /// These hit points less `damage`, never below zero.
@@ -90,7 +90,7 @@ pub(crate) fn move_attacks(
     direction: Direction,
 ) -> bool {
     let to = perception.position(mover).step(direction);
-    world.controller(mover) == Controller::Player
+    world.species(mover) == Species::Character
         && perception
             .occupant(to)
             .and_then(|occupant| perception.disposition(occupant))
@@ -125,11 +125,12 @@ pub(crate) fn attack(
     }
 }
 
-/// A11: what an attack that ended in `outcome` changes after its hit or its
-/// miss, in order: what a hit does to its target, then the change of
-/// disposition (A4). A creature that dies of the attack keeps its
-/// disposition. Any other outcome changes nothing more.
-pub(crate) fn struck(world: &World, outcome: Outcome) -> Vec<Effect> {
+/// A11: what the attack of `attacker` that ended in `outcome` changes after
+/// its hit or its miss, in order: what a hit does to its target, then the
+/// memory of the harm and the change of disposition it causes. A target
+/// that dies of the attack remembers nothing and keeps its disposition. Any
+/// other outcome changes nothing more: a bump is no harm (C10).
+pub(crate) fn struck(world: &World, attacker: EntityId, outcome: Outcome) -> Vec<Effect> {
     let (target, mut effects) = match outcome {
         Outcome::Hit(target) => (target, hit(world, target)),
         Outcome::Missed(target) => (target, Vec::new()),
@@ -139,31 +140,39 @@ pub(crate) fn struck(world: &World, outcome: Outcome) -> Vec<Effect> {
         .iter()
         .any(|effect| matches!(effect, Effect::Remove { entity } if *entity == target));
     if !died {
-        effects.extend(provoked(world, target));
+        effects.extend(harmed(world, attacker, target));
     }
     effects
 }
 
-/// A4: what an attack on `target`, which lives on, changes of its
-/// disposition. A neutral creature becomes hostile, perceived at the time
-/// of the attack. A hostile creature stays hostile, and a character has no
-/// disposition: nothing changes. Only a character attacks a creature (A13).
-fn provoked(world: &World, target: EntityId) -> Vec<Effect> {
-    if world.controller(target) != Controller::Wander {
-        return Vec::new();
-    }
-    let disposition = Disposition::Hostile;
-    alloc::vec![
-        Effect::ChangeDisposition {
-            entity: target,
-            disposition,
+/// C10 to C12, A4: what an attack of `attacker` on `target`, which lives
+/// on, leaves. `target` remembers the harm: the species of `attacker` and
+/// the time. From then on it regards that species as a threat. A creature
+/// neutral to the characters that a character harms turns hostile,
+/// perceived at the time of the attack. Any other harm changes no
+/// disposition, and a character has none (C37).
+fn harmed(world: &World, attacker: EntityId, target: EntityId) -> Vec<Effect> {
+    let species = world.species(attacker);
+    let mut effects = alloc::vec![Effect::Remember {
+        entity: target,
+        memory: MemoryOfAHarm {
+            species,
+            time: world.clock(),
         },
-        Effect::Perceive(PerceivedChange {
+    }];
+    let neutral =
+        Perception::whole_map(world, attacker).disposition(target) == Some(Disposition::Neutral);
+    if species == Species::Character && neutral {
+        effects.push(Effect::Perceive(PerceivedChange {
             time: world.clock(),
             entity: target,
-            kind: ChangeKind::Disposition(disposition),
-        }),
-    ]
+            kind: ChangeKind::Disposition {
+                toward: attacker,
+                disposition: Disposition::Hostile,
+            },
+        }));
+    }
+    effects
 }
 
 /// A6, A8 to A11: what a hit on `target` changes, in order. The target
@@ -204,7 +213,7 @@ pub(crate) fn perceived_health(
         })
     };
     let Health { current, max } = after;
-    let hit_points = (world.controller(entity) == Controller::Player)
+    let hit_points = (world.species(entity) == Species::Character)
         .then(|| perceived(ChangeKind::HitPoints { current, max }));
     let condition = (after.condition() != before.condition())
         .then(|| perceived(ChangeKind::Condition(after.condition())));
@@ -218,6 +227,7 @@ mod tests {
 
     use super::*;
     use crate::action::{self, Action};
+    use crate::controller::Controller;
 
     /// A7. The numbers are the design's: a changed one must fail here.
     #[test]
@@ -225,9 +235,11 @@ mod tests {
         let mut world = World::new(0, Speed::new(1));
         let character = world.awaited();
         let creature = world.create_entity(
-            Speed::new(1),
+            Species::BeingHostileByNature
+                .parameters()
+                .with_speed(Speed::new(1)),
             TilePosition { x: 2, y: 1, z: 0 },
-            Controller::Aggression,
+            Controller::Simulation,
         );
 
         assert_eq!(
@@ -244,25 +256,30 @@ mod tests {
     /// draw for it leaves 69, and misses on one that leaves 70.
     #[test]
     fn a_hit_removes_3_hit_points_and_a_miss_none() {
-        let creature = Controller::Wander;
-        let character = World::new(0, Speed::new(1)).awaited();
-        let (hit, miss) = (seed_leaving(character, 69), seed_leaving(character, 70));
-        for (seed, controller, current, max) in [
+        let (creature, character) = (Species::NeutralCreature, Species::Character);
+        let striker = World::new(0, Speed::new(1)).awaited();
+        let (hit, miss) = (seed_leaving(striker, 69), seed_leaving(striker, 70));
+        for (seed, species, current, max) in [
             (hit, creature, 3, 6),
             (miss, creature, 6, 6),
-            (hit, Controller::Player, 7, 10),
-            (miss, Controller::Player, 10, 10),
+            (hit, character, 7, 10),
+            (miss, character, 10, 10),
         ] {
             let mut world = World::new(seed, Speed::new(1));
             let east = TilePosition { x: 2, y: 1, z: 0 };
-            let target = world.create_entity(Speed::new(1), east, controller);
+            let parameters = species.parameters().with_speed(Speed::new(1));
+            let controller = match species {
+                Species::Character => Controller::Player,
+                Species::BeingHostileByNature | Species::NeutralCreature => Controller::Simulation,
+            };
+            let target = world.create_entity(parameters, east, controller);
 
             assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
 
             assert_eq!(
                 world.health(target),
                 Health { current, max },
-                "seed {seed}, {controller:?}"
+                "seed {seed}, {species:?}"
             );
         }
     }
@@ -323,11 +340,13 @@ mod tests {
         let draws = Draws::new(seed_leaving(attacker, 69), attacker, |_| 0);
         // Hostile already, so the attack changes no disposition (A4).
         let target = world.create_entity(
-            Speed::new(1),
+            Species::BeingHostileByNature
+                .parameters()
+                .with_speed(Speed::new(1)),
             TilePosition { x: 2, y: 1, z: 0 },
-            Controller::Aggression,
+            Controller::Simulation,
         );
-        let perception = Perception::whole_map(&world);
+        let perception = Perception::whole_map(&world, attacker);
 
         let Ok(effects) = action::resolve(
             &world,
@@ -375,7 +394,10 @@ mod tests {
         let mut world = World::new(0, Speed::new(1));
         let attacker = world.awaited();
         let east = TilePosition { x: 2, y: 1, z: 0 };
-        let target = world.create_entity(Speed::new(1), east, Controller::Wander);
+        let creature = Species::NeutralCreature
+            .parameters()
+            .with_speed(Speed::new(1));
+        let target = world.create_entity(creature, east, Controller::Simulation);
 
         for (remainder, outcome) in [(69, Outcome::Hit(target)), (70, Outcome::Missed(target))] {
             let seed = seed_leaving(attacker, remainder);

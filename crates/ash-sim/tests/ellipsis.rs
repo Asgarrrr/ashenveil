@@ -26,6 +26,7 @@ use ash_sim::death::Died;
 use ash_sim::perception::{
     self, ChangeKind, Outcome, PerceivedChange, PerceivedCorpse, PerceivedEntity, PerceivedHealth,
 };
+use ash_sim::species::Species;
 use ash_sim::world::World;
 
 #[path = "draw/seed.rs"]
@@ -443,7 +444,11 @@ fn duel() -> Duel {
     let cast = |seed| {
         let mut world = World::new(seed, Speed::new(1));
         let victim = world.awaited();
-        let striker = world.create_entity(Speed::new(1), at(2, 1), Controller::Player);
+        let striker = world.create_entity(
+            Species::Character.parameters(),
+            at(2, 1),
+            Controller::Player,
+        );
         (world, victim, striker)
     };
     let (_, _, striker) = cast(0);
@@ -595,8 +600,20 @@ fn a_stranger_recognizes_no_corpse_of_a_death_during_the_ellipsis() {
     // Two neutral creatures, created after the death, at speed 1. The
     // striker hunts the first during the ellipsis, the second after the
     // arrival.
-    let early = world.create_entity(Speed::new(1), at(7, 1), Controller::Wander);
-    let late = world.create_entity(Speed::new(1), at(7, 4), Controller::Wander);
+    let early = world.create_entity(
+        Species::NeutralCreature
+            .parameters()
+            .with_speed(Speed::new(1)),
+        at(7, 1),
+        Controller::Simulation,
+    );
+    let late = world.create_entity(
+        Species::NeutralCreature
+            .parameters()
+            .with_speed(Speed::new(1)),
+        at(7, 4),
+        Controller::Simulation,
+    );
     let hunter = |target| {
         move |world: &World| {
             if world.awaited() == striker {

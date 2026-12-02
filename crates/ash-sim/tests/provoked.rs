@@ -21,6 +21,7 @@ use ash_sim::action::{Action, Refused};
 use ash_sim::combat::Condition;
 use ash_sim::controller::{Controller, Disposition};
 use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange};
+use ash_sim::species::Species;
 use ash_sim::world::World;
 
 #[path = "draw/seed.rs"]
@@ -54,9 +55,21 @@ struct Passage {
 fn passage(seed: u64) -> Passage {
     let mut world = World::new(seed, Speed::new(1));
     let watcher = world.awaited();
-    let hunter = world.create_entity(Speed::new(1), at(7, 2), Controller::Player);
-    let creature = world.create_entity(Speed::new(2), at(7, 3), Controller::Wander);
-    let blocker = world.create_entity(Speed::new(1), at(7, 4), Controller::Player);
+    let hunter = world.create_entity(
+        Species::Character.parameters(),
+        at(7, 2),
+        Controller::Player,
+    );
+    let creature = world.create_entity(
+        Species::NeutralCreature.parameters(),
+        at(7, 3),
+        Controller::Simulation,
+    );
+    let blocker = world.create_entity(
+        Species::Character.parameters(),
+        at(7, 4),
+        Controller::Player,
+    );
     Passage {
         world,
         watcher,
@@ -118,7 +131,7 @@ fn changes_of_disposition(world: &World) -> Vec<PerceivedChange> {
     world
         .perceived_changes()
         .iter()
-        .filter(|change| matches!(change.kind, ChangeKind::Disposition(_)))
+        .filter(|change| matches!(change.kind, ChangeKind::Disposition { .. }))
         .copied()
         .collect()
 }
@@ -157,7 +170,10 @@ fn a_missed_attack_on_the_neutral_creature_is_followed_by_its_change_of_disposit
             PerceivedChange {
                 time,
                 entity: creature,
-                kind: ChangeKind::Disposition(Disposition::Hostile),
+                kind: ChangeKind::Disposition {
+                    toward: hunter,
+                    disposition: Disposition::Hostile,
+                },
             },
         ]
     );
@@ -194,7 +210,10 @@ fn a_hit_on_the_neutral_creature_is_followed_by_its_change_of_condition_then_of_
             PerceivedChange {
                 time,
                 entity: creature,
-                kind: ChangeKind::Disposition(Disposition::Hostile),
+                kind: ChangeKind::Disposition {
+                    toward: hunter,
+                    disposition: Disposition::Hostile,
+                },
             },
         ]
     );
@@ -265,7 +284,7 @@ fn the_next_move_into_the_provoked_creature_is_an_attack_that_adds_no_change_of_
         assert!(
             changes
                 .iter()
-                .all(|change| !matches!(change.kind, ChangeKind::Disposition(_))),
+                .all(|change| !matches!(change.kind, ChangeKind::Disposition { .. })),
             "seed {seed}: {changes:?}"
         );
         assert_eq!(changes_of_disposition(&world).len(), 1, "seed {seed}");

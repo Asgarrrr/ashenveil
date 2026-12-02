@@ -22,6 +22,7 @@ use ash_sim::action::Action;
 use ash_sim::combat::Condition;
 use ash_sim::controller::Controller;
 use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange};
+use ash_sim::species::Species;
 use ash_sim::world::World;
 
 #[path = "draw/seed.rs"]
@@ -76,7 +77,7 @@ fn names(change: PerceivedChange, entity: EntityId) -> bool {
             ChangeKind::Act(Outcome::Stepped(_) | Outcome::Waited)
             | ChangeKind::Death
             | ChangeKind::Condition(_)
-            | ChangeKind::Disposition(_)
+            | ChangeKind::Disposition { .. }
             | ChangeKind::Arrival(_)
             | ChangeKind::HitPoints { .. } => false,
             ChangeKind::Act(
@@ -113,10 +114,12 @@ fn world_with_creatures(seed: u64) -> (World, EntityId, [EntityId; 2]) {
     let mut world = World::new(seed, Speed::new(CHARACTER_SPEED));
     let character = world.awaited();
     let creatures = [
-        (Controller::Aggression, at(7, 4)),
-        (Controller::Wander, at(1, 4)),
+        (Species::BeingHostileByNature, at(7, 4)),
+        (Species::NeutralCreature, at(1, 4)),
     ]
-    .map(|(controller, start)| world.create_entity(Speed::new(2), start, controller));
+    .map(|(species, start)| {
+        world.create_entity(species.parameters(), start, Controller::Simulation)
+    });
     (world, character, creatures)
 }
 
@@ -229,9 +232,23 @@ fn ambush(seed: u64, lethal: Action, with_third: bool) -> (World, Ambush) {
     let mut world = World::new(seed, Speed::new(1));
     let cast = Ambush {
         first: world.awaited(),
-        second: world.create_entity(Speed::new(1), at(3, 1), Controller::Player),
-        creature: world.create_entity(Speed::new(2), at(2, 1), Controller::Aggression),
-        third: with_third.then(|| world.create_entity(Speed::new(1), at(4, 1), Controller::Player)),
+        second: world.create_entity(
+            Species::Character.parameters(),
+            at(3, 1),
+            Controller::Player,
+        ),
+        creature: world.create_entity(
+            Species::BeingHostileByNature.parameters(),
+            at(2, 1),
+            Controller::Simulation,
+        ),
+        third: with_third.then(|| {
+            world.create_entity(
+                Species::Character.parameters(),
+                at(4, 1),
+                Controller::Player,
+            )
+        }),
     };
     assert_eq!(world.submit(Action::Move(Direction::East)), Ok(()));
     assert_eq!(world.awaited(), cast.second);
@@ -244,7 +261,11 @@ fn ambush(seed: u64, lethal: Action, with_third: bool) -> (World, Ambush) {
 fn strike_a_character(seed: u64, hits: usize) -> (World, EntityId) {
     let mut world = World::new(seed, Speed::new(1));
     let attacker = world.awaited();
-    let target = world.create_entity(Speed::new(2), at(2, 1), Controller::Player);
+    let target = world.create_entity(
+        Species::Character.parameters().with_speed(Speed::new(2)),
+        at(2, 1),
+        Controller::Player,
+    );
     let landed = |world: &World| {
         world
             .perceived_changes()
@@ -346,7 +367,11 @@ fn a_creature_dies_at_its_second_hit_and_its_death_is_perceived_right_after() {
 fn each_kill_in_one_world_removes_the_creature_it_names_and_is_perceived() {
     let cast = |seed| {
         let (mut world, character, [hostile, neutral]) = world_with_creatures(seed);
-        let third = world.create_entity(Speed::new(2), at(7, 1), Controller::Wander);
+        let third = world.create_entity(
+            Species::NeutralCreature.parameters(),
+            at(7, 1),
+            Controller::Simulation,
+        );
         (world, character, [hostile, neutral, third])
     };
     // A seed where the character kills the three creatures before one of
@@ -409,7 +434,7 @@ fn the_world_runs_on_past_the_scheduler_entry_of_the_dead_creature() {
                 ChangeKind::Act(outcome) => Some((change.time, outcome)),
                 ChangeKind::Death
                 | ChangeKind::Condition(_)
-                | ChangeKind::Disposition(_)
+                | ChangeKind::Disposition { .. }
                 | ChangeKind::Arrival(_)
                 | ChangeKind::HitPoints { .. } => None,
             })
@@ -515,10 +540,26 @@ fn at_a_tie_with_a_living_creature_the_entry_of_the_dead_creature_draws_nothing(
     let cast = |seed| {
         let mut world = World::new(seed, Speed::new(1));
         let first = world.awaited();
-        let second = world.create_entity(Speed::new(1), at(3, 1), Controller::Player);
-        let dead = world.create_entity(Speed::new(2), at(2, 1), Controller::Aggression);
-        let living = world.create_entity(Speed::new(2), at(7, 4), Controller::Wander);
-        let third = world.create_entity(Speed::new(1), at(4, 1), Controller::Player);
+        let second = world.create_entity(
+            Species::Character.parameters(),
+            at(3, 1),
+            Controller::Player,
+        );
+        let dead = world.create_entity(
+            Species::BeingHostileByNature.parameters(),
+            at(2, 1),
+            Controller::Simulation,
+        );
+        let living = world.create_entity(
+            Species::NeutralCreature.parameters(),
+            at(7, 4),
+            Controller::Simulation,
+        );
+        let third = world.create_entity(
+            Species::Character.parameters(),
+            at(4, 1),
+            Controller::Player,
+        );
         (world, [first, second, dead, living, third])
     };
     let (_, [first, second, ..]) = cast(0);
@@ -640,9 +681,9 @@ fn an_entity_created_after_a_death_gets_an_id_never_issued_before() {
         assert_eq!(embodied(&world), living);
 
         // The newcomer stands where the creature died.
-        let wander = Controller::Wander;
-        let newcomer = world.create_entity(Speed::new(2), at(2, 1), wander);
-        let another = world.create_entity(Speed::new(2), at(6, 1), wander);
+        let neutral = Species::NeutralCreature.parameters();
+        let newcomer = world.create_entity(neutral, at(2, 1), Controller::Simulation);
+        let another = world.create_entity(neutral, at(6, 1), Controller::Simulation);
 
         let mut issued = living.clone();
         issued.extend([cast.creature, newcomer, another]);

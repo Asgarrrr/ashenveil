@@ -24,6 +24,7 @@ use ash_sim::action::Action;
 use ash_sim::combat::Condition;
 use ash_sim::controller::{Controller, Disposition};
 use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange, PerceivedHealth, Turn};
+use ash_sim::species::Species;
 use ash_sim::world::World;
 
 #[path = "draw/seed.rs"]
@@ -58,7 +59,11 @@ impl Pair {
     fn on(seed: u64) -> Self {
         let mut world = World::new(seed, Speed::new(1));
         let first = world.awaited();
-        let second = world.create_entity(Speed::new(1), EAST_OF_START, Controller::Player);
+        let second = world.create_entity(
+            Species::Character.parameters(),
+            EAST_OF_START,
+            Controller::Player,
+        );
         Self {
             world,
             first,
@@ -331,7 +336,11 @@ const MOST_TURNS: usize = 500;
 fn creature_world(seed: u64) -> (World, EntityId, EntityId) {
     let mut world = World::new(seed, Speed::new(1));
     let character = world.awaited();
-    let creature = world.create_entity(Speed::new(2), EAST_OF_START, Controller::Wander);
+    let creature = world.create_entity(
+        Species::NeutralCreature.parameters(),
+        EAST_OF_START,
+        Controller::Simulation,
+    );
     (world, character, creature)
 }
 
@@ -397,7 +406,10 @@ fn a_wounded_creature_regains_its_hit_points_on_its_12th_wait() {
             PerceivedChange {
                 time: Time::ZERO,
                 entity: creature,
-                kind: ChangeKind::Disposition(Disposition::Hostile),
+                kind: ChangeKind::Disposition {
+                    toward: character,
+                    disposition: Disposition::Hostile,
+                },
             },
         ]
     );

@@ -11,6 +11,7 @@ use ash_core::tile::{Direction, TilePosition};
 use ash_protocol::message::ResumeToken;
 use ash_sim::action::Action;
 use ash_sim::controller::Controller;
+use ash_sim::species::Species;
 use ash_sim::world::World;
 
 use crate::quarantine::{self, Quarantined};
@@ -159,7 +160,7 @@ impl Registry {
 fn struck_world(seed: u64) -> (World, EntityId) {
     let mut world = World::new(seed, Speed::new(1));
     let east = world.position(world.awaited()).step(Direction::East);
-    let second = world.create_entity(Speed::new(1), east, Controller::Player);
+    let second = world.create_entity(Species::Character.parameters(), east, Controller::Player);
     (world, second)
 }
 
@@ -170,8 +171,16 @@ fn struck_world(seed: u64) -> (World, EntityId) {
 fn near_world(seed: u64) -> World {
     let at = |x, y| TilePosition { x, y, z: 0 };
     let mut world = World::new(seed, Speed::new(1));
-    world.create_entity(Speed::new(2), at(7, 4), Controller::Aggression);
-    world.create_entity(Speed::new(2), at(1, 4), Controller::Wander);
+    world.create_entity(
+        Species::BeingHostileByNature.parameters(),
+        at(7, 4),
+        Controller::Simulation,
+    );
+    world.create_entity(
+        Species::NeutralCreature.parameters(),
+        at(1, 4),
+        Controller::Simulation,
+    );
     world
 }
 
@@ -265,8 +274,16 @@ mod tests {
         // Spec 0005, S2, amendment 1: the skeleton world, except that the
         // creatures stand where they stood on the map before S2.
         let mut expected = World::new(world_seed(near), Speed::new(1));
-        expected.create_entity(Speed::new(2), at(7, 4), Controller::Aggression);
-        expected.create_entity(Speed::new(2), at(1, 4), Controller::Wander);
+        expected.create_entity(
+            Species::BeingHostileByNature.parameters(),
+            at(7, 4),
+            Controller::Simulation,
+        );
+        expected.create_entity(
+            Species::NeutralCreature.parameters(),
+            at(1, 4),
+            Controller::Simulation,
+        );
         assert_eq!(world(near), expected);
         assert_eq!(world(other), World::skeleton(world_seed(other)));
     }

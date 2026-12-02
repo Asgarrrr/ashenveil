@@ -12,6 +12,8 @@ use crate::controller::Disposition;
 use crate::death::Died;
 use crate::healing;
 use crate::map::Map;
+use crate::regard::Regard;
+use crate::species::Species;
 use crate::world::World;
 
 /// One change to `entity`, stamped with the time it happened (R17, A11).
@@ -40,9 +42,14 @@ pub enum ChangeKind {
     /// the change after it, at the same time, before any change of condition
     /// (A11). Only that character perceives it (R18).
     HitPoints { current: u32, max: u32 },
-    /// A character's attack left the creature in this disposition (A4): the
-    /// last change of that attack, at the same time (A11).
-    Disposition(Disposition),
+    /// A character's attack left the creature in this disposition toward
+    /// the character `toward` (A4, C5): the last change of that attack, at
+    /// the same time (A11). Spec 0005, S3: every character perceives it,
+    /// and the disposition is the same toward each.
+    Disposition {
+        toward: EntityId,
+        disposition: Disposition,
+    },
     /// The stranger arrived on this tile, at the time of the death it
     /// follows: the change after that death (D7, D10). It is the first
     /// change the stranger perceives (D11).
@@ -65,19 +72,26 @@ pub enum Outcome {
     Missed(EntityId),
 }
 
-/// What a character perceives of the world: the only view a refusal reads
-/// (R10, F4). It shows no entity's speed, cost or next turn (R18). Under
-/// whole-map perception (R16), every character perceives the whole map,
-/// where every entity stands, the disposition of every creature (A4) and the
-/// condition of every entity (A10).
+/// What an entity, its viewer, perceives of the world: the only view a
+/// refusal reads (R10, F4). It shows no entity's speed, cost or next turn
+/// (R18). Under whole-map perception (R16), every entity perceives the
+/// whole map, where every entity stands and its species (C15), the
+/// disposition of every creature (A4, C5) and the condition of every entity
+/// (A10).
 pub(crate) struct Perception<'w> {
     world: &'w World,
+    viewer: EntityId,
 }
 
 impl<'w> Perception<'w> {
-    /// R16: every character perceives the whole of `world`.
-    pub(crate) fn whole_map(world: &'w World) -> Self {
-        Self { world }
+    /// R16: `viewer` perceives the whole of `world`.
+    pub(crate) fn whole_map(world: &'w World, viewer: EntityId) -> Self {
+        Self { world, viewer }
+    }
+
+    /// The entity that perceives (C5).
+    pub(crate) fn viewer(&self) -> EntityId {
+        self.viewer
     }
 
     /// The map, every tile of it (R16).
@@ -95,10 +109,25 @@ impl<'w> Perception<'w> {
         self.world.occupant(position)
     }
 
-    /// The disposition of `entity` when it is a creature (A4, R16). `None`
-    /// for a character: it has no disposition.
+    /// The species of `entity` (C15, R16).
+    pub(crate) fn species(&self, entity: EntityId) -> Species {
+        self.world.species(entity)
+    }
+
+    /// The disposition of `entity` when it is a creature (A4, R16). Spec
+    /// 0005, S3: hostile when it regards the species of the characters as a
+    /// threat, the same toward every viewer. `None` for a character,
+    /// whatever it remembers (C37).
     pub(crate) fn disposition(&self, entity: EntityId) -> Option<Disposition> {
-        self.world.controller(entity).disposition()
+        if self.species(entity) == Species::Character {
+            return None;
+        }
+        Some(
+            match self.world.own_state(entity).regard(Species::Character) {
+                Regard::Threat => Disposition::Hostile,
+                Regard::Indifferent => Disposition::Neutral,
+            },
+        )
     }
 
     /// The condition of `entity` (A10, R16): a kind, never its hit points
@@ -162,7 +191,7 @@ pub fn snapshot(world: &World, character: EntityId) -> Snapshot {
     // Read first: a `character` that is not embodied crashes here (F3),
     // instead of leaving a snapshot with no hit points.
     let Health { current, max } = world.health(character);
-    let perception = Perception::whole_map(world);
+    let perception = Perception::whole_map(world, character);
     Snapshot {
         time: world.clock(),
         width: world.terrain_width(),
@@ -244,7 +273,7 @@ mod tests {
         let mut world = World::new(0, Speed::new(1));
         let character = world.awaited();
         let other = world.create_entity(
-            Speed::new(2),
+            Species::Character.parameters().with_speed(Speed::new(2)),
             TilePosition { x: 3, y: 1, z: 0 },
             Controller::Player,
         );

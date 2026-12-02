@@ -20,6 +20,7 @@ use ash_core::time::ActionCost;
 use ash_sim::action::{Action, Offer, Refused};
 use ash_sim::controller::Controller;
 use ash_sim::perception::{ChangeKind, Outcome};
+use ash_sim::species::Species;
 use ash_sim::world::World;
 
 #[path = "draw/seed.rs"]
@@ -46,7 +47,11 @@ fn at(x: u32, y: u32) -> TilePosition {
 fn world_with_creature(seed: u64, start: TilePosition) -> (World, EntityId, EntityId) {
     let mut world = World::new(seed, Speed::new(1));
     let character = world.awaited();
-    let creature = world.create_entity(Speed::new(2), start, Controller::Wander);
+    let creature = world.create_entity(
+        Species::NeutralCreature.parameters(),
+        start,
+        Controller::Simulation,
+    );
     (world, character, creature)
 }
 
@@ -74,7 +79,7 @@ fn outcomes_of(world: &World, entity: EntityId) -> Vec<Outcome> {
             ChangeKind::Act(outcome) => Some(outcome),
             ChangeKind::Death
             | ChangeKind::Condition(_)
-            | ChangeKind::Disposition(_)
+            | ChangeKind::Disposition { .. }
             | ChangeKind::Arrival(_)
             | ChangeKind::HitPoints { .. } => None,
         })
@@ -165,7 +170,11 @@ fn an_attacker_of_speed_2_pays_50() {
     // A5: the base cost of 100 is divided by the attacker's speed.
     let mut world = World::new(SEED, Speed::new(2));
     let character = world.awaited();
-    world.create_entity(Speed::new(2), at(2, 1), Controller::Wander);
+    world.create_entity(
+        Species::NeutralCreature.parameters(),
+        at(2, 1),
+        Controller::Simulation,
+    );
 
     let offer = offered_attack(&world).expect("the adjacent creature can be attacked");
     assert_eq!(offer.cost, ActionCost::new(50));
@@ -300,7 +309,11 @@ fn the_wander_never_attacks_the_character_next_to_it() {
 fn an_entity_of_another_controller_is_offered_the_same_attack() {
     // R3: the offers do not depend on the controller.
     let mut world = World::new(SEED, Speed::new(1));
-    let other = world.create_entity(Speed::new(1), at(2, 1), Controller::Player);
+    let other = world.create_entity(
+        Species::Character.parameters(),
+        at(2, 1),
+        Controller::Player,
+    );
     world.submit(Action::Wait).expect("a wait is never refused");
     assert_eq!(world.awaited(), other);
     assert_eq!(
