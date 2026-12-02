@@ -333,7 +333,7 @@ server and the client together. A unit test named below is no
   - Exit: the human walks through the rooms, the corridor and the hall in
     the browser.
 
-### - [ ] S3 — One controller
+### - [x] S3 — One controller
 
 - Files: `crates/ash-sim/src/{controller,world,action,combat,effect,perception,death}.rs`,
   `crates/ash-sim/src/{species,regard,own_state,drive}.rs` (new),
