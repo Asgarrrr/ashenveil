@@ -774,8 +774,8 @@ report.
 ### S3 — 2026-12-02, with the slice report
 
 No stop. One `implementer`, one `reviewer`, one mutation run and one fix
-batch. The amendments below are proposed; the human confirms them with
-the slice report.
+batch. The human confirmed amendments 1 to 12 on 2026-12-03, before S4
+started.
 
 1. Files of S3: 19 files name `Controller::Aggression` or
    `Controller::Wander` on `c43535f`, not 16. The new signature of
@@ -831,3 +831,28 @@ the slice report.
     `over_the_long_run_each_count_is_the_number_of_draws_of_its_purpose`:
     a pick among no candidate draws nothing, and a creature next to a
     threat draws no roam. No focused test proves either.
+
+### S4 — 2026-12-03, before the slice
+
+The main session counted the reach of S4 on `0e22d72` before any
+`implementer` started. The human answered on 2026-12-03 (amendment 1).
+Amendments 2 and 3 are proposed; the human confirms them with the slice
+report.
+
+1. S4 stays one slice, one branch and one pull request, in two planned
+   batches. Each batch is one `implementer` in a fresh context. Batch 1:
+   the production code of every crate, `pursuit`, and the tests of
+   `ash-sim`. Batch 2: the tests of `ash-server`, the recorded web
+   fixtures and the web tests whose literals follow them. S1 overflowed
+   on the same shape; its amendment 1 is the same remedy, after the stop.
+2. Between the batches the branch is not green. At the end of batch 1
+   the workspace compiles with its tests, `fmt` and `clippy` pass, and
+   every test of `ash-sim` passes. The tests of `ash-server` and the web
+   tests may fail, by assertion only. `cargo xtask verify` passes at the
+   end of batch 2.
+3. Files of S4: 25 files name `Disposition::Hostile` on `0e22d72`, not
+   17. Three of them hold the wire value, which S4 does not change:
+   `crates/ash-protocol/src/message.rs`,
+   `crates/ash-protocol/tests/decode_any_bytes.rs` and
+   `crates/ash-wasm/src/lib.rs`. 20 files build the skeleton world or
+   the world of the test entry of S2.
