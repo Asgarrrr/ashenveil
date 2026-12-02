@@ -4,17 +4,33 @@ use alloc::vec::Vec;
 
 use ash_core::tile::{Direction, Terrain, TilePosition};
 
-const WIDTH: usize = 9;
+const WIDTH: usize = 30;
 
 /// Row by row from the north, `#` a wall and `.` floor, on level 0. The
-/// border is wall: a move off the map would be a crash, not a refusal.
-const SKELETON: [&[u8; WIDTH]; 6] = [
-    b"#########",
-    b"#.......#",
-    b"#....#..#",
-    b"#.....#.#",
-    b"#.......#",
-    b"#########",
+/// border is wall: a move off the map would be a crash, not a refusal. The
+/// map of spec 0005 (C38): the old room keeps its coordinates and gains two
+/// doors, at (8, 4) and (4, 5).
+const SKELETON: [&[u8; WIDTH]; 20] = [
+    b"##############################",
+    b"#.......#....................#",
+    b"#....#..#....................#",
+    b"#.....#.#.........##.........#",
+    b"#.................##.........#",
+    b"####.####....................#",
+    b"#.......#....................#",
+    b"#.......#....................#",
+    b"#.......#######.##############",
+    b"#.......#....................#",
+    b"#.......#.##################.#",
+    b"#.......#.#................#.#",
+    b"#.......#.#................#.#",
+    b"#.........#.......##.......#.#",
+    b"#.......#.#.......##.........#",
+    b"#.......#.#................#.#",
+    b"#.......#.#................#.#",
+    b"#.......#.##################.#",
+    b"#.......#....................#",
+    b"##############################",
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -73,8 +89,11 @@ impl Map {
 
     /// R4, R11: every floor tile that moves reach from `from`, a floor tile,
     /// with the fewest moves to it. Every entity is ignored. `from` comes
-    /// first, at zero moves; no other order is promised.
+    /// first, at zero moves; no other order is promised. The time is linear
+    /// in the tiles of the map.
     pub(crate) fn moves_from(&self, from: TilePosition) -> Vec<(TilePosition, u32)> {
+        let mut seen = alloc::vec![false; self.terrain.len()];
+        seen[self.index(from)] = true;
         let mut reached = alloc::vec![(from, 0)];
         // The tiles first reached at the last count of moves.
         let mut frontier = alloc::vec![from];
@@ -88,11 +107,13 @@ impl Map {
             for tile in frontier {
                 for direction in Direction::ALL {
                     let to = tile.step(direction);
-                    if self.allows_move(tile, direction)
-                        && !reached.iter().any(|&(seen, _)| seen == to)
-                    {
-                        reached.push((to, moves));
-                        next_frontier.push(to);
+                    if self.allows_move(tile, direction) {
+                        let seen = &mut seen[self.index(to)];
+                        if !*seen {
+                            *seen = true;
+                            reached.push((to, moves));
+                            next_frontier.push(to);
+                        }
                     }
                 }
             }
@@ -104,12 +125,19 @@ impl Map {
     /// The terrain at `position`. A position outside the map crashes through
     /// `invariant!`.
     pub fn terrain(&self, position: TilePosition) -> Terrain {
+        self.terrain[self.index(position)]
+    }
+
+    /// The index of `position` in `terrain`. A position outside the map
+    /// crashes through `invariant!`.
+    fn index(&self, position: TilePosition) -> usize {
         let index = (position.z == 0 && position.x < self.width)
             .then(|| position.y.checked_mul(self.width)?.checked_add(position.x))
             .flatten()
-            .and_then(|index| usize::try_from(index).ok());
-        match index.and_then(|index| self.terrain.get(index)) {
-            Some(&terrain) => terrain,
+            .and_then(|index| usize::try_from(index).ok())
+            .filter(|&index| index < self.terrain.len());
+        match index {
+            Some(index) => index,
             None => ash_core::invariant!("{position:?} is outside the map"),
         }
     }
@@ -125,6 +153,45 @@ mod tests {
             .into_iter()
             .find(|&(tile, _)| tile == to)
             .map(|(_, moves)| moves)
+    }
+
+    /// The walk `Map::moves_from` replaced, which scans every reached tile
+    /// for each neighbour: its time grows with the square of the tiles.
+    fn quadratic_moves_from(map: &Map, from: TilePosition) -> Vec<(TilePosition, u32)> {
+        let mut reached = alloc::vec![(from, 0)];
+        let mut frontier = alloc::vec![from];
+        let mut moves: u32 = 0;
+        while !frontier.is_empty() {
+            moves = moves.checked_add(1).expect("fewer moves than a u32");
+            let mut next_frontier = Vec::new();
+            for tile in frontier {
+                for direction in Direction::ALL {
+                    let to = tile.step(direction);
+                    if map.allows_move(tile, direction)
+                        && !reached.iter().any(|&(seen, _)| seen == to)
+                    {
+                        reached.push((to, moves));
+                        next_frontier.push(to);
+                    }
+                }
+            }
+            frontier = next_frontier;
+        }
+        reached
+    }
+
+    #[test]
+    fn the_walk_from_the_start_tile_counts_the_moves_of_the_walk_it_replaces() {
+        let map = Map::skeleton();
+        let start = TilePosition { x: 1, y: 1, z: 0 };
+        let sorted = |mut walk: Vec<(TilePosition, u32)>| {
+            walk.sort_by_key(|&(tile, _)| (tile.y, tile.x));
+            walk
+        };
+
+        let walk = map.moves_from(start);
+        assert_eq!(walk.first(), Some(&(start, 0)));
+        assert_eq!(sorted(walk), sorted(quadratic_moves_from(&map, start)));
     }
 
     /// R11 lengthens the way to (6, 2): the diagonal from (5, 1) cuts the
@@ -164,6 +231,6 @@ mod tests {
     #[test]
     #[should_panic(expected = "is outside the map")]
     fn a_position_south_of_the_map_crashes() {
-        let _ = Map::skeleton().terrain(TilePosition { x: 1, y: 6, z: 0 });
+        let _ = Map::skeleton().terrain(TilePosition { x: 1, y: 20, z: 0 });
     }
 }

@@ -152,7 +152,6 @@ fn a_move_through_each_door_is_allowed_and_a_diagonal_past_a_door_post_is_refuse
 
     for (from, direction) in [
         (at(7, 3), SouthEast),
-        (at(7, 5), NorthEast),
         (at(9, 3), SouthWest),
         (at(9, 5), NorthWest),
         (at(3, 4), SouthEast),
