@@ -13,25 +13,12 @@ use crate::combat::Health;
 use crate::controller::{self, Controller};
 use crate::death::{self, Corpse};
 use crate::effect::{Effect, Effects};
-use crate::map::Map;
+use crate::map::{CHARACTER_START, HOSTILE_START, Map, NEUTRAL_START};
 use crate::own_state::OwnState;
 use crate::perception::{ChangeKind, PerceivedChange, Perception};
 use crate::regard::MemoryOfAHarm;
 use crate::scheduler::{Entry, Scheduler};
 use crate::species::{Parameters, Species};
-
-/// Where the character stands when the world begins: a floor tile of the
-/// fixed map. The first character of every world starts there (D8).
-pub(crate) const CHARACTER_START: TilePosition = TilePosition { x: 1, y: 1, z: 0 };
-
-/// Where the being hostile by nature stands when the world begins: a floor
-/// tile of the fixed map, at the far end of the hall, 26 moves from the
-/// character (C38).
-const HOSTILE_START: TilePosition = TilePosition { x: 27, y: 2, z: 0 };
-
-/// Where the neutral creature stands when the world begins: a floor tile of
-/// the fixed map, in the corridor (C38).
-const NEUTRAL_START: TilePosition = TilePosition { x: 20, y: 9, z: 0 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Entity {
