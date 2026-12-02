@@ -570,7 +570,7 @@ fn at_a_tie_with_a_living_creature_the_entry_of_the_dead_creature_draws_nothing(
         assert_eq!(deaths(&world), [dead], "seed {seed}");
 
         // The world passed the entry of the dead creature, then the living
-        // creature took its turn: the wander drew once. Four changes come
+        // creature took its turn: the roam drew once. Four changes come
         // before its act: the two hits, the change of condition after the
         // first (A10) and the death.
         assert_eq!(

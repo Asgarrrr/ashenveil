@@ -1099,9 +1099,9 @@ mod tests {
     }
 
     #[test]
-    fn a_wandering_creature_next_to_an_entity_is_offered_the_attack() {
-        // R3: the offers do not depend on the controller. The wander sets
-        // the attack aside itself (A13).
+    fn a_neutral_creature_next_to_an_entity_is_offered_the_attack() {
+        // R3: the offers do not depend on the controller. The roam sets the
+        // attack aside itself (C22).
         let mut world = World::new(0, Speed::new(1));
         let east = TilePosition { x: 2, y: 1, z: 0 };
         let creature = world.create_entity(

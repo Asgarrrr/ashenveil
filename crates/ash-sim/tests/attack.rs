@@ -42,7 +42,7 @@ fn at(x: u32, y: u32) -> TilePosition {
     TilePosition { x, y, z: 0 }
 }
 
-/// The character, created first, and a wandering creature of speed 2 (R6)
+/// The character, created first, and a neutral creature of speed 2 (R6)
 /// at `start`.
 fn world_with_creature(seed: u64, start: TilePosition) -> (World, EntityId, EntityId) {
     let mut world = World::new(seed, Speed::new(1));
@@ -210,12 +210,12 @@ fn explicit_attacks_on_the_creature_are_perceived_hits_and_misses() {
 }
 
 #[test]
-fn a_refused_attack_after_the_wander_has_drawn_changes_nothing() {
+fn a_refused_attack_after_the_roam_has_drawn_changes_nothing() {
     let (mut world, character, creature) = world_with_creature(SEED, at(7, 4));
     world.submit(Action::Wait).expect("a wait is never refused");
     assert!(
         !outcomes_of(&world, creature).is_empty(),
-        "the wander has not drawn yet"
+        "the roam has not drawn yet"
     );
     let untouched = world.clone();
     let offers = world.offers();
@@ -244,11 +244,11 @@ fn a_refused_attack_after_the_wander_has_drawn_changes_nothing() {
 }
 
 #[test]
-fn the_wander_draws_only_among_the_offers_that_are_not_attacks() {
+fn the_roam_draws_only_among_the_offers_that_are_not_attacks() {
     // The creature starts at (3, 1). Its first turn, after the character's
     // move, offers it the same moves either way: a move into the character
     // is a bump (R13). Next to the character, it is offered an attack too
-    // (R3). The wander ignores that offer before it draws, so the same
+    // (R3). The roam ignores that offer before it draws, so the same
     // seed gives the same first action.
     for seed in 0..64 {
         let first_creature_action = |character_move| {
@@ -277,7 +277,7 @@ fn the_wander_draws_only_among_the_offers_that_are_not_attacks() {
 }
 
 #[test]
-fn the_wander_never_attacks_the_character_next_to_it() {
+fn the_roam_never_attacks_the_character_next_to_it() {
     let after_waits = |seed| {
         let (mut world, character, creature) = world_with_creature(seed, at(2, 1));
         for _ in 0..500 {
@@ -301,7 +301,7 @@ fn the_wander_never_attacks_the_character_next_to_it() {
     );
     assert!(
         creature_outcomes.iter().all(|&outcome| !is_attack(outcome)),
-        "the wander chose an attack"
+        "the roam chose an attack"
     );
 }
 

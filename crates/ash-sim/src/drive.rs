@@ -9,7 +9,6 @@ use crate::action::{Action, Offer};
 use crate::own_state::OwnState;
 use crate::perception::Perception;
 use crate::regard::Regard;
-use crate::species::Species;
 
 /// C21: a reason to act that can own a turn. A species ranks them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,10 +53,7 @@ fn answer_a_threat(
     let on_a_threat = |direction| {
         perception
             .occupant(from.step(direction))
-            .is_some_and(|target| {
-                let species = perception.species(target);
-                species == Species::Character && own_state.regard(species) == Regard::Threat
-            })
+            .is_some_and(|target| own_state.regard(perception.species(target)) == Regard::Threat)
     };
     let attacks = offers
         .iter()

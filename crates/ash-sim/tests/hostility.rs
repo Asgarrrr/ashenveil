@@ -51,9 +51,9 @@ struct Cast {
     neutral: EntityId,
 }
 
-/// The character of speed `speed`, created first, then a hostile and a
-/// neutral creature of speed 2 (R6), under the aggression and the wander
-/// (A13).
+/// The character of speed `speed`, created first, then the being hostile
+/// by nature and the neutral creature, of speed 2 (R6), under the
+/// simulation (C1).
 fn world_with_creatures(
     seed: u64,
     speed: Speed,
@@ -122,7 +122,7 @@ fn is_attack_on(outcome: Outcome, target: EntityId) -> bool {
     outcome == Outcome::Hit(target) || outcome == Outcome::Missed(target)
 }
 
-/// What `creature` does on its first turn, which the wander draws: the
+/// What `creature` does on its first turn, which the roam draws: the
 /// character waits, so the creature acts.
 fn first_outcome_of(mut world: World, creature: EntityId) -> Outcome {
     world.submit(Action::Wait).expect("a wait is never refused");

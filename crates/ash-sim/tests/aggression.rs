@@ -406,7 +406,7 @@ fn the_character_it_does_not_strike_perceives_the_condition_and_the_struck_one_i
 }
 
 #[test]
-fn with_no_character_adjacent_a_hostile_creature_next_to_a_neutral_one_chooses_as_the_wander() {
+fn with_no_character_adjacent_a_hostile_creature_next_to_a_neutral_one_roams() {
     let mut bumps = 0;
     for seed in 0..32 {
         // Far from the character, the first creature stands west of a
@@ -423,20 +423,20 @@ fn with_no_character_adjacent_a_hostile_creature_next_to_a_neutral_one_chooses_a
             (world, first, neutral)
         };
         let (hostile_world, hostile, neutral) = world_with(Species::BeingHostileByNature);
-        let (wander_world, ..) = world_with(Species::NeutralCreature);
+        let (neutral_world, ..) = world_with(Species::NeutralCreature);
         let counts =
             |world: &World, entity| Purpose::ALL.map(|purpose| world.draw_count(entity, purpose));
 
         // A13: the same actions, from the same draws.
         assert_eq!(
             hostile_world.perceived_changes(),
-            wander_world.perceived_changes(),
+            neutral_world.perceived_changes(),
             "seed {seed}"
         );
         for entity in [hostile, neutral] {
             assert_eq!(
                 counts(&hostile_world, entity),
-                counts(&wander_world, entity),
+                counts(&neutral_world, entity),
                 "seed {seed}, {entity:?}"
             );
         }

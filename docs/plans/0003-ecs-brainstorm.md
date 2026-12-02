@@ -169,6 +169,13 @@ zero. The counts are no part of the own state of ADR 0007. The check of
 a test build that no key is consumed twice reads the counts and holds no
 state of its own.
 
+2026-12-02, spec 0005 S3: the species and the parameters of each entity
+are saved, in the stores: its own copy, set at its creation, with its base
+regard toward each species (C2, C9). The memories of a harm of each entity
+are saved, in the stores: a species and a time each (C11). The regard is
+derivable from the base regard and the memories, and the disposition from
+the regard (C5, C12). The speed and the healing time are now parameters.
+
 - A test restores a world while it awaits a controller. The next offers
   and the order of perceived changes must match the original run (R19).
 - A new field must be classified before it merges. Any in-flight exchange
