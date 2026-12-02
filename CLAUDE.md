@@ -95,8 +95,9 @@ constitution; two failed attempts; an unreachable perf budget. Report with
 - Modules by domain, not by layer. One module = one glossary concept.
 - `foo.rs` + `foo/`, never `foo/mod.rs`.
 - No catch-all files: no `utils.rs`, `helpers.rs`, `common.rs`, `misc.rs`.
-- Unit tests inline; integration tests in `crates/<crate>/tests/`; test data in
-  `tests/fixtures/`.
+- Unit tests in `foo/tests.rs`, declared by `#[cfg(test)] mod tests;` in
+  `foo.rs`; a protected file keeps its tests inline. Integration tests in
+  `crates/<crate>/tests/`; test data in `tests/fixtures/`.
 - Generated files are not committed.
 
 ## Instruction file caps
