@@ -2,8 +2,10 @@
 //! perceives its own hit points (A9), and every other character its
 //! condition (A10).
 //!
-//! The fixed map, with x to the east and y to the south; the first
-//! character of every world starts at (1, 1), the start tile:
+//! The old room of the fixed map, with x to the east and y to the south;
+//! the first character of every world starts at (1, 1), the start tile.
+//! The doors at (8, 4) and (4, 5) lead to the rest of the 30 by 20 map
+//! (`crates/ash-sim/tests/fixed_map.rs`):
 //!
 //! ```text
 //!   012345678
@@ -11,8 +13,8 @@
 //! 1 #.......#
 //! 2 #....#..#
 //! 3 #.....#.#
-//! 4 #.......#
-//! 5 #########
+//! 4 #........
+//! 5 ####.####
 //! ```
 
 use ash_core::entity::Speed;

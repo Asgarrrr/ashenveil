@@ -1,7 +1,8 @@
 //! Acceptance of spec 0003, slice S6: a hostile creature strikes (A13, A14).
 //!
-//! The fixed map, with x to the east and y to the south; the character
-//! starts at (1, 1):
+//! The old room of the fixed map, with x to the east and y to the south;
+//! the character starts at (1, 1). The doors at (8, 4) and (4, 5) lead to
+//! the rest of the 30 by 20 map (`crates/ash-sim/tests/fixed_map.rs`):
 //!
 //! ```text
 //!   012345678
@@ -9,8 +10,8 @@
 //! 1 #.......#
 //! 2 #....#..#
 //! 3 #.....#.#
-//! 4 #.......#
-//! 5 #########
+//! 4 #........
+//! 5 ####.####
 //! ```
 
 use ash_core::draw::{self, Purpose};
@@ -638,23 +639,34 @@ fn in_the_skeleton_world_the_creature_kills_the_character_and_strikes_the_strang
     assert_eq!(replay, world);
 }
 
-#[test]
-fn a_neutral_creature_that_a_character_provoked_kills_it_and_strikes_its_stranger() {
-    // The strike of the character hits. The first four strikes of the
-    // creature hit and kill it; its fifth and sixth hit the stranger (A6).
-    let (_, character, creature) = provoked_neighbour(0);
-    let seed = seed_where(|seed| {
-        strikes(seed, character, 0) && (0..6).all(|index| strikes(seed, creature, index))
-    });
+/// The character strikes its neutral neighbour, then waits until its
+/// stranger arrives or `MOST_TURNS` have passed.
+fn provoked_until_the_arrival(seed: u64) -> (World, EntityId, EntityId) {
     let (mut world, character, creature) = provoked_neighbour(seed);
     assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
-
     for _ in 0..MOST_TURNS {
         if world.stranger_of(character).is_some() {
             break;
         }
         assert_eq!(world.submit(Action::Wait), Ok(()));
     }
+    (world, character, creature)
+}
+
+#[test]
+fn a_neutral_creature_that_a_character_provoked_kills_it_and_strikes_its_stranger() {
+    // The strike of the character hits. The first four strikes of the
+    // creature hit and kill it; its fifth and sixth hit the stranger (A6).
+    // The creature roams through the ellipsis: a predicate on the run keeps
+    // it off the start tile at the arrival.
+    let (_, character, creature) = provoked_neighbour(0);
+    let seed = seed_where(|seed| {
+        strikes(seed, character, 0) && (0..6).all(|index| strikes(seed, creature, index)) && {
+            let (world, _, creature) = provoked_until_the_arrival(seed);
+            world.is_embodied(creature) && world.position(creature) != at(1, 1)
+        }
+    });
+    let (mut world, character, creature) = provoked_until_the_arrival(seed);
     let stranger = world.stranger_of(character);
     assert!(
         stranger.is_some(),

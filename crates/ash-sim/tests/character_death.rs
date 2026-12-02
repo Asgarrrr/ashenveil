@@ -1,8 +1,10 @@
 //! Acceptance of spec 0003, slice S3: a character dies and a stranger
 //! arrives, in the simulation.
 //!
-//! The fixed map, with x to the east and y to the south; the first
-//! character of every world starts at (1, 1), the start tile:
+//! The old room of the fixed map, with x to the east and y to the south;
+//! the first character of every world starts at (1, 1), the start tile.
+//! The doors at (8, 4) and (4, 5) lead to the rest of the 30 by 20 map
+//! (`crates/ash-sim/tests/fixed_map.rs`):
 //!
 //! ```text
 //!   012345678
@@ -10,8 +12,8 @@
 //! 1 #.......#
 //! 2 #....#..#
 //! 3 #.....#.#
-//! 4 #.......#
-//! 5 #########
+//! 4 #........
+//! 5 ####.####
 //! ```
 
 use ash_core::entity::{EntityId, Speed};
@@ -874,6 +876,8 @@ fn the_stranger_takes_the_tile_fewest_moves_away_not_the_nearest_in_a_straight_l
         at(4, 4),
         at(5, 4),
         at(6, 4),
+        at(4, 5),
+        at(4, 6),
     ];
     let (mut world, victim, striker) = on_four_hits(|seed| {
         let mut world = World::new(seed, Speed::new(1));

@@ -1,8 +1,9 @@
 //! Acceptance of spec 0003, slice S2: an attacked neutral creature becomes
 //! hostile.
 //!
-//! The fixed map, with x to the east and y to the south; the character
-//! starts at (1, 1):
+//! The old room of the fixed map, with x to the east and y to the south;
+//! the character starts at (1, 1). The doors at (8, 4) and (4, 5) lead to
+//! the rest of the 30 by 20 map (`crates/ash-sim/tests/fixed_map.rs`):
 //!
 //! ```text
 //!   012345678
@@ -10,8 +11,8 @@
 //! 1 #.......#
 //! 2 #....#..#
 //! 3 #.....#.#
-//! 4 #.......#
-//! 5 #########
+//! 4 #........
+//! 5 ####.####
 //! ```
 
 use ash_core::entity::{EntityId, Speed};

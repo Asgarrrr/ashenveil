@@ -1,7 +1,8 @@
 //! Acceptance of spec 0003, slice S1: a death leaves a corpse.
 //!
-//! The fixed map, with x to the east and y to the south; the character
-//! starts at (1, 1):
+//! The old room of the fixed map, with x to the east and y to the south;
+//! the character starts at (1, 1). The doors at (8, 4) and (4, 5) lead to
+//! the rest of the 30 by 20 map (`crates/ash-sim/tests/fixed_map.rs`):
 //!
 //! ```text
 //!   012345678
@@ -9,8 +10,8 @@
 //! 1 #.......#
 //! 2 #....#..#
 //! 3 #.....#.#
-//! 4 #.......#
-//! 5 #########
+//! 4 #........
+//! 5 ####.####
 //! ```
 
 use ash_core::entity::{EntityId, Speed};
@@ -188,10 +189,10 @@ fn the_killed_hostile_creature_leaves_its_corpse_where_it_died_and_a_move_onto_i
 
 /// The narrow passage at (7, 3) holds the first creature. A wall stands on
 /// both of its sides, and R11 refuses each diagonal out of it. A hunting
-/// character stands north of it, the second creature south. A watching
-/// character blocks the only other way out of the tile of the second
-/// creature. Both creatures can only bump or wait, until the first dies
-/// and the second can step onto its tile.
+/// character stands north of it, the second creature south. Two waiting
+/// characters block the other ways out of the tile of the second creature:
+/// west, and east through the door. Both creatures can only bump or wait,
+/// until the first dies and the second can step onto its tile.
 struct Passage {
     world: World,
     watcher: EntityId,
@@ -212,6 +213,7 @@ fn passage(seed: u64) -> Passage {
     world.create_entity(Speed::new(1), at(6, 4), Controller::Player);
     let hunter = world.create_entity(Speed::new(1), at(7, 2), Controller::Player);
     let first = world.create_entity(Speed::new(2), PASSAGE, Controller::Aggression);
+    world.create_entity(Speed::new(1), at(8, 4), Controller::Player);
     Passage {
         world,
         watcher,
@@ -279,10 +281,11 @@ fn two_deaths_on_one_tile_leave_two_corpses_in_the_order_of_the_deaths() {
     assert_replays(&world, || passage(seed).world, watcher);
 }
 
-/// The first creature stands in the corner at (7, 4), the second at (5, 3),
-/// north and west of it: the order of the deaths is not the order of the
-/// tiles. Walls, R11 and waiting characters leave each creature no move. A
-/// striking character stands north of the first, another west of the second.
+/// The first creature stands at (7, 4), west of the door at (8, 4), the
+/// second at (5, 3), north and west of it: the order of the deaths is not
+/// the order of the tiles. Walls, R11 and waiting characters, one on the
+/// door, leave each creature no move. A striking character stands north of
+/// the first, another west of the second.
 struct Corners {
     world: World,
     watcher: EntityId,
@@ -303,6 +306,7 @@ fn corners(seed: u64) -> Corners {
     world.create_entity(Speed::new(1), at(6, 4), Controller::Player);
     let first_striker = world.create_entity(Speed::new(1), at(7, 3), Controller::Player);
     let first = world.create_entity(Speed::new(2), at(7, 4), Controller::Aggression);
+    world.create_entity(Speed::new(1), at(8, 4), Controller::Player);
     Corners {
         world,
         watcher,

@@ -8,12 +8,15 @@ use ash_sim::controller::Controller;
 use ash_sim::perception::{self, ChangeKind, Outcome};
 use ash_sim::world::World;
 
+#[path = "draw/seed.rs"]
+mod seed;
 #[path = "draw/strike.rs"]
 mod strike;
 
+use seed::seed_where;
 use strike::strikes;
 
-/// Any seed: the claims of the long run hold whatever the draws.
+/// Any seed: the claim of a refusal holds whatever the draws.
 const SEED: u64 = 0;
 
 /// The time units of the long run.
@@ -166,11 +169,11 @@ fn a_refused_move_or_attack_leaves_every_count_as_it_was() {
     }
 }
 
-/// The skeleton world from `SEED` for `RUN_UNITS`: the character strikes
+/// The skeleton world from `seed` for `RUN_UNITS`: the character strikes
 /// whenever it may and waits otherwise. A death of the character ends the
 /// run at the arrival of its stranger, 10 000 later.
-fn long_run() -> World {
-    let mut world = World::skeleton(SEED);
+fn long_run_of(seed: u64) -> World {
+    let mut world = World::skeleton(seed);
     while world.clock().units() < RUN_UNITS {
         let attack = world
             .offers()
@@ -182,6 +185,27 @@ fn long_run() -> World {
     world
 }
 
+/// The entities that attacked in `world`, in the order of their first act.
+fn attackers(world: &World) -> Vec<EntityId> {
+    let mut attackers: Vec<EntityId> = Vec::new();
+    for change in world.perceived_changes() {
+        if matches!(change.kind, ChangeKind::Act(outcome) if is_attack(outcome))
+            && !attackers.contains(&change.entity)
+        {
+            attackers.push(change.entity);
+        }
+    }
+    attackers
+}
+
+/// The seed of the long run, and the run. The creatures start far from the
+/// character and must roam to it: the first seed where the character and a
+/// creature attack is a predicate on the run.
+fn long_run() -> (u64, World) {
+    let seed = seed_where(|seed| attackers(&long_run_of(seed)).len() >= 2);
+    (seed, long_run_of(seed))
+}
+
 /// ADR 0006, clause 4: a test build of the world crashes when a run consumes
 /// one key twice. The run must draw for both purposes it uses. A handle that
 /// drew and was never installed escapes that check, so the attacks of each
@@ -189,15 +213,14 @@ fn long_run() -> World {
 /// attack at its indices 0, 1, 2 and on decide (A6, C42).
 #[test]
 fn over_5_000_time_units_of_the_skeleton_world_no_key_is_consumed_twice() {
-    let start = World::skeleton(SEED);
+    let (seed, world) = long_run();
+    let start = World::skeleton(seed);
     let character = start.awaited();
     let entities: Vec<EntityId> = perception::snapshot(&start, character)
         .entities
         .into_iter()
         .map(|perceived| perceived.entity)
         .collect();
-
-    let world = long_run();
 
     let consumed = |purpose| -> u64 {
         entities
@@ -223,11 +246,13 @@ fn over_5_000_time_units_of_the_skeleton_world_no_key_is_consumed_twice() {
             .collect();
         let decided: Vec<bool> = (0..)
             .zip(&hits)
-            .map(|(index, _)| strikes(SEED, entity, index))
+            .map(|(index, _)| strikes(seed, entity, index))
             .collect();
         assert_eq!(hits, decided, "{entity:?}");
         attackers += usize::from(!hits.is_empty());
     }
+    // A precondition, not a claim: the seed search already requires two
+    // attackers. It keeps the comparison above from passing on no attack.
     assert!(attackers >= 2, "{attackers} entities attacked");
 }
 
@@ -239,7 +264,8 @@ fn over_5_000_time_units_of_the_skeleton_world_no_key_is_consumed_twice() {
 /// roams.
 #[test]
 fn over_the_long_run_each_count_is_the_number_of_draws_of_its_purpose() {
-    let start = World::skeleton(SEED);
+    let (seed, world) = long_run();
+    let start = World::skeleton(seed);
     let character = start.awaited();
     let creatures: Vec<EntityId> = perception::snapshot(&start, character)
         .entities
@@ -247,8 +273,6 @@ fn over_the_long_run_each_count_is_the_number_of_draws_of_its_purpose() {
         .map(|perceived| perceived.entity)
         .filter(|&entity| entity != character)
         .collect();
-
-    let world = long_run();
 
     let counts = |entity| Purpose::ALL.map(|purpose| world.draw_count(entity, purpose));
     let acts_where = |entity, wanted: fn(Outcome) -> bool| -> u64 {
@@ -276,8 +300,8 @@ fn over_the_long_run_each_count_is_the_number_of_draws_of_its_purpose() {
 /// included.
 #[test]
 fn the_long_run_replays_identically_from_its_seed_and_its_command_log() {
-    let world = long_run();
-    let mut replay = World::skeleton(SEED);
+    let (seed, world) = long_run();
+    let mut replay = World::skeleton(seed);
     for &action in world.command_log() {
         assert_eq!(replay.submit(action), Ok(()), "{action:?}");
     }

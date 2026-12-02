@@ -722,3 +722,51 @@ S1 (#82).
 14. A handle has no `Clone` and no equality, and its debug form shows no
     seed. Each would let a rule read a draw before it consumes it, or
     read the seed.
+
+### S2 — 2026-12-02, after a stop for a gap in the spec
+
+The first `implementer` stopped at commit `0e1e891`: the map, the start
+tiles, the linear walk and the simulation tests are done, and seven server
+tests fail. The fixtures `walk`, `bump`, `attack` and `death` record 2 to
+5 commands during which a creature reaches the character. On the map of
+S2 the creatures start 21 and 26 moves away, so no resume token serves
+them. The human answered the stop report on 2026-12-02 (amendments 1 and
+2), and confirmed amendments 3 to 9 on the same day, with the slice
+report.
+
+1. A test entry of the server, `#[doc(hidden)]` like
+   `serve_with_struck_character`, serves the map of S2 with the being
+   hostile by nature at (7, 4) and the neutral creature at (1, 4), their
+   tiles before S2. `serve` never sets it, and no message can. The
+   fixtures `walk`, `bump`, `attack` and `death` are recordings of this
+   entry. `stranger` stays a recording of its own entry.
+2. S2 stays one slice, one branch and one pull request. One more
+   `implementer` batch finishes it, in a fresh context.
+3. Proposed: `corpse_over_websocket.rs` and `provoked_over_websocket.rs`
+   play the short commands of the fixtures `death` and `attack`. They use
+   the entry of amendment 1.
+4. Files of S2 gain `crates/ash-server/src/lib.rs`,
+   `crates/ash-server/tests/{corpse,provoked}_over_websocket.rs`,
+   `crates/ash-server/src/registry.rs`,
+   `crates/ash-server/tests/websocket/near.rs` (new),
+   `web/tests/web_model.test.js` where a literal follows the fixtures,
+   and the module docs of the test files that still describe the 9 by 6
+   map. `web/tests/rest.test.js` holds no such literal and does not
+   change.
+5. The four fixtures no longer guard the creature start tiles of `serve`.
+   `fixed_map` guards them.
+6. The map, the start tiles and the walk add no public signature: the
+   signatures commit holds the acceptance test alone. The entry of
+   amendment 1 is the one new `pub` function, `#[doc(hidden)]`.
+7. The world of the entry copies the speed and the controller of each
+   creature of the skeleton world, in `registry.rs` and in
+   `tests/websocket/near.rs`. No test compares the copies; the replay of
+   the server tests and the fixture bytes hold them together. S3 and S4
+   change those values and update both copies.
+8. Acceptance gains a test of `fixed_map`: the map is the layout of C38,
+   tile for tile. The size, the 406 floor tiles and their reach did not
+   pin a wall and a floor tile exchanged inside the map.
+9. No test proves that the walk takes a linear time: the unit test
+   compares its result with the walk it replaces, and no perf budget
+   measures it. A deterministic test would need a counter in the
+   production code.

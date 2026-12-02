@@ -2,9 +2,10 @@
 //! disposition of an attacked neutral creature reaches the client, and a
 //! later snapshot shows the creature as hostile (A4).
 //!
-//! The client plays the commands of the web fixture `attack.json`: on the
-//! world of this token, two steps bring the character next to the neutral
-//! creature, then it attacks it. A replay of those commands plans the test.
+//! The client plays the commands of the web fixture `attack.json` on the
+//! near entry of the server: on the world of this token, two steps bring
+//! the character next to the neutral creature, then it attacks it. A replay
+//! of those commands plans the test.
 
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::thread;
@@ -16,13 +17,14 @@ use ash_protocol::message::{
     ResumeToken, ServerMessage, Snapshot,
 };
 use ash_sim::perception::{ChangeKind as SimKind, Outcome as SimOutcome};
-use ash_sim::world::World;
 use tungstenite::{Message, WebSocket};
 
 #[path = "websocket/action.rs"]
 mod action;
 #[path = "websocket/change.rs"]
 mod change;
+#[path = "websocket/near.rs"]
+mod near;
 #[path = "websocket/token.rs"]
 mod token;
 
@@ -35,11 +37,11 @@ const COMMANDS: [Action; 3] = [
     Action::Attack(Direction::NorthWest),
 ];
 
-/// The play of the test on the skeleton world of `seed`: `COMMANDS`.
+/// The play of the test on the near world of `seed`: `COMMANDS`.
 /// Returns the neutral creature when the simulation accepts each of them
 /// and the attack strikes it; `None` otherwise.
 fn play(seed: u64) -> Option<EntityId> {
-    let mut world = World::skeleton(seed);
+    let mut world = near::world(seed);
     let character = world.awaited();
     let neutral = EntityId::new(2);
     let accepted = COMMANDS
@@ -62,10 +64,12 @@ fn token() -> ResumeToken {
     token::token_where(|seed| play(seed).is_some())
 }
 
-fn start_server() -> SocketAddr {
+/// A server whose world of `token` is that of the near entry: its creatures
+/// start near the character (`near::world`).
+fn start_near_server(token: ResumeToken) -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a free local port");
     let address = listener.local_addr().expect("a bound address");
-    thread::spawn(move || ash_server::serve(listener));
+    thread::spawn(move || ash_server::serve_with_near_creatures(listener, token));
     address
 }
 
@@ -126,11 +130,11 @@ fn disposition(message: Option<ServerMessage>, creature: EntityId) -> Option<Dis
 
 #[test]
 fn the_change_of_disposition_reaches_the_client_and_a_later_snapshot_shows_it() {
-    let address = start_server();
     let token = token();
+    let address = start_near_server(token);
     let seed = ash_server::world_seed(token);
     let struck = play(seed).expect("the world of the token plays the test");
-    let mut replay = World::skeleton(seed);
+    let mut replay = near::world(seed);
     let character = replay.awaited();
     let mut socket = connect(address, token, 0);
 

@@ -1,7 +1,8 @@
 //! Acceptance of spec 0002, slice S4: the character sees the fight.
 //!
-//! The fixed map, with x to the east and y to the south; the character
-//! starts at (1, 1):
+//! The old room of the fixed map, with x to the east and y to the south;
+//! the character starts at (1, 1). The doors at (8, 4) and (4, 5) lead to
+//! the rest of the 30 by 20 map (`crates/ash-sim/tests/fixed_map.rs`):
 //!
 //! ```text
 //!   012345678
@@ -9,8 +10,8 @@
 //! 1 #.......#
 //! 2 #....#..#
 //! 3 #.....#.#
-//! 4 #.......#
-//! 5 #########
+//! 4 #........
+//! 5 ####.####
 //! ```
 
 use ash_core::entity::{EntityId, Speed};
@@ -144,24 +145,40 @@ fn strike_or_chase(world: &World, target: TilePosition) -> Action {
 
 /// The character chases and strikes `target` until a strike hits. Returns
 /// the index of that hit among the changes the character perceived, and
-/// its time.
-fn hunt_until_hit(world: &mut World, character: EntityId, target: EntityId) -> (usize, Time) {
+/// its time. `None` when the character dies first, or when no strike hits
+/// in `HUNT_TURNS` turns.
+fn hunt_until_hit(
+    world: &mut World,
+    character: EntityId,
+    target: EntityId,
+) -> Option<(usize, Time)> {
     for _ in 0..HUNT_TURNS {
         let action = strike_or_chase(world, perceived(world, character, target).position);
         let seen = perceived_by(world, character).len();
         let time = world.clock();
         assert_eq!(world.submit(action), Ok(()), "{action:?}");
+        if !world.is_embodied(character) {
+            return None;
+        }
         if is_hit(perceived_by(world, character)[seen], character, target) {
-            return (seen, time);
+            return Some((seen, time));
         }
     }
-    panic!("no hit on {target:?} in {HUNT_TURNS} turns");
+    None
 }
 
 #[test]
 fn the_first_hit_moves_a_creature_from_unhurt_to_wounded_perceived_right_after_the_hit() {
+    // The seeds where the character hits each creature before the hostile
+    // one kills it: a predicate on the run.
+    let seeds: [u64; 24] = seeds_where(|seed| {
+        (0..2).all(|prey| {
+            let (mut world, character, creatures) = world_with_creatures(seed);
+            hunt_until_hit(&mut world, character, creatures[prey]).is_some()
+        })
+    });
     let mut hunts_with_a_miss_first = 0;
-    for seed in 0..24 {
+    for seed in seeds {
         // The hostile creature, then the neutral one: an attack strikes
         // either (A3), and both have 6 hit points (A7).
         for prey in 0..2 {
@@ -177,7 +194,8 @@ fn the_first_hit_moves_a_creature_from_unhurt_to_wounded_perceived_right_after_t
                 );
             }
 
-            let (hit, time) = hunt_until_hit(&mut world, character, target);
+            let (hit, time) = hunt_until_hit(&mut world, character, target)
+                .unwrap_or_else(|| panic!("seed {seed}, prey {prey}: no hit"));
 
             // A6, A10, A11: 3 of 6 hit points is below full and not below
             // half. The change of condition is the change right after the
@@ -229,8 +247,10 @@ fn the_lethal_hit_adds_no_condition_change() {
     for seed in seeds {
         let (mut world, character, [hostile, _]) = world_with_creatures(seed);
 
-        let (first, _) = hunt_until_hit(&mut world, character, hostile);
-        let (lethal, time) = hunt_until_hit(&mut world, character, hostile);
+        let (first, _) = hunt_until_hit(&mut world, character, hostile)
+            .unwrap_or_else(|| panic!("seed {seed}: no first hit"));
+        let (lethal, time) = hunt_until_hit(&mut world, character, hostile)
+            .unwrap_or_else(|| panic!("seed {seed}: no lethal hit"));
 
         // A8, A11: the death follows the lethal hit, at the same time.
         assert_eq!(

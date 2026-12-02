@@ -7,7 +7,7 @@ use std::net::{Shutdown, TcpStream};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use ash_core::entity::{EntityId, Speed};
-use ash_core::tile::Direction;
+use ash_core::tile::{Direction, TilePosition};
 use ash_protocol::message::ResumeToken;
 use ash_sim::action::Action;
 use ash_sim::controller::Controller;
@@ -92,6 +92,7 @@ pub struct Registry {
     worlds: Mutex<HashMap<ResumeToken, Arc<HostedWorld>>>,
     fault: Option<ResumeToken>,
     struck: Option<ResumeToken>,
+    near: Option<ResumeToken>,
 }
 
 impl Registry {
@@ -112,6 +113,15 @@ impl Registry {
         }
     }
 
+    /// A registry where the world of `token` is the near world of the test
+    /// entry (`near_world`).
+    pub fn with_near_creatures(token: ResumeToken) -> Self {
+        Self {
+            near: Some(token),
+            ..Self::default()
+        }
+    }
+
     /// The world `token` controls, created on first use. The registry lock
     /// is released on return, so no world is stepped while it is held.
     pub fn world(&self, token: ResumeToken) -> Arc<HostedWorld> {
@@ -121,6 +131,8 @@ impl Registry {
         let (world, striker) = if self.struck == Some(token) {
             let (world, striker) = struck_world(seed);
             (world, Some(striker))
+        } else if self.near == Some(token) {
+            (near_world(seed), None)
         } else {
             (World::skeleton(seed), None)
         };
@@ -149,6 +161,18 @@ fn struck_world(seed: u64) -> (World, EntityId) {
     let east = world.position(world.awaited()).step(Direction::East);
     let second = world.create_entity(Speed::new(1), east, Controller::Player);
     (world, second)
+}
+
+/// The world of the near entry: the skeleton world of `seed`, except that
+/// the hostile creature stands at (7, 4) and the neutral one at (1, 4),
+/// their start tiles before the map of spec 0005, S2. Its creatures reach
+/// the character within a few commands, as the web fixtures need.
+fn near_world(seed: u64) -> World {
+    let at = |x, y| TilePosition { x, y, z: 0 };
+    let mut world = World::new(seed, Speed::new(1));
+    world.create_entity(Speed::new(2), at(7, 4), Controller::Aggression);
+    world.create_entity(Speed::new(2), at(1, 4), Controller::Wander);
+    world
 }
 
 /// The test entry: while `world` awaits `striker`, it attacks west, toward
@@ -221,6 +245,30 @@ mod tests {
             assert_eq!(replay.submit(action), Ok(()));
         }
         assert_eq!(replay, world);
+    }
+
+    /// The claim holds on every seed, so the tokens are literals.
+    #[test]
+    fn only_the_world_of_the_near_entry_holds_its_creatures_on_their_tiles_before_s2() {
+        let at = |x, y| TilePosition { x, y, z: 0 };
+        let (near, other) = (ResumeToken(3), ResumeToken(4));
+        let registry = Registry::with_near_creatures(near);
+        let world = |token| {
+            let Ok(world) = registry
+                .world(token)
+                .run(|controlled| controlled.world.clone())
+            else {
+                panic!("the world of {token:?} is in quarantine");
+            };
+            world
+        };
+        // Spec 0005, S2, amendment 1: the skeleton world, except that the
+        // creatures stand where they stood on the map before S2.
+        let mut expected = World::new(world_seed(near), Speed::new(1));
+        expected.create_entity(Speed::new(2), at(7, 4), Controller::Aggression);
+        expected.create_entity(Speed::new(2), at(1, 4), Controller::Wander);
+        assert_eq!(world(near), expected);
+        assert_eq!(world(other), World::skeleton(world_seed(other)));
     }
 
     /// The two tokens are literals, not found by a predicate: the claim is

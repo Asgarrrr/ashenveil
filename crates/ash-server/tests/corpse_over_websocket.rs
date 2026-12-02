@@ -1,10 +1,10 @@
 //! Acceptance of spec 0003, slice S1, over WebSocket: a death leaves a
 //! corpse, and the snapshot of a later connection holds it (D2, D4).
 //!
-//! The client plays the commands of the web fixture `death.json`: on the
-//! world of this token, the second of two strikes kills the hostile
-//! creature. A play of those commands on the simulation gives the tile of
-//! the death.
+//! The client plays the commands of the web fixture `death.json` on the
+//! near entry of the server: on the world of this token, the second of two
+//! strikes kills the hostile creature. A play of those commands on the
+//! simulation gives the tile of the death.
 
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::thread;
@@ -17,13 +17,14 @@ use ash_protocol::message::{
     ResumeToken, ServerMessage, Snapshot,
 };
 use ash_sim::perception::{self, ChangeKind};
-use ash_sim::world::World;
 use tungstenite::{Message, WebSocket};
 
 #[path = "websocket/action.rs"]
 mod action;
 #[path = "websocket/change.rs"]
 mod change;
+#[path = "websocket/near.rs"]
+mod near;
 #[path = "websocket/token.rs"]
 mod token;
 
@@ -38,13 +39,13 @@ const COMMANDS: [Action; 4] = [
     Action::Attack(Direction::SouthEast),
 ];
 
-/// The play of the test on the skeleton world of `seed`: `COMMANDS`. When
-/// the simulation accepts each of them and they kill the hostile creature
+/// The play of the test on the near world of `seed`: `COMMANDS`. When the
+/// simulation accepts each of them and they kill the hostile creature
 /// and no other entity, returns that creature and the tile of its death:
 /// where it stood when the lethal strike resolved, before any other entity
 /// acted (R2). `None` otherwise.
 fn play(seed: u64) -> Option<(EntityId, TilePosition)> {
-    let mut world = World::skeleton(seed);
+    let mut world = near::world(seed);
     let character = world.awaited();
     let hostile = EntityId::new(1);
     let mut died_at = None;
@@ -73,10 +74,12 @@ fn token() -> ResumeToken {
     token::token_where(|seed| play(seed).is_some())
 }
 
-fn start_server() -> SocketAddr {
+/// A server whose world of `token` is that of the near entry: its creatures
+/// start near the character (`near::world`).
+fn start_near_server(token: ResumeToken) -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a free local port");
     let address = listener.local_addr().expect("a bound address");
-    thread::spawn(move || ash_server::serve(listener));
+    thread::spawn(move || ash_server::serve_with_near_creatures(listener, token));
     address
 }
 
@@ -134,11 +137,11 @@ fn snapshot(message: Option<ServerMessage>) -> Snapshot {
 
 #[test]
 fn the_snapshot_of_a_later_connection_holds_the_corpse_of_the_killed_creature() {
-    let address = start_server();
     let token = token();
+    let address = start_near_server(token);
     let seed = ash_server::world_seed(token);
     let (killed, died_at) = play(seed).expect("the world of the token plays the test");
-    let mut replay = World::skeleton(seed);
+    let mut replay = near::world(seed);
     let character = replay.awaited();
     let mut socket = connect(address, token, 0);
 

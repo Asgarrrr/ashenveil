@@ -24,12 +24,13 @@ use crate::{aggression, wander};
 pub(crate) const CHARACTER_START: TilePosition = TilePosition { x: 1, y: 1, z: 0 };
 
 /// Where the hostile creature stands when the world begins: a floor tile of
-/// the fixed map, across the room from the character.
-const HOSTILE_START: TilePosition = TilePosition { x: 7, y: 4, z: 0 };
+/// the fixed map, at the far end of the hall, 26 moves from the character
+/// (C38).
+const HOSTILE_START: TilePosition = TilePosition { x: 27, y: 2, z: 0 };
 
 /// Where the neutral creature stands when the world begins: a floor tile of
-/// the fixed map, down the west side from the character.
-const NEUTRAL_START: TilePosition = TilePosition { x: 1, y: 4, z: 0 };
+/// the fixed map, in the corridor (C38).
+const NEUTRAL_START: TilePosition = TilePosition { x: 20, y: 9, z: 0 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Entity {
