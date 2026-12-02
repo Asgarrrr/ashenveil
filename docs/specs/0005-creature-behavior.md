@@ -720,3 +720,34 @@ human answered the stop report on 2026-11-30 (amendments 1 and 4).
 14. A handle has no `Clone` and no equality, and its debug form shows no
     seed. Each would let a rule read a draw before it consumes it, or
     read the seed.
+
+### S2 — 2026-12-02, after a stop for a gap in the spec
+
+The first `implementer` stopped at commit `0e1e891`: the map, the start
+tiles, the linear walk and the simulation tests are done, and seven server
+tests fail. The fixtures `walk`, `bump`, `attack` and `death` record 2 to
+5 commands during which a creature reaches the character. On the map of
+S2 the creatures start 21 and 26 moves away, so no resume token serves
+them. The human answered the stop report on 2026-12-02 (amendments 1 and
+2).
+
+1. A test entry of the server, `#[doc(hidden)]` like
+   `serve_with_struck_character`, serves the map of S2 with the being
+   hostile by nature at (7, 4) and the neutral creature at (1, 4), their
+   tiles before S2. `serve` never sets it, and no message can. The
+   fixtures `walk`, `bump`, `attack` and `death` are recordings of this
+   entry. `stranger` stays a recording of its own entry.
+2. S2 stays one slice, one branch and one pull request. One more
+   `implementer` batch finishes it, in a fresh context.
+3. Proposed: `corpse_over_websocket.rs` and `provoked_over_websocket.rs`
+   play the short commands of the fixtures `death` and `attack`. They use
+   the entry of amendment 1.
+4. Files of S2 gain `crates/ash-server/src/lib.rs`,
+   `crates/ash-server/tests/{corpse,provoked}_over_websocket.rs`,
+   `web/tests/web_model.test.js` and `web/tests/rest.test.js` where a
+   literal follows the fixtures, and the module docs of the test files
+   that still describe the 9 by 6 map.
+5. The four fixtures no longer guard the creature start tiles of `serve`.
+   `fixed_map` guards them.
+6. S2 adds no public signature: the signatures commit holds the
+   acceptance test alone.
