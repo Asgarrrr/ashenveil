@@ -251,6 +251,8 @@ fn over_5_000_time_units_of_the_skeleton_world_no_key_is_consumed_twice() {
         assert_eq!(hits, decided, "{entity:?}");
         attackers += usize::from(!hits.is_empty());
     }
+    // A precondition, not a claim: the seed search already requires two
+    // attackers. It keeps the comparison above from passing on no attack.
     assert!(attackers >= 2, "{attackers} entities attacked");
 }
 

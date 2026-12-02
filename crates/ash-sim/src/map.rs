@@ -233,4 +233,13 @@ mod tests {
     fn a_position_south_of_the_map_crashes() {
         let _ = Map::skeleton().terrain(TilePosition { x: 1, y: 20, z: 0 });
     }
+
+    /// The first tile of the row below the map: its index is the count of
+    /// tiles, one past the last. Without the exact bound, the slice index
+    /// would crash instead of `invariant!`.
+    #[test]
+    #[should_panic(expected = "is outside the map")]
+    fn the_first_position_past_the_last_tile_crashes() {
+        let _ = Map::skeleton().terrain(TilePosition { x: 0, y: 20, z: 0 });
+    }
 }

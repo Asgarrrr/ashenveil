@@ -117,6 +117,51 @@ fn the_map_is_30_by_20_and_the_start_tile_reaches_its_406_floor_tiles() {
     assert_eq!(reached, floor);
 }
 
+/// C38: the layout of the spec, row by row from the north. A tile moved
+/// inside the map keeps its count of floor tiles and their reach.
+const C38: [&str; 20] = [
+    "##############################",
+    "#.......#....................#",
+    "#....#..#....................#",
+    "#.....#.#.........##.........#",
+    "#.................##.........#",
+    "####.####....................#",
+    "#.......#....................#",
+    "#.......#....................#",
+    "#.......#######.##############",
+    "#.......#....................#",
+    "#.......#.##################.#",
+    "#.......#.#................#.#",
+    "#.......#.#................#.#",
+    "#.........#.......##.......#.#",
+    "#.......#.#.......##.........#",
+    "#.......#.#................#.#",
+    "#.......#.#................#.#",
+    "#.......#.##################.#",
+    "#.......#....................#",
+    "##############################",
+];
+
+#[test]
+fn the_map_is_the_layout_of_c38_tile_for_tile() {
+    let world = World::new(SEED, Speed::new(1));
+    let snapshot = perception::snapshot(&world, world.awaited());
+
+    let rows: Vec<String> = snapshot
+        .terrain
+        .chunks(30)
+        .map(|row| {
+            row.iter()
+                .map(|&terrain| match terrain {
+                    Terrain::Floor => '.',
+                    Terrain::Wall => '#',
+                })
+                .collect()
+        })
+        .collect();
+    assert_eq!(rows, C38);
+}
+
 /// C38: the start tiles named with the map.
 #[test]
 fn the_skeleton_world_starts_its_entities_on_the_named_tiles() {
@@ -131,6 +176,7 @@ fn the_skeleton_world_starts_its_entities_on_the_named_tiles() {
 
 /// R11: the diagonal from (5, 1) cuts the corner of the wall at (5, 2), so
 /// the way to (6, 2) turns at (6, 1).
+/// A guard: the old room keeps its coordinates, so this passes before S2.
 #[test]
 fn the_way_from_the_start_tile_to_6_2_takes_6_moves_around_the_wall_corner() {
     assert_eq!(moves_to(at(6, 2)), 6);
@@ -173,6 +219,7 @@ fn a_move_through_each_door_is_allowed_and_a_diagonal_past_a_door_post_is_refuse
 /// D8: the first character holds the start tile and a striker holds (2, 1).
 /// Of the free tiles one move from the start tile, (1, 2) and (2, 2), the
 /// stranger takes the first in row order.
+/// A guard: these tiles lie in the old room, so this passes before S2.
 #[test]
 fn with_the_start_tile_held_the_stranger_arrives_on_the_nearest_free_tile_first_in_row_order() {
     let mut world = World::new(SEED, Speed::new(1));
