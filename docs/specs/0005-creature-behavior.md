@@ -731,7 +731,8 @@ tests fail. The fixtures `walk`, `bump`, `attack` and `death` record 2 to
 5 commands during which a creature reaches the character. On the map of
 S2 the creatures start 21 and 26 moves away, so no resume token serves
 them. The human answered the stop report on 2026-12-02 (amendments 1 and
-2).
+2), and confirmed amendments 3 to 9 on the same day, with the slice
+report.
 
 1. A test entry of the server, `#[doc(hidden)]` like
    `serve_with_struck_character`, serves the map of S2 with the being
