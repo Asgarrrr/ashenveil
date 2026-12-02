@@ -26,9 +26,9 @@ use ash_sim::controller::Controller;
 use ash_sim::perception;
 use ash_sim::species::Species;
 use ash_sim::world::World;
-use tungstenite::Message;
 
 use connection::{Socket, send};
+use message::receive;
 
 #[path = "websocket/action.rs"]
 mod action;
@@ -36,6 +36,8 @@ mod action;
 mod change;
 #[path = "websocket/connection.rs"]
 mod connection;
+#[path = "websocket/message.rs"]
+mod message;
 #[path = "websocket/strike.rs"]
 mod strike;
 #[path = "websocket/token.rs"]
@@ -82,12 +84,7 @@ fn connect(address: SocketAddr, received: usize) -> Socket {
 fn reply(socket: &mut Socket) -> Vec<ServerMessage> {
     let mut messages = Vec::new();
     loop {
-        let message = match socket.read() {
-            Ok(Message::Binary(bytes)) => ServerMessage::decode(&bytes).ok(),
-            Ok(Message::Ping(_) | Message::Pong(_) | Message::Frame(_)) => continue,
-            Ok(Message::Text(_) | Message::Close(_)) | Err(_) => None,
-        };
-        match message {
+        match receive(socket) {
             Some(message @ (ServerMessage::Awaited { .. } | ServerMessage::Refused)) => {
                 messages.push(message);
                 return messages;

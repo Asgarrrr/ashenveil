@@ -21,9 +21,9 @@ use ash_sim::death::Died as SimDied;
 use ash_sim::perception::Disposition as SimDisposition;
 use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange};
 use ash_sim::world::World;
-use tungstenite::Message;
 
 use connection::{Socket, send};
+use message::receive;
 
 #[path = "websocket/action.rs"]
 mod action;
@@ -37,6 +37,8 @@ mod connection;
 mod disposition;
 #[path = "websocket/health.rs"]
 mod health;
+#[path = "websocket/message.rs"]
+mod message;
 #[path = "websocket/token.rs"]
 mod token;
 
@@ -128,18 +130,6 @@ fn start_server() -> SocketAddr {
 
 fn connect(address: SocketAddr, token: ResumeToken) -> Socket {
     connection::connect(address, token, 0)
-}
-
-/// The next message from the server; `None` when the connection ended or the
-/// bytes do not decode.
-fn receive(socket: &mut Socket) -> Option<ServerMessage> {
-    loop {
-        match socket.read() {
-            Ok(Message::Binary(bytes)) => return ServerMessage::decode(&bytes).ok(),
-            Ok(Message::Ping(_) | Message::Pong(_) | Message::Frame(_)) => {}
-            Ok(Message::Text(_) | Message::Close(_)) | Err(_) => return None,
-        }
-    }
 }
 
 /// Every message of one greeting or one reply: up to the turn of the

@@ -17,12 +17,14 @@ use ash_core::time::Time;
 use ash_protocol::message::{
     Action, ChangeKind, ClientMessage, Outcome, PerceivedChange, ResumeToken, ServerMessage,
 };
-use tungstenite::Message;
 
 use connection::{Socket, send};
+use message::receive;
 
 #[path = "websocket/connection.rs"]
 mod connection;
+#[path = "websocket/message.rs"]
+mod message;
 #[path = "websocket/strike.rs"]
 mod strike;
 #[path = "websocket/token.rs"]
@@ -55,12 +57,7 @@ fn connect(address: SocketAddr, received: usize) -> Socket {
 fn reply(socket: &mut Socket) -> Vec<ServerMessage> {
     let mut messages = Vec::new();
     loop {
-        let message = match socket.read() {
-            Ok(Message::Binary(bytes)) => ServerMessage::decode(&bytes).ok(),
-            Ok(Message::Ping(_) | Message::Pong(_) | Message::Frame(_)) => continue,
-            Ok(Message::Text(_) | Message::Close(_)) | Err(_) => None,
-        };
-        match message {
+        match receive(socket) {
             Some(message @ (ServerMessage::Awaited { .. } | ServerMessage::Refused)) => {
                 messages.push(message);
                 return messages;

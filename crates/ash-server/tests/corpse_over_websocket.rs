@@ -16,9 +16,9 @@ use ash_protocol::message::{
     ResumeToken, ServerMessage, Snapshot,
 };
 use ash_sim::perception::{self, ChangeKind};
-use tungstenite::Message;
 
 use connection::{Socket, connect, send};
+use message::receive;
 
 #[path = "websocket/action.rs"]
 mod action;
@@ -26,6 +26,8 @@ mod action;
 mod change;
 #[path = "websocket/connection.rs"]
 mod connection;
+#[path = "websocket/message.rs"]
+mod message;
 #[path = "websocket/near.rs"]
 mod near;
 #[path = "websocket/token.rs"]
@@ -82,18 +84,6 @@ fn start_near_server(token: ResumeToken) -> SocketAddr {
     let address = listener.local_addr().expect("a bound address");
     thread::spawn(move || ash_server::serve_with_near_creatures(listener, token));
     address
-}
-
-/// The next message from the server; `None` when the connection ended or the
-/// bytes do not decode.
-fn receive(socket: &mut Socket) -> Option<ServerMessage> {
-    loop {
-        match socket.read() {
-            Ok(Message::Binary(bytes)) => return ServerMessage::decode(&bytes).ok(),
-            Ok(Message::Ping(_) | Message::Pong(_) | Message::Frame(_)) => {}
-            Ok(Message::Text(_) | Message::Close(_)) | Err(_) => return None,
-        }
-    }
 }
 
 /// The perceived changes the server sends in a row, then the message after

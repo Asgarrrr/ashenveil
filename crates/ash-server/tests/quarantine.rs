@@ -21,11 +21,14 @@ use tungstenite::{Error, Message};
 use Direction::{East, South};
 
 use connection::{Socket, send};
+use message::receive;
 
 #[path = "websocket/change.rs"]
 mod change;
 #[path = "websocket/connection.rs"]
 mod connection;
+#[path = "websocket/message.rs"]
+mod message;
 #[path = "websocket/token.rs"]
 mod token;
 
@@ -67,18 +70,6 @@ fn start_server() -> SocketAddr {
 fn connect(address: SocketAddr, token: ResumeToken) -> Socket {
     // Claims no change received: a known world sends its history first.
     connection::connect(address, token, 0)
-}
-
-/// The next message from the server; `None` when the connection ended, the
-/// read timed out, or the bytes do not decode.
-fn receive(socket: &mut Socket) -> Option<ServerMessage> {
-    loop {
-        match socket.read() {
-            Ok(Message::Binary(bytes)) => return ServerMessage::decode(&bytes).ok(),
-            Ok(Message::Ping(_) | Message::Pong(_) | Message::Frame(_)) => {}
-            Ok(Message::Text(_) | Message::Close(_)) | Err(_) => return None,
-        }
-    }
 }
 
 /// True when the server ends the connection; false when it sends a message

@@ -26,11 +26,11 @@ use ash_protocol::message::{
 };
 use ash_sim::perception;
 use ash_sim::world::World;
-use tungstenite::Message;
 
 use Direction::{East, North, South, SouthEast};
 
 use connection::{Socket, connect, send};
+use message::receive;
 
 #[path = "websocket/action.rs"]
 mod action;
@@ -42,6 +42,8 @@ mod connection;
 mod disposition;
 #[path = "websocket/health.rs"]
 mod health;
+#[path = "websocket/message.rs"]
+mod message;
 
 /// The claims on its world hold on every seed: the character steps east
 /// at 0 and 100 onto tiles no creature reaches by then, and no creature
@@ -53,18 +55,6 @@ fn start_server() -> SocketAddr {
     let address = listener.local_addr().expect("a bound address");
     thread::spawn(move || ash_server::serve(listener));
     address
-}
-
-/// The next message from the server; `None` when the connection ended or the
-/// bytes do not decode.
-fn receive(socket: &mut Socket) -> Option<ServerMessage> {
-    loop {
-        match socket.read() {
-            Ok(Message::Binary(bytes)) => return ServerMessage::decode(&bytes).ok(),
-            Ok(Message::Ping(_) | Message::Pong(_) | Message::Frame(_)) => {}
-            Ok(Message::Text(_) | Message::Close(_)) | Err(_) => return None,
-        }
-    }
 }
 
 /// The perceived changes the server sends in a row, then the message after

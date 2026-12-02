@@ -23,9 +23,9 @@ use ash_sim::perception::{
     ChangeKind as SimKind, Outcome as SimOutcome, PerceivedHealth as SimHealth,
 };
 use ash_sim::world::World;
-use tungstenite::Message;
 
 use connection::{Socket, send};
+use message::receive;
 
 #[path = "websocket/action.rs"]
 mod action;
@@ -33,6 +33,8 @@ mod action;
 mod change;
 #[path = "websocket/connection.rs"]
 mod connection;
+#[path = "websocket/message.rs"]
+mod message;
 #[path = "websocket/token.rs"]
 mod token;
 
@@ -82,18 +84,6 @@ fn start_server() -> SocketAddr {
 fn connect(address: SocketAddr, token: ResumeToken, received: usize) -> Socket {
     let received = u64::try_from(received).expect("a small count");
     connection::connect(address, token, received)
-}
-
-/// The next message from the server; `None` when the connection ended or the
-/// bytes do not decode.
-fn receive(socket: &mut Socket) -> Option<ServerMessage> {
-    loop {
-        match socket.read() {
-            Ok(Message::Binary(bytes)) => return ServerMessage::decode(&bytes).ok(),
-            Ok(Message::Ping(_) | Message::Pong(_) | Message::Frame(_)) => {}
-            Ok(Message::Text(_) | Message::Close(_)) | Err(_) => return None,
-        }
-    }
 }
 
 /// The perceived changes the server sends in a row, then the message after
