@@ -4,6 +4,11 @@
 //! what a world sends, such as its seed derivation or its creature start,
 //! then fails here instead of leaving `web_model` green on stale bytes.
 //! When the change is meant, write the new recording into the fixture.
+//!
+//! The fixtures `walk`, `bump`, `attack` and `death` are recordings of the
+//! near entry: on the larger map of spec 0005, S2, the creatures of `serve`
+//! start too far for a creature to reach the character in a few commands.
+//! `stranger` is a recording of the struck entry.
 
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::thread;
@@ -20,6 +25,8 @@ use Direction::{East, North, NorthWest, South, SouthEast};
 
 #[path = "websocket/action.rs"]
 mod action;
+#[path = "websocket/near.rs"]
+mod near;
 #[path = "websocket/strike.rs"]
 mod strike;
 #[path = "websocket/token.rs"]
@@ -27,7 +34,7 @@ mod token;
 
 type Socket = WebSocket<TcpStream>;
 
-/// The entities of the skeleton world, in their order of creation (F2).
+/// The entities of the near world, in their order of creation (F2).
 const CHARACTER: EntityId = EntityId::new(0);
 const HOSTILE: EntityId = EntityId::new(1);
 const NEUTRAL: EntityId = EntityId::new(2);
@@ -76,7 +83,7 @@ const WALK: [Action; 4] = [
 /// the run (ADR 0006, Consequences).
 fn walk_token() -> ResumeToken {
     token::token_where(|seed| {
-        let world = played(World::skeleton(seed), &WALK);
+        let world = played(near::world(seed), &WALK);
         let character = acts(&world, CHARACTER);
         let bumps = |creature| {
             acts(&world, creature)
@@ -126,7 +133,7 @@ fn bump_and_attack_token() -> ResumeToken {
                 })
         };
         let stepped = [Outcome::Stepped(SouthEast); 2];
-        let before = played(World::skeleton(seed), &TWO_STEPS);
+        let before = played(near::world(seed), &TWO_STEPS);
         let bumped = played(before.clone(), &[Action::Move(NorthWest)]);
         let attacks: Vec<Action> = before
             .offers()
@@ -175,7 +182,7 @@ const DEATH: [Action; 5] = [
 /// creature. A predicate on the run (ADR 0006, Consequences).
 fn death_token() -> ResumeToken {
     token::token_where(|seed| {
-        let world = played(World::skeleton(seed), &DEATH);
+        let world = played(near::world(seed), &DEATH);
         let character: Vec<Outcome> = acts(&world, CHARACTER)
             .into_iter()
             .map(|(_, outcome)| outcome)
@@ -214,10 +221,12 @@ fn stranger_token() -> ResumeToken {
     })
 }
 
-fn start_server() -> SocketAddr {
+/// A server whose world of `token` is that of the near entry: its creatures
+/// start near the character (`near::world`).
+fn start_near_server(token: ResumeToken) -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a free local port");
     let address = listener.local_addr().expect("a bound address");
-    thread::spawn(move || ash_server::serve(listener));
+    thread::spawn(move || ash_server::serve_with_near_creatures(listener, token));
     address
 }
 
@@ -319,7 +328,7 @@ fn fixture(name: &str) -> Vec<String> {
 #[test]
 fn the_walk_fixture_is_what_the_server_sends() {
     let token = walk_token();
-    let address = start_server();
+    let address = start_near_server(token);
     let mut socket = connect(address, token);
     let mut messages = record(&mut socket, &WALK);
     let _newer = connect(address, token);
@@ -330,7 +339,7 @@ fn the_walk_fixture_is_what_the_server_sends() {
 #[test]
 fn the_bump_fixture_is_what_the_server_sends() {
     let token = bump_and_attack_token();
-    let address = start_server();
+    let address = start_near_server(token);
     let mut socket = connect(address, token);
     let messages = record(
         &mut socket,
@@ -342,7 +351,7 @@ fn the_bump_fixture_is_what_the_server_sends() {
 #[test]
 fn the_attack_fixture_is_what_the_server_sends() {
     let token = bump_and_attack_token();
-    let address = start_server();
+    let address = start_near_server(token);
     let mut socket = connect(address, token);
     let messages = record(
         &mut socket,
@@ -359,7 +368,7 @@ fn the_attack_fixture_is_what_the_server_sends() {
 #[test]
 fn the_death_fixture_is_what_the_server_sends() {
     let token = death_token();
-    let address = start_server();
+    let address = start_near_server(token);
     let mut socket = connect(address, token);
     let messages = record(&mut socket, &DEATH);
     assert_eq!(hex(&messages), fixture("death.json"));
