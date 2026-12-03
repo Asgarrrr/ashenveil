@@ -151,8 +151,8 @@ fn a_refusal_whose_rule_drew_crashes() {
     });
 }
 
-/// Issue #99, ADR 0006, clause 5: no rule holds the seed. A rule holds
-/// `&World` and can print it, then compute its next draws from the seed and
+/// Issue #99, ADR 0006, clause 5: no rule holds the seed. Code that holds
+/// `&World` can print it, then compute its next draws from the seed and
 /// `draw_count`. So the debug form of a world, and of the setup that holds
 /// it, shows no seed, in any notation. A search for each notation misses
 /// some, such as binary or the bytes, so two worlds that differ only by

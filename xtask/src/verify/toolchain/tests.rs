@@ -233,6 +233,37 @@ fn a_rule_receives_the_store_and_no_world() {
     assert_eq!(refused, 4, "{stderr}");
 }
 
+/// ADR 0008, clause 3: every rule the crate can call takes the store, not
+/// only the entry points above. `action::becomes`, which `World::offers_of`
+/// calls, could take the world back while `resolve` inlined its body.
+#[test]
+fn every_rule_the_crate_can_call_receives_the_store() {
+    let repo = scratch_workspace();
+    repo.append(
+        "crates/ash-sim/src/world.rs",
+        "pub fn probe(world: &World, actor: EntityId) {\n    \
+             let perception = crate::perception::Perception::whole_map(world.store(), actor);\n    \
+             let mut draws = world.draws_of(actor);\n    \
+             let east = ash_core::tile::Direction::East;\n    \
+             let health = world.store().health(actor);\n    \
+             let wait = crate::action::Action::Wait;\n    \
+             let cost = wait.cost(world.store().speed(actor));\n    \
+             let waited = crate::perception::Outcome::Waited;\n    \
+             let _ = crate::action::becomes(world, &perception, actor, wait);\n    \
+             let _ = crate::combat::move_attacks(world, &perception, actor, east);\n    \
+             let _ = crate::combat::attack(world, actor, east, &mut draws);\n    \
+             let _ = crate::combat::struck(world, actor, waited);\n    \
+             let _ = crate::combat::perceived_health(world, actor, health, health);\n    \
+             let _ = crate::death::effects(world, actor);\n    \
+             let _ = crate::healing::waited(world, actor, cost);\n    \
+             let _ = crate::intention::written(world, actor, None);\n}\n",
+    );
+    let (success, stderr) = clippy(&repo);
+    assert!(!success, "{stderr}");
+    let refused = stderr.matches("expected `&Store`, found `&World`").count();
+    assert_eq!(refused, 8, "{stderr}");
+}
+
 /// ADR 0008, clause 4: a copy of the store gives a rule no world to run
 /// ahead, no seed, no command log, no perceived change and no draw handle.
 #[test]
