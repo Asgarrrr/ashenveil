@@ -21,9 +21,21 @@ pub use registry::world_seed;
 use registry::Registry;
 
 /// Serves every connection `listener` accepts, each on its own thread.
-/// Never returns.
+/// Each world starts from a seed that no controller can derive. Never
+/// returns.
 pub fn serve(listener: TcpListener) {
     serve_registry(listener, Registry::default());
+}
+
+/// `serve`, except that the world of each token starts from
+/// `world_seed(token)`, so a test finds its token by a predicate on the
+/// draws of its world. Every test entry `serve_with_*` seeds its worlds so.
+///
+/// It cannot reach production, like `serve_with_fault`: `serve` never sets
+/// it, and no message can.
+#[doc(hidden)]
+pub fn serve_with_token_seeds(listener: TcpListener) {
+    serve_registry(listener, Registry::with_token_seeds());
 }
 
 /// `serve`, except that the world of `token` violates an invariant once it
