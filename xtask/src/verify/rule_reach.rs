@@ -242,8 +242,10 @@ fn followed_by(rest: &str, tokens: &[&str]) -> bool {
 }
 
 /// Whether `offset` lies in `fn next` of the inherent `impl Draws`.
-/// Textual: a `fn next` nested in another function, or a free `fn next`
-/// placed after the impls, fools it.
+/// Textual: a `fn next` nested in another function, a free `fn next` placed
+/// after the impls, or a `fn next` in an `unsafe impl` after `impl Draws`
+/// fools it. It wrongly refuses a header written as a path
+/// (`impl crate::world::draws::Draws`) or with a `->` in its generics.
 fn in_draws_next(code: &str, offset: usize) -> bool {
     enclosing_function(code, offset) == Some("next")
         && enclosing_impl(code, offset).is_some_and(|header| is_inherent_impl_of(header, "Draws"))

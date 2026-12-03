@@ -454,6 +454,7 @@ fn the_only_draw_in_next_of_a_trait_impl_for_draws_fails() {
 fn a_generic_or_bounded_inherent_impl_of_draws_passes() {
     for header in [
         "impl<'a> Draws {",
+        "impl<T: Into<U>, U> Draws {",
         "impl Draws\nwhere\n    Draws: Sized,\n{",
     ] {
         let repo = sim_source();
@@ -469,6 +470,20 @@ fn a_glob_after_a_nested_group_in_a_braced_import_fails() {
     let violations = violations(&repo);
     assert_eq!(violations.len(), 1, "{violations:?}");
     assert!(violations[0].1.contains("`world::*`"), "{violations:?}");
+}
+
+#[test]
+fn a_glob_first_in_a_braced_import_fails() {
+    for import in [
+        "use crate::world::{*};\n",
+        "use crate::world::{ *, self };\n",
+    ] {
+        let repo = sim_source();
+        repo.append(COMBAT, import);
+        let violations = violations(&repo);
+        assert_eq!(violations.len(), 1, "{import}: {violations:?}");
+        assert!(violations[0].1.contains("`world::*`"), "{violations:?}");
+    }
 }
 
 #[test]
