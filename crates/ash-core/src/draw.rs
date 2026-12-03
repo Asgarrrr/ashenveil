@@ -15,13 +15,15 @@ pub enum Purpose {
     Attack,
     /// Which action a roaming creature takes (A13).
     Roam,
-    /// Which of several attacks a creature takes (A13).
+    /// Which of several nearest threats becomes the target (C27).
     Target,
+    /// Which of several steps of a shortest path a creature takes (C25).
+    Step,
 }
 
 impl Purpose {
     /// Every purpose. A handle keeps one count for each.
-    pub const ALL: [Self; 3] = [Self::Attack, Self::Roam, Self::Target];
+    pub const ALL: [Self; 4] = [Self::Attack, Self::Roam, Self::Target, Self::Step];
 
     /// Its explicit code, never renumbered (ADR 0006, clause 2).
     pub const fn code(self) -> u64 {
@@ -29,6 +31,7 @@ impl Purpose {
             Self::Attack => 1,
             Self::Roam => 2,
             Self::Target => 3,
+            Self::Step => 4,
         }
     }
 }

@@ -307,13 +307,16 @@ fn over_the_long_run_each_count_is_the_number_of_draws_of_its_purpose() {
         acts_where(character, is_attack) > 0,
         "the character never struck"
     );
-    assert_eq!(counts(character), [acts_where(character, is_attack), 0, 0]);
+    assert_eq!(
+        counts(character),
+        [acts_where(character, is_attack), 0, 0, 0]
+    );
     for creature in creatures {
         let roams = acts_where(creature, |outcome| !is_attack(outcome));
         assert!(roams > 0, "{creature:?} never roamed");
         assert_eq!(
             counts(creature),
-            [acts_where(creature, is_attack), roams, 0],
+            [acts_where(creature, is_attack), roams, 0, 0],
             "{creature:?}"
         );
     }

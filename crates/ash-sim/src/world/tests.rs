@@ -86,7 +86,7 @@ fn apply_installs_every_index_a_handle_consumed_for_one_purpose() {
         });
         assert_eq!(
             Purpose::ALL.map(|purpose| world.draw_count(subject, purpose)),
-            [installed, 0, 0]
+            [installed, 0, 0, 0]
         );
     }
 }
