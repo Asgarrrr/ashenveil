@@ -2,7 +2,7 @@
 
 ## Status
 
-Draft.
+Approved (2026-12-03).
 
 ## Context
 
@@ -20,10 +20,13 @@ it:
 
 - Every existing test passes, with only its call sites changed. No
   assertion changes.
-- No file under `crates/ash-server/`, `crates/*/tests/` or `web/` changes.
-  The replays of the integration tests and the recorded web fixtures
-  (`crates/ash-server/tests/web_fixtures.rs`) stay as they are.
-- The slice report gives `git diff --stat main` for these paths: empty.
+- Under `crates/ash-server/` and `crates/*/tests/`, only the calls of
+  `perception::snapshot` and `perception::turn` change (decision c). No
+  file under `web/` changes. The replays of the integration tests and the
+  recorded web fixtures (`crates/ash-server/tests/web_fixtures.rs`) stay
+  as they are.
+- The slice report gives `git diff main` for these paths: those calls
+  alone.
 
 Constraints found in the code on `0977c9c`, with the slice that treats
 each:
@@ -37,12 +40,12 @@ each:
   `Perception` holds `&World` in a private field. S2.
 - `perception::snapshot` and `perception::turn` serve the server and take
   `&World`. About 55 call sites in about 30 files call them, in
-  `ash-server` and in the tests. S2, question (c).
+  `ash-server` and in the tests. S2, decision (c).
 - 42 files of `ash-server` and of the integration tests name `World`.
   Outside the crate, they read it through its public queries only:
   `clock`, `awaited`, `offers`, `position`, `is_embodied`, `stranger_of`,
   `draw_count` and the readers above. S1 and S2 keep these queries, under
-  question (a).
+  decision (a).
 - `Draws::new` is `pub(super)` in `world/draws.rs`. Every child of `world`
   sees it, so a store placed in `world/store.rs` sees it too. A child of
   `world` also sees the private items of `world.rs`, such as
@@ -53,29 +56,30 @@ each:
   (`a_rule_cannot_build_a_draw_handle`). A doctest cannot do this: it sees
   `pub` items only. S2 uses that mechanism.
 
-Open questions for the human, each with a recommendation:
+Decisions of the human, 2026-12-03:
 
-- **(a) Is `World::store()` public?** Recommendation: no. `store()` stays
-  `pub(crate)`, and the world keeps its seven public queries as one-line
-  delegates. Reason: those 42 files stay unchanged, and no query added
-  for the server reaches a rule. The cost:
-  the test of ADR 0008, clause 5, is a unit test, not a
-  `cargo xtask accept` target.
-- **(b) A check of `cargo xtask verify`, or tests alone?** Recommendation:
-  the check, in S3, with the tests of S1 and S2. Reason: a compile probe
-  refuses only the names it lists. A new field or method under another name
-  passes it. The check refuses the name `World` in any module a rule can
-  reach, whatever the path.
-- **(c) Where do the readers that serve the server live?**
-  Recommendation: `snapshot`, `turn` and the private `perceived_corpses`
-  move to one child module, `crates/ash-sim/src/perception/snapshot.rs`.
-  `perception.rs` re-exports `snapshot` and `turn`, so their paths stay.
-  Reason: no call site changes, and the check covers `perception.rs`, which
-  defines `Perception`, as a whole file. The name of the child is open.
-- **(d) Is the new check a protected path?** Recommendation: yes, like
-  `xtask/src/verify/sim_purity.rs`. Reason: a slice that trips the check
-  could weaken it in its own pull request. Only the human edits
-  `.claude/protected-paths.txt`.
+- **(a) `World::store()` is not public.** `store()` stays `pub(crate)`,
+  and the world keeps its seven public queries as one-line delegates.
+  Those 42 files keep their queries, and no query added for the server
+  reaches a rule. The cost: the test of ADR 0008, clause 5, is a unit
+  test, not a `cargo xtask accept` target.
+- **(b) A check of `cargo xtask verify`, with the tests.** The check is
+  S3, beside the tests of S1 and S2. A compile probe refuses only the
+  names it lists: a new field or method under another name passes it. The
+  check refuses the name `World` in any module a rule can reach, whatever
+  the path.
+- **(c) The readers that serve the server become methods of the world.**
+  `perception::snapshot` and `perception::turn` become `World::snapshot`
+  and `World::turn`, in `world.rs`, with the private `perceived_corpses`.
+  Their about 55 call sites change in S2. `perception.rs` then names no
+  world, and the check covers it as a whole file. The recommendation was
+  a child module of `perception`, re-exported; the human chose the
+  methods.
+- **(d) The new check is a protected path**, like
+  `xtask/src/verify/sim_purity.rs`. A slice that trips the check could
+  weaken it in its own pull request. The human adds
+  `xtask/src/verify/rule_reach.rs` and `xtask/src/verify/rule_reach/` to
+  `.claude/protected-paths.txt` after S3.
 
 ## References
 
@@ -131,8 +135,8 @@ copy a world (issue #101).
   this spec, no rule can run the world ahead to read the outcome of another
   player's next command, or the next draw of a creature. Today only review
   guards that.
-- The server reads the world through the same public queries as today
-  (question a).
+- The server reads the world through its public queries, as today
+  (decisions a and c).
 - ADR 0008 does not fix how many stores a world holds once ADR 0002
   partitions it. This spec keeps one store per world.
 
@@ -159,7 +163,9 @@ Counts, measured on `0977c9c`:
 - Unit tests: about 50 sites, in `world/tests.rs` (about 40),
   `combat/tests.rs` (about 6), `intention/tests.rs` (4), `action/tests.rs`
   (4) and `death/tests.rs` (1).
-- `ash-server` and `crates/*/tests/`: 0 sites, under questions (a) and (c).
+- `ash-server` and `crates/*/tests/`: about 55 calls of
+  `perception::snapshot` and `perception::turn`, in about 30 files
+  (decision c). No other site, under decision (a).
 
 ### - [ ] S1 — The store holds the saved state
 
@@ -177,7 +183,7 @@ Counts, measured on `0977c9c`:
   - `World` holds the store, the seed, the perceived changes and the
     command log (clause 2). It keeps every query it has today, as a
     one-line delegate. S2 removes the delegates that only rules use.
-  - `World::store()` is `pub(crate)` (question a).
+  - `World::store()` is `pub(crate)` (decision a).
   - `Store` derives `Clone`, `Debug`, `PartialEq` and `Eq`. Its equality
     compares every field: no hand-written `PartialEq`.
   - About 6 sites of `world/tests.rs` read `draw_counts` or `scheduler`
@@ -204,18 +210,20 @@ Counts, measured on `0977c9c`:
 ### - [ ] S2 — A rule reads the store
 
 - Files: `crates/ash-sim/src/{action,combat,death,healing,intention}.rs`,
-  `crates/ash-sim/src/perception.rs`,
-  `crates/ash-sim/src/perception/snapshot.rs` (new, question c),
-  `crates/ash-sim/src/world.rs`, the unit tests
+  `crates/ash-sim/src/perception.rs`, `crates/ash-sim/src/world.rs`, the
+  unit tests
   `crates/ash-sim/src/{world,combat,intention,action,death}/tests.rs`,
-  `xtask/src/verify/toolchain/tests.rs`.
+  `xtask/src/verify/toolchain/tests.rs`, and the about 30 files of
+  `crates/ash-server/` and `crates/*/tests/` that call
+  `perception::snapshot` or `perception::turn` (decision c).
 - Behavior: none changes.
   - The 14 functions take `&Store` instead of `&World` (clause 3).
   - `Perception` holds `&Store`. `Perception::whole_map` takes the store:
     a perception is built from the store.
-  - `snapshot`, `turn` and `perceived_corpses` move to the child module of
-    question (c), with their `&World` signatures. `perception.rs`
-    re-exports `snapshot` and `turn`.
+  - `snapshot` and `turn` become methods of `World`, in `world.rs`, with
+    the private `perceived_corpses` (decision c). A call
+    `perception::snapshot(&world, x)` becomes `world.snapshot(x)`. No
+    assertion changes.
   - `world.rs` passes `self.store()` to every rule. The closure of
     `take_turn` lives in `world.rs`, so it may still receive the world.
   - The delegates of `World` that only rules used go. The unit tests read
@@ -224,7 +232,8 @@ Counts, measured on `0977c9c`:
   - No behavior change: the three checks of the Context hold.
   - No rule module and nothing a rule receives names `World`: the store,
     the perception, the draw handle, the own state.
-  - `ash-server` and `crates/*/tests/` unchanged.
+  - In `ash-server` and `crates/*/tests/`, only the calls of the two
+    readers change.
 - Perf budget: none.
 - Acceptance:
   - `cargo test -p xtask a_rule_receives_the_store_and_no_world` — a probe
@@ -256,8 +265,8 @@ Counts, measured on `0977c9c`:
 - Behavior: `cargo xtask verify` fails under the label `files` on three
   rules. Each rule ignores `//` comments and compares whole identifiers.
   - **No world.** No `.rs` file under `crates/ash-sim/src/` names `World`
-    or imports `world::*`. Exempt: `world.rs`, the child module of
-    question (c), and every file named `tests.rs`. A new module is covered
+    or imports `world::*`. Exempt: `world.rs` and every file named
+    `tests.rs`. A new module is covered
     without an edit of the check. Today this covers the five rule modules
     (`action`, `combat`, `death`, `healing`, `intention`), the
     controllers (`controller`, `drive`), everything a rule receives
@@ -320,4 +329,11 @@ Merging it is the human's approval of the batch.
 
 ## Proposed amendments
 
-(empty)
+### S2 — 2026-12-03, with the decisions of the human
+
+1. Proposed, not confirmed. Decision (c) adds about 55 call sites, in
+   about 30 files, to S2. The main session proposes to cut S2 in two, the
+   branch green between them. First the two readers become methods of the
+   world: a mechanical change of about 30 files. Then the rules take the
+   store. The human confirms before S2 starts. Without an answer, S2
+   stays one slice and stops at an overflow.
