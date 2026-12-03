@@ -14,8 +14,8 @@ use std::net::SocketAddr;
 use ash_core::entity::EntityId;
 use ash_core::tile::TilePosition;
 use ash_protocol::message::{
-    Action, ChangeKind, ClientMessage, Disposition, Offer, Outcome, PerceivedChange,
-    PerceivedEntity, ResumeToken, ServerMessage, Snapshot,
+    Action, ChangeKind, ClientMessage, Offer, Outcome, PerceivedChange, PerceivedEntity,
+    ResumeToken, ServerMessage, Snapshot,
 };
 use ash_sim::action::Action as SimAction;
 use ash_sim::world::World;
@@ -266,18 +266,16 @@ fn the_client_perceives_the_death_and_never_the_dead_creature_again() {
     let character = replay.awaited();
     let mut socket = connect(address, token, 0);
 
-    let (hostile, neutral) = match receive(&mut socket) {
-        Some(ServerMessage::Snapshot(Snapshot { entities, .. })) => match entities.as_slice() {
-            [first, hostile, neutral] => {
-                assert_eq!(first.entity, character);
-                assert_eq!(hostile.disposition, Some(Disposition::Hostile));
-                assert_eq!(neutral.disposition, Some(Disposition::Neutral));
-                (hostile.entity, neutral.entity)
-            }
-            other => panic!("expected the character and two creatures: {other:?}"),
-        },
+    // F2: the creatures in their order of creation. Both start neutral (C5),
+    // so no disposition names them.
+    let (hostile, neutral) = (EntityId::new(1), EntityId::new(2));
+    match receive(&mut socket) {
+        Some(ServerMessage::Snapshot(Snapshot { entities, .. })) => {
+            let perceived: Vec<EntityId> = entities.iter().map(|entity| entity.entity).collect();
+            assert_eq!(perceived, [character, hostile, neutral]);
+        }
         other => panic!("expected a snapshot, got {other:?}"),
-    };
+    }
 
     // The hunt: the client strikes the hostile creature until it left the
     // world.
