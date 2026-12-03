@@ -500,12 +500,13 @@ fn a_neutral_creature_next_to_a_character_never_attacks_until_provoked() {
 }
 
 #[test]
-fn a_hostile_creature_strikes_on_the_diagonal_across_a_wall_corner() {
+fn a_hostile_creature_does_not_strike_on_the_diagonal_across_a_wall_corner() {
     // A3: (5, 2) and (6, 3) are walls. No move passes between them (R11),
-    // and the attack still strikes across. Its first attack hits (A6).
-    // Round the walls, the character on the start tile stands as many moves
-    // away as the cornered one: the draw for the target designates the
-    // cornered one, the second created (C27).
+    // so the two tiles are not adjacent and no attack strikes across: the
+    // creature steps round the walls toward its target (C25, #37). Round
+    // the walls, the character on the start tile stands as many moves away
+    // as the cornered one: the draw for the target designates the cornered
+    // one, the second created (C27).
     let cast = |seed| {
         let mut world = Setup::new(seed, Speed::new(1));
         let cornered = world.create_entity(
@@ -521,8 +522,7 @@ fn a_hostile_creature_strikes_on_the_diagonal_across_a_wall_corner() {
         (world.start(), cornered, creature)
     };
     let (.., creature) = cast(0);
-    let seed =
-        seed_where(|seed| first_pick_of_two(seed, creature) == 1 && strikes(seed, creature, 0));
+    let seed = seed_where(|seed| first_pick_of_two(seed, creature) == 1);
     let (mut world, cornered, creature) = cast(seed);
     let first = world.awaited();
 
@@ -530,16 +530,19 @@ fn a_hostile_creature_strikes_on_the_diagonal_across_a_wall_corner() {
         assert_eq!(world.submit(Action::Wait), Ok(()));
     }
 
+    let changes = world.perceived_changes();
     assert_eq!(
-        world.perceived_changes(),
+        changes[..changes.len().min(3)],
         [
             act(0, first, Outcome::Waited),
             act(0, cornered, Outcome::Waited),
             turned_hostile(0, creature, cornered),
-            act(0, creature, Outcome::Hit(cornered)),
-            hit_points(0, cornered, 7),
-            condition(0, cornered, Condition::Wounded),
         ]
+    );
+    let outcomes = outcomes_of(&world, creature);
+    assert!(
+        matches!(outcomes[..], [Outcome::Stepped(_)]),
+        "{outcomes:?}"
     );
 }
 

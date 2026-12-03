@@ -22,7 +22,7 @@ pub enum Action {
     Move(Direction),
     /// Let time pass. Always possible (R14).
     Wait,
-    /// Strike the entity on the neighboring tile in a direction (A3).
+    /// Strike the entity on the adjacent tile in a direction (A3).
     Attack(Direction),
 }
 
@@ -57,7 +57,12 @@ pub(crate) fn allowed(perception: &Perception<'_>, actor: EntityId, action: Acti
     match action {
         Action::Wait => true,
         Action::Move(direction) => perception.map().allows_move(from, direction),
-        Action::Attack(direction) => perception.occupant(from.step(direction)).is_some(),
+        // A3: an attack strikes an adjacent tile only, so never across a
+        // wall corner (#37).
+        Action::Attack(direction) => {
+            perception.map().allows_move(from, direction)
+                && perception.occupant(from.step(direction)).is_some()
+        }
     }
 }
 

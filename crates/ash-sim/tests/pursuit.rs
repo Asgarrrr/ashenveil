@@ -17,7 +17,7 @@ use core::num::NonZeroU64;
 use ash_core::draw::{self, Purpose};
 use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::{Direction, TilePosition};
-use ash_sim::action::Action;
+use ash_sim::action::{Action, Refused};
 use ash_sim::controller::Controller;
 use ash_sim::perception::{ChangeKind, Disposition, Outcome, PerceivedChange};
 use ash_sim::regard::Regard;
@@ -428,28 +428,28 @@ fn a_struck_neutral_creature_turns_hostile_and_strikes_at_its_next_turn_and_neut
 }
 
 #[test]
-fn a_target_adjacent_across_a_wall_corner_is_struck() {
-    // Guard, green before the slice. The walls at (5, 2) and (6, 3) meet
-    // between the character at (5, 3) and the neutral creature at (6, 2):
-    // no move joins the two tiles, an attack does (A3).
+fn a_target_across_a_wall_corner_cannot_be_attacked() {
+    // The walls at (5, 2) and (6, 3) meet between the character at (5, 3)
+    // and the neutral creature at (6, 2): no move joins the two tiles, so
+    // they are not adjacent and no attack joins them either (A3, R11, #37).
     for seed in ANY_SEEDS {
-        let (mut world, character, creature) = one_character(
+        let (mut world, character, _) = one_character(
             seed,
             (at(5, 3), Speed::new(1)),
             Species::NeutralCreature,
             at(6, 2),
         );
-
         assert_eq!(world.submit(Action::Wait), Ok(()));
-        assert_eq!(world.submit(Action::Attack(Direction::NorthEast)), Ok(()));
+        assert_eq!(world.awaited(), character);
+        let before = world.clone();
+        let across = Action::Attack(Direction::NorthEast);
 
-        let outcomes = outcomes_of(&world, creature);
         assert!(
-            outcomes
-                .first()
-                .is_some_and(|&outcome| attacks(outcome, character)),
-            "seed {seed}: {outcomes:?}"
+            world.offers().iter().all(|offer| offer.action != across),
+            "seed {seed}"
         );
+        assert_eq!(world.submit(across), Err(Refused), "seed {seed}");
+        assert_eq!(world, before, "seed {seed}");
     }
 }
 

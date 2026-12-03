@@ -3,6 +3,8 @@
 Status: approved by the human on 2026-11-30. Brainstorm:
 `docs/plans/0008-bestiary-brainstorm.md`. This design holds stage 1 of the
 four stages of that brainstorm. Each later stage gets its own brainstorm.
+Amended on 2026-12-03: an attack and contact follow rule 11 of action and
+time, so rule 25 loses its sentence on a wall corner. Issue #37.
 
 ## Pillars served
 
@@ -167,9 +169,7 @@ character passes close and nothing happens: the creature forgot.
 
     When the target of a warn enters the critical zone, the intention to
     warn ends and an intention to attack begins. Among several steps of a
-    shortest path, the creature picks evenly. A target that the creature
-    can attack (attack, rule 3) is in the critical zone, whatever the count
-    of moves: across a wall corner, an adjacent tile is two moves away.
+    shortest path, the creature picks evenly.
 26. The exit value of the critical distance says how far the creature
     pursues. With an exit value equal to the enter value, the creature
     holds its place and does not follow.

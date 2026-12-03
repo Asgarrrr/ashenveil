@@ -105,7 +105,11 @@ pub(crate) fn attack(
     direction: Direction,
     draws: &mut Draws,
 ) -> Outcome {
-    let to = world.position(attacker).step(direction);
+    let from = world.position(attacker);
+    let to = from.step(direction);
+    if !world.map().allows_move(from, direction) {
+        ash_core::invariant!("{attacker:?} attacks {to:?}, which is not adjacent")
+    }
     // Under whole-map perception (R16), the target the rules allowed is
     // there.
     let Some(target) = world.occupant(to) else {
