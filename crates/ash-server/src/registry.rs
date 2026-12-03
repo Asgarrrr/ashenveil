@@ -2,6 +2,7 @@
 //! connection that controls its character.
 
 use std::collections::HashMap;
+use std::hash::{BuildHasher, RandomState};
 use std::io;
 use std::net::{Shutdown, TcpStream};
 use std::ptr;
@@ -15,15 +16,45 @@ use ash_sim::controller::Controller;
 use ash_sim::species::Species;
 use ash_sim::world::World;
 
+use crate::perception;
 use crate::quarantine::{self, Quarantined};
 
-/// The seed of the world `token` starts. The registry keeps every world
-/// under its token, so it keeps the seed too: with the world's command log,
-/// it replays the world.
+/// The seed that the test entries give the world `token` starts, so a test
+/// finds its token by a predicate on the draws of its world. A client knows
+/// its token, so `serve` never uses it (ADR 0006, clause 5).
 pub fn world_seed(token: ResumeToken) -> u64 {
     let bytes = token.0.to_le_bytes();
     let half = |start: usize| u64::from_le_bytes(std::array::from_fn(|byte| bytes[start + byte]));
     half(0) ^ half(8)
+}
+
+/// Where a registry takes the seed of each world it starts.
+#[derive(Clone, Copy, Default)]
+enum Seeds {
+    /// The entry `serve`: a seed that no controller can derive.
+    #[default]
+    Secret,
+    /// The test entries: `world_seed(token)`.
+    OfToken,
+}
+
+impl Seeds {
+    fn seed(self, token: ResumeToken) -> u64 {
+        match self {
+            // Three assumptions, which std does not promise: its keys are
+            // "best-effort" and its algorithm "not specified". Std draws the
+            // keys of `RandomState` from the secure randomness of the host
+            // once per thread, then adds one to a key at each `new`. Each
+            // connection runs on its own thread and starts at most one
+            // world, so no two seeds share the keys of a thread. The keyed
+            // hash of nothing hides its keys. Recheck the three at each
+            // toolchain bump, and move to `std::random` once it is stable
+            // (rust-lang/rust#130703). A crate of randomness would be a new
+            // dependency.
+            Self::Secret => RandomState::new().hash_one(()),
+            Self::OfToken => world_seed(token),
+        }
+    }
 }
 
 /// One player connection: a clone of its stream, so a newer connection can
@@ -79,12 +110,19 @@ pub struct HostedWorld {
     /// Never changes: the world records the stranger of each dead
     /// character, so it tells the character the controller drives now (D6).
     pub character: EntityId,
+    /// The seed the world started from. With the command log of the world,
+    /// it replays the world, even in quarantine. No message carries it.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "only the tests replay a world so far")
+    )]
+    seed: u64,
     /// The world violates an invariant once it accepts a command. Only
     /// `Registry::with_fault` sets it; no message can.
     pub faulty: bool,
-    /// The second character of the test entry, which the server drives
-    /// (`strike`). Only `Registry::with_struck_character` sets it; no
-    /// message can.
+    /// The second character of the test entry, which the server drives,
+    /// then each stranger that follows it (`strike`). Only
+    /// `Registry::with_struck_character` sets it; no message can.
     pub striker: Option<EntityId>,
 }
 
@@ -99,17 +137,27 @@ impl HostedWorld {
 #[derive(Default)]
 pub struct Registry {
     worlds: Mutex<HashMap<ResumeToken, Arc<HostedWorld>>>,
+    seeds: Seeds,
     fault: Option<ResumeToken>,
     struck: Option<ResumeToken>,
     near: Option<ResumeToken>,
 }
 
 impl Registry {
+    /// A registry where the world of each token starts from
+    /// `world_seed(token)`. Every test entry builds on it.
+    pub fn with_token_seeds() -> Self {
+        Self {
+            seeds: Seeds::OfToken,
+            ..Self::default()
+        }
+    }
+
     /// A registry where the world of `token` is faulty.
     pub fn with_fault(token: ResumeToken) -> Self {
         Self {
             fault: Some(token),
-            ..Self::default()
+            ..Self::with_token_seeds()
         }
     }
 
@@ -118,7 +166,7 @@ impl Registry {
     pub fn with_struck_character(token: ResumeToken) -> Self {
         Self {
             struck: Some(token),
-            ..Self::default()
+            ..Self::with_token_seeds()
         }
     }
 
@@ -127,7 +175,7 @@ impl Registry {
     pub fn with_near_creatures(token: ResumeToken) -> Self {
         Self {
             near: Some(token),
-            ..Self::default()
+            ..Self::with_token_seeds()
         }
     }
 
@@ -136,7 +184,7 @@ impl Registry {
     pub fn world(&self, token: ResumeToken) -> Arc<HostedWorld> {
         // Built before the lock, so no simulation code runs while it is
         // held; dropped unused when the token already has a world.
-        let seed = world_seed(token);
+        let seed = self.seeds.seed(token);
         let (world, striker) = if self.struck == Some(token) {
             let (world, striker) = struck_world(seed);
             (world, Some(striker))
@@ -148,6 +196,7 @@ impl Registry {
         // R8: the character is created first, so it is the first awaited.
         let candidate = HostedWorld {
             character: world.awaited(),
+            seed,
             controlled: Mutex::new(Controlled {
                 world,
                 controller: None,
@@ -192,16 +241,18 @@ fn near_world(seed: u64) -> World {
     world
 }
 
-/// The test entry: while `world` awaits `striker`, it attacks west, toward
-/// the start tile of the first character, or waits when that attack is not
-/// offered (R14).
+/// The test entry: while `world` awaits the character the controller of
+/// `striker` drives now, `striker` or the last stranger that followed it
+/// (D6), that character attacks west, toward the start tile of the first
+/// character, or waits when that attack is not offered (R14).
 pub fn strike(world: &mut World, striker: EntityId) {
     let attack = Action::Attack(Direction::West);
-    while world.awaited() == striker {
+    while world.awaited() == perception::driven(world, striker) {
+        let actor = world.awaited();
         let offered = world.offers().iter().any(|offer| offer.action == attack);
         let action = if offered { attack } else { Action::Wait };
         if world.submit(action).is_err() {
-            ash_core::invariant!("the world refused the offered {action:?} of {striker:?}");
+            ash_core::invariant!("the world refused the offered {action:?} of {actor:?}");
         }
     }
 }

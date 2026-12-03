@@ -3,7 +3,7 @@
 use alloc::vec::Vec;
 use core::num::NonZeroU64;
 
-use ash_core::draw::{Draws, Purpose};
+use ash_core::draw::Purpose;
 use ash_core::entity::{EntityId, EntityIds, Speed};
 use ash_core::tile::{Terrain, TilePosition};
 use ash_core::time::Time;
@@ -20,6 +20,9 @@ use crate::perception::{self, ChangeKind, PerceivedChange, Perception};
 use crate::regard::MemoryOfAHarm;
 use crate::scheduler::{Entry, Scheduler};
 use crate::species::{Parameters, Species};
+
+mod draws;
+pub(crate) use draws::Draws;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Entity {
@@ -323,8 +326,9 @@ impl World {
     }
 
     /// The draw handle of `subject`, from its saved counts (ADR 0006,
-    /// clause 5).
-    pub(crate) fn draws_of(&self, subject: EntityId) -> Draws {
+    /// clause 5). Private: a rule holds the world, and a second handle of
+    /// its own subject would let it read a draw before it consumes it.
+    fn draws_of(&self, subject: EntityId) -> Draws {
         Draws::new(self.seed, subject, |purpose| {
             self.draw_count(subject, purpose)
         })

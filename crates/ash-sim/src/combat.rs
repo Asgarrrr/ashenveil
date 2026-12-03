@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 
 use core::num::NonZeroU64;
 
-use ash_core::draw::{self, Draws, Purpose};
+use ash_core::draw::{self, Purpose};
 use ash_core::entity::EntityId;
 use ash_core::tile::Direction;
 
@@ -14,7 +14,7 @@ use crate::effect::Effect;
 use crate::perception::{ChangeKind, Disposition, Outcome, PerceivedChange, Perception};
 use crate::regard::MemoryOfAHarm;
 use crate::species::Species;
-use crate::world::World;
+use crate::world::{Draws, World};
 
 /// A6: the percentage of attacks that hit.
 const HIT_CHANCE: u64 = 70;
