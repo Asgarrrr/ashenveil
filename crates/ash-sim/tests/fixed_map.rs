@@ -42,10 +42,10 @@ use ash_sim::world::World;
 
 use Direction::{East, NorthEast, NorthWest, South, SouthEast, SouthWest};
 
-use tile::at;
-
 #[path = "world/tile.rs"]
 mod tile;
+
+use tile::at;
 
 /// Any seed: no claim here reads a draw.
 const SEED: u64 = 0;

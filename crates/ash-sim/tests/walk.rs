@@ -23,10 +23,10 @@ use ash_sim::world::World;
 
 use Direction::{East, North, NorthEast, NorthWest, South, SouthEast, SouthWest, West};
 
-use tile::at;
-
 #[path = "world/tile.rs"]
 mod tile;
+
+use tile::at;
 
 const SEED: u64 = 11;
 
