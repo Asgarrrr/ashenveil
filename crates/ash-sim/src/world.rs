@@ -715,6 +715,25 @@ impl World {
     }
 
     /// The entity standing at `position`, if any.
+    /// Throwaway prototype P2 of `docs/plans/0009-performance-analysis.md`:
+    /// every embodied entity whose larger coordinate difference to `center`
+    /// is `radius` or less, in creation order, as `entities` gives them.
+    pub(crate) fn entities_near(&self, center: TilePosition, radius: u32) -> Vec<EntityId> {
+        let low = |value: u32| value.saturating_sub(radius);
+        let high = |value: u32| value.saturating_add(radius);
+        let mut near: Vec<(u32, EntityId)> = Vec::new();
+        for y in low(center.y)..=high(center.y) {
+            for x in low(center.x)..=high(center.x) {
+                let tile = TilePosition { x, y, z: center.z };
+                if let Some(entity) = self.occupant(tile) {
+                    near.push((self.index.rows[slot(entity)], entity));
+                }
+            }
+        }
+        near.sort_unstable_by_key(|&(row, _)| row);
+        near.into_iter().map(|(_, entity)| entity).collect()
+    }
+
     pub(crate) fn occupant(&self, position: TilePosition) -> Option<EntityId> {
         let occupant = self.index.occupants[self.map.checked_index(position)?];
         (occupant != NONE).then(|| EntityId::new(occupant))

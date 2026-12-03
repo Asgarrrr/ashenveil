@@ -115,7 +115,9 @@ fn nearest_threat(
     let floor = |tile: TilePosition| from.x.abs_diff(tile.x).max(from.y.abs_diff(tile.y));
     let mut near = None;
     let mut threats: Vec<(EntityId, Option<u32>)> = Vec::new();
-    for entity in perception.entities() {
+    // Prototype P2: a threat is within `enter` moves, hence within `enter`
+    // of the larger coordinate difference, or adjacent for an attack.
+    for entity in perception.entities_near(from, enter.max(1)) {
         if entity == viewer || own_state.regard(perception.species(entity)) != Regard::Threat {
             continue;
         }

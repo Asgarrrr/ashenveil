@@ -119,9 +119,10 @@ impl<'w> Perception<'w> {
         self.world.clock()
     }
 
-    /// Every embodied entity, in creation order (R16).
-    pub(crate) fn entities(&self) -> impl Iterator<Item = EntityId> + 'w {
-        self.world.entities()
+    /// Throwaway prototype P2: every entity whose larger coordinate
+    /// difference to `center` is `radius` or less, in creation order (R16).
+    pub(crate) fn entities_near(&self, center: TilePosition, radius: u32) -> Vec<EntityId> {
+        self.world.entities_near(center, radius)
     }
 
     /// Whether the viewer perceives `entity`: under whole-map perception
