@@ -20,6 +20,7 @@ use ash_core::tile::{Direction, TilePosition};
 use ash_sim::action::Action;
 use ash_sim::controller::Controller;
 use ash_sim::perception::{ChangeKind, Disposition, Outcome, PerceivedChange};
+use ash_sim::regard::Regard;
 use ash_sim::species::Species;
 use ash_sim::world::{Setup, World};
 
@@ -522,6 +523,60 @@ fn it_keeps_its_target_when_another_character_stands_nearer() {
             "seed {seed}"
         );
         assert_eq!(dispositions_perceived(&world, second), [], "seed {seed}");
+    }
+}
+
+#[test]
+fn its_move_into_a_creature_hostile_to_it_is_a_bump() {
+    // A13: only a character's move into a creature it perceives as hostile
+    // is an attack. In the corridor, the pursuer at (15, 9) targets the
+    // character at (10, 9). The other creature, created before it, targets
+    // the pursuer alone (C9) and steps to (14, 9) at zero. The only step of
+    // the pursuer toward its target, at zero too, goes into that tile.
+    for seed in ANY_SEEDS {
+        let mut world = Setup::new(seed, Speed::new(1));
+        let character = Species::Character.parameters();
+        let target = world.create_entity(character, at(10, 9), Controller::Player);
+        let hostile = Species::BeingHostileByNature
+            .parameters()
+            .with_regard(Species::Character, Regard::Indifferent)
+            .with_regard(Species::BeingHostileByNature, Regard::Threat);
+        let blocker = world.create_entity(hostile, at(13, 9), Controller::Simulation);
+        let pursuer = world.create_entity(
+            Species::BeingHostileByNature.parameters(),
+            at(15, 9),
+            Controller::Simulation,
+        );
+        let mut world = world.start();
+
+        play(
+            &mut world,
+            |_, _| Action::Wait,
+            |world| !outcomes_of(world, pursuer).is_empty(),
+        );
+
+        // Preconditions, not the claim: each creature holds its intention,
+        // and the pursuer perceives the blocker as hostile.
+        assert_eq!(
+            outcomes_of(&world, blocker),
+            [Outcome::Stepped(Direction::East)],
+            "seed {seed}"
+        );
+        assert_eq!(
+            disposition(&world, pursuer, blocker),
+            Some(Disposition::Hostile),
+            "seed {seed}"
+        );
+        assert_eq!(
+            disposition(&world, target, pursuer),
+            Some(Disposition::Hostile),
+            "seed {seed}"
+        );
+        assert_eq!(
+            outcomes_of(&world, pursuer),
+            [Outcome::Bumped(blocker)],
+            "seed {seed}"
+        );
     }
 }
 
