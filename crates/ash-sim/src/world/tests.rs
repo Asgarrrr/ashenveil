@@ -624,11 +624,10 @@ fn heal_by_waiting(world: &mut World, entity: EntityId) {
 
 /// H2: the healing time a creation names stays through a change of
 /// disposition, which writes the memory of a harm and the intention, and
-/// the waiting
-/// time adds up across it (H4). The creature waits at speed 2, 25 each
-/// (R6), so 40 waits make 1000. A guard: no code writes the parameters
-/// after the creation, so a harm changes no parameter, the healing time
-/// included (C39).
+/// the waiting time adds up across it (H4). The creature waits at speed 2,
+/// 25 each (R6), so 40 waits make 1000. A guard: no code writes the
+/// parameters after the creation, so a harm changes no parameter, the
+/// healing time included (C39).
 #[test]
 fn a_creature_keeps_its_healing_numbers_through_a_change_of_disposition() {
     let mut world = World::new(0, Speed::new(1));

@@ -271,11 +271,12 @@ impl World {
 
     /// D5, D11: the changes `character` perceives, in order, from its
     /// creation or its arrival to its own death. Under whole-map perception
-    /// (R16), it perceives every change in between but two kinds: the hit
-    /// points of another entity (R18) and its own condition (A9).
-    /// A character that no death created perceives from the first change of
-    /// its world. An id this world never issued crashes through
-    /// `invariant!` at the call, not at the first item.
+    /// (R16), it perceives every change in between but three kinds: the hit
+    /// points of another entity (R18), its own condition (A9) and a
+    /// disposition toward another character (C5). A character that no
+    /// death created perceives from the first change of its world. An id
+    /// this world never issued crashes through `invariant!` at the call,
+    /// not at the first item.
     pub fn perceived_changes_of(
         &self,
         character: EntityId,

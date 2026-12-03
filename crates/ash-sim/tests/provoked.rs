@@ -157,8 +157,9 @@ fn a_missed_attack_on_the_neutral_creature_is_followed_by_its_change_of_disposit
 
     let changes = strike(&mut world, hunter, Action::Attack(Direction::South));
 
-    // A4, A11: the miss, then the change of disposition, at the time of the
-    // attack.
+    // A11: the miss. C6, C7: the change of disposition comes at the
+    // creature's turn, due right after the attack and at the same time,
+    // before its act.
     assert_eq!(
         changes,
         [
@@ -192,8 +193,10 @@ fn a_hit_on_the_neutral_creature_is_followed_by_its_change_of_condition_then_of_
 
     let changes = strike(&mut world, hunter, Action::Attack(Direction::South));
 
-    // A11: the hit, what the hit does to the creature, then the change of
-    // disposition. 3 of 6 hit points is below full (A6, A10).
+    // A11: the hit, then what the hit does to the creature. 3 of 6 hit
+    // points is below full (A6, A10). C6, C7: the change of disposition
+    // comes at the creature's turn, due right after the attack and at the
+    // same time, before its act.
     assert_eq!(
         changes,
         [
@@ -294,7 +297,8 @@ fn the_next_move_into_the_provoked_creature_is_an_attack_that_adds_no_change_of_
             "seed {seed}: {changes:?}"
         );
         // A4: it stays hostile. The second attack adds no change of
-        // disposition, and the first added one.
+        // disposition; the only one came at the creature's turn after the
+        // first (C7).
         assert!(
             changes
                 .iter()

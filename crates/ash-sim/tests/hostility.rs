@@ -33,8 +33,8 @@ use seed::seed_where;
 const SEED: u64 = 32;
 
 /// The speed of the character of `run`, whose moves cost 50: the 100 of R5
-/// and A5, divided by this speed (R6). At speed 1, the hostile creature
-/// kills the character before it shows a hit and a miss on most seeds (A13).
+/// and A5, divided by this speed (R6). At speed 1, few seeds show a hit and
+/// a miss: the hostile creature often kills the character first (A13).
 const RUN_SPEED: u64 = 2;
 
 /// Character turns after which a run that has not shown what it looks for

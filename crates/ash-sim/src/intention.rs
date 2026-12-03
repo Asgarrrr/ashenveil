@@ -184,8 +184,11 @@ fn attack_on(perception: &Perception<'_>, offers: &[Offer], target: EntityId) ->
 /// C23, C25: one offered move along a shortest path to `target`, entities
 /// ignored. A draw for the purpose step picks among several. Moves are
 /// symmetric (R11), so the moves counted from the target's tile are those
-/// to it. A target that no move reaches is a target the creature can
-/// attack, so no step is needed: no step crashes through `invariant!`.
+/// to it. `step` runs only when no attack on `target` is offered, so the
+/// target is in the critical zone by its count of moves: that count is
+/// known and at least 1. The first move of a shortest path is always
+/// offered, a bump included. So a turn with no step crashes through
+/// `invariant!`.
 fn step(
     perception: &Perception<'_>,
     draws: &mut Draws,
