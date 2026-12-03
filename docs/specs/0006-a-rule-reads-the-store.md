@@ -37,15 +37,15 @@ each:
   perceived changes and the command log stay in the world (clause 2). S1.
 - 14 functions of five rule modules take `&World`: two of `action`, six of
   `combat`, three of `death`, two of `healing` and one of `intention`.
-  `Perception` holds `&World` in a private field. S2.
+  `Perception` holds `&World` in a private field. S2b.
 - `perception::snapshot` and `perception::turn` serve the server and take
   `&World`. About 55 call sites in about 30 files call them, in
-  `ash-server` and in the tests. S2, decision (c).
+  `ash-server` and in the tests. S2a, decision (c).
 - 42 files of `ash-server` and of the integration tests name `World`.
   Outside the crate, they read it through its public queries only:
   `clock`, `awaited`, `offers`, `position`, `is_embodied`, `stranger_of`,
-  `draw_count` and the readers above. S1 and S2 keep these queries, under
-  decision (a).
+  `draw_count` and the readers above. S1, S2a and S2b keep these queries,
+  under decision (a).
 - `Draws::new` is `pub(super)` in `world/draws.rs`. Every child of `world`
   sees it, so a store placed in `world/store.rs` sees it too. A child of
   `world` also sees the private items of `world.rs`, such as
@@ -54,7 +54,7 @@ each:
   one crate. It appends a probe to a module of a scratch copy of the
   workspace, runs the clippy step, and asserts the compiler errors
   (`a_rule_cannot_build_a_draw_handle`). A doctest cannot do this: it sees
-  `pub` items only. S2 uses that mechanism.
+  `pub` items only. S2a and S2b use that mechanism.
 
 Decisions of the human, 2026-12-03:
 
@@ -80,6 +80,10 @@ Decisions of the human, 2026-12-03:
   weaken it in its own pull request. The human adds
   `xtask/src/verify/rule_reach.rs` and `xtask/src/verify/rule_reach/` to
   `.claude/protected-paths.txt` after S3.
+- **(e) S2 is cut in two.** S2a: the two readers become methods of the
+  world. S2b: the rules take the store. The branch is green between
+  them. Where a decision above says S2, read S2a for the readers and S2b
+  for the rules.
 
 ## References
 
@@ -142,9 +146,10 @@ copy a world (issue #101).
 
 ## Slices
 
-Sequential: S1, then S2, then S3. The branch is green between slices. After
-S1, the world holds a store and the rules still take `&World`. After S2,
-the rules take `&Store`. S3 adds the check: it would fail before S2.
+Sequential: S1, then S2a, then S2b, then S3. The branch is green between
+slices. After S1, the world holds a store and the rules still take
+`&World`. After S2a, the two readers are methods of the world. After S2b,
+the rules take `&Store`. S3 adds the check: it would fail before S2b.
 
 In a refactor slice, the signatures are the deliverable. So the first
 commit holds the acceptance test and the new types, with the old behavior
@@ -182,7 +187,7 @@ Counts, measured on `0977c9c`:
     the draw counts.
   - `World` holds the store, the seed, the perceived changes and the
     command log (clause 2). It keeps every query it has today, as a
-    one-line delegate. S2 removes the delegates that only rules use.
+    one-line delegate. S2b removes the delegates that only rules use.
   - `World::store()` is `pub(crate)` (decision a).
   - `Store` derives `Clone`, `Debug`, `PartialEq` and `Eq`. Its equality
     compares every field: no hand-written `PartialEq`.
@@ -207,23 +212,45 @@ Counts, measured on `0977c9c`:
     world.
   - Checkpoint: every existing test is green, with its claims unchanged.
 
-### - [ ] S2 — A rule reads the store
+### - [ ] S2a — The readers are methods of the world
+
+- Files: `crates/ash-sim/src/perception.rs`, `crates/ash-sim/src/world.rs`,
+  the unit tests `crates/ash-sim/src/{world,perception}/tests.rs`,
+  `xtask/src/verify/toolchain/tests.rs`, and the about 30 files of
+  `crates/ash-server/` and `crates/*/tests/` that call
+  `perception::snapshot` or `perception::turn` (decision c).
+- Behavior: none changes.
+  - `snapshot` and `turn` become methods of `World`, in `world.rs`, with
+    the private `perceived_corpses` (decision c). A call
+    `perception::snapshot(&world, x)` becomes `world.snapshot(x)`. No
+    assertion changes.
+  - The rules and `Perception` still take `&World`: S2b changes them.
+- Invariants:
+  - No behavior change: the three checks of the Context hold.
+  - `perception.rs` holds no function named `snapshot` or `turn`.
+  - In `ash-server` and `crates/*/tests/`, only the calls of the two
+    readers change.
+- Perf budget: none.
+- Acceptance:
+  - `cargo test -p xtask the_readers_of_the_server_are_methods_of_the_world`
+    — a probe in a scratch workspace calls `perception::snapshot` and
+    `perception::turn` with a `&World`. The test asserts two
+    `cannot find function` errors. Red on the first commit: that commit
+    lays down `World::snapshot` and `World::turn` as delegates, the old
+    functions still exist, the probe compiles, and the assertion fails.
+  - Checkpoint: every existing test is green, with its claims unchanged.
+
+### - [ ] S2b — A rule reads the store
 
 - Files: `crates/ash-sim/src/{action,combat,death,healing,intention}.rs`,
   `crates/ash-sim/src/perception.rs`, `crates/ash-sim/src/world.rs`, the
   unit tests
   `crates/ash-sim/src/{world,combat,intention,action,death}/tests.rs`,
-  `xtask/src/verify/toolchain/tests.rs`, and the about 30 files of
-  `crates/ash-server/` and `crates/*/tests/` that call
-  `perception::snapshot` or `perception::turn` (decision c).
+  and `xtask/src/verify/toolchain/tests.rs`.
 - Behavior: none changes.
   - The 14 functions take `&Store` instead of `&World` (clause 3).
   - `Perception` holds `&Store`. `Perception::whole_map` takes the store:
     a perception is built from the store.
-  - `snapshot` and `turn` become methods of `World`, in `world.rs`, with
-    the private `perceived_corpses` (decision c). A call
-    `perception::snapshot(&world, x)` becomes `world.snapshot(x)`. No
-    assertion changes.
   - `world.rs` passes `self.store()` to every rule. The closure of
     `take_turn` lives in `world.rs`, so it may still receive the world.
   - The delegates of `World` that only rules used go. The unit tests read
@@ -232,8 +259,7 @@ Counts, measured on `0977c9c`:
   - No behavior change: the three checks of the Context hold.
   - No rule module and nothing a rule receives names `World`: the store,
     the perception, the draw handle, the own state.
-  - In `ash-server` and `crates/*/tests/`, only the calls of the two
-    readers change.
+  - No file of `ash-server` or of `crates/*/tests/` changes.
 - Perf budget: none.
 - Acceptance:
   - `cargo test -p xtask a_rule_receives_the_store_and_no_world` — a probe
@@ -304,12 +330,12 @@ Counts, measured on `0977c9c`:
 
 | Prohibition | Guard |
 |---|---|
-| From the store, a rule reaches no world. | S3 "No world"; S2 probes `a_rule_receives_the_store_and_no_world` and `a_rule_cannot_run_a_copy_of_the_world_ahead` (`expected World, found Store`). |
-| No seed. | S1 unit test of equal stores, for any field name; S3 store list (`Seed`, `seed`); S2 probe (field `seed`). |
-| No command log. | S3 store list (`command_log`, `Action`); S2 probe (`command_log()`). |
-| No perceived change. | S3 store list (`PerceivedChange`, `perceived_changes`, `ChangeCount`); S2 probe (`perceived_changes()`). |
-| Nothing a rule can reach runs a turn of its world. | A turn runs only through `&mut World`. S3 "No world" keeps the world out of every module a rule reaches; S2 probe (`submit`). |
-| Nothing a rule can reach gives a draw of its world that the rule has not consumed. | The store holds no seed (row 2). S3 store list (`Draws`, `draws_of`); S3 "A draw only by consumption"; S2 guard `a_rule_cannot_build_a_draw_handle`. |
+| From the store, a rule reaches no world. | S3 "No world"; S2b probes `a_rule_receives_the_store_and_no_world` and `a_rule_cannot_run_a_copy_of_the_world_ahead` (`expected World, found Store`). |
+| No seed. | S1 unit test of equal stores, for any field name; S3 store list (`Seed`, `seed`); S2b probe (field `seed`). |
+| No command log. | S3 store list (`command_log`, `Action`); S2b probe (`command_log()`). |
+| No perceived change. | S3 store list (`PerceivedChange`, `perceived_changes`, `ChangeCount`); S2b probe (`perceived_changes()`). |
+| Nothing a rule can reach runs a turn of its world. | A turn runs only through `&mut World`. S3 "No world" keeps the world out of every module a rule reaches; S2b probe (`submit`). |
+| Nothing a rule can reach gives a draw of its world that the rule has not consumed. | The store holds no seed (row 2). S3 store list (`Draws`, `draws_of`); S3 "A draw only by consumption"; S2b guard `a_rule_cannot_build_a_draw_handle`. |
 
 What no guard covers, as ADR 0008 says: a rule stays the trusted base. A
 rule can return an effect that no draw decided. A rule can build another
@@ -331,9 +357,11 @@ Merging it is the human's approval of the batch.
 
 ### S2 — 2026-12-03, with the decisions of the human
 
-1. Proposed, not confirmed. Decision (c) adds about 55 call sites, in
-   about 30 files, to S2. The main session proposes to cut S2 in two, the
-   branch green between them. First the two readers become methods of the
-   world: a mechanical change of about 30 files. Then the rules take the
-   store. The human confirms before S2 starts. Without an answer, S2
-   stays one slice and stops at an overflow.
+1. Confirmed by the human, 2026-12-03: decision (e). Decision (c) adds
+   about 55 call sites, in about 30 files, to S2. S2 is cut in two, the
+   branch green between them: S2a, then S2b. The Slices section holds
+   both.
+2. Proposed, not confirmed. S2a needs an acceptance of its own. The main
+   session proposes the probe
+   `the_readers_of_the_server_are_methods_of_the_world`, as S2a states
+   it. The human confirms before S2a starts.
