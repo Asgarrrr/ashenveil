@@ -37,9 +37,11 @@ fn reseed(world: &mut World, wanted: impl Fn(u64) -> bool) {
         world.draw_counts.is_empty(),
         "the world drew before its seed"
     );
-    world.seed = (0..SEARCHED)
-        .find(|&seed| wanted(seed))
-        .unwrap_or_else(|| panic!("no seed below {SEARCHED} serves the test"));
+    world.seed = Seed(
+        (0..SEARCHED)
+            .find(|&seed| wanted(seed))
+            .unwrap_or_else(|| panic!("no seed below {SEARCHED} serves the test")),
+    );
 }
 
 /// ADR 0006, clause 4: a handle installed after the counts it read moved
@@ -66,7 +68,7 @@ fn a_handle_that_draws_a_consumed_key_crashes() {
 fn a_handle_that_skips_keys_crashes() {
     let mut world = World::new(0, Speed::new(1));
     let subject = world.awaited();
-    let mut ahead = Draws::new(world.seed, subject, |_| 1);
+    let mut ahead = Draws::new(world.seed.0, subject, |_| 1);
     ahead.next(Purpose::Attack);
     world.install(ahead);
 }
@@ -119,7 +121,7 @@ fn a_turn_whose_rule_returns_no_handle_draws_no_key_twice() {
     let key = |subject, index| {
         (
             subject,
-            draw::draw(world.seed, Purpose::Attack, subject, index),
+            draw::draw(world.seed.0, Purpose::Attack, subject, index),
         )
     };
     assert_eq!(
@@ -143,6 +145,37 @@ fn a_refusal_whose_rule_drew_crashes() {
         draws.next(Purpose::Attack);
         Err(Refused)
     });
+}
+
+/// Issue #99, ADR 0006, clause 5: no rule holds the seed. A rule holds
+/// `&World` and can print it, then compute its next draws from the seed and
+/// `draw_count`. So the debug form of a world, and of the setup that holds
+/// it, shows no seed, in any notation. A search for each notation misses
+/// some, such as binary or the bytes, so two worlds that differ only by
+/// their seed must also print the same.
+#[test]
+fn the_debug_form_of_a_world_shows_no_seed() {
+    let shown = |seed: u64| {
+        let setup = Setup::new(seed, Speed::new(1));
+        let world = World::skeleton(seed);
+        [
+            format!("{setup:?}"),
+            format!("{setup:#?}"),
+            format!("{world:?}"),
+            format!("{world:#?}"),
+            format!("{world:x?}"),
+            format!("{world:X?}"),
+        ]
+    };
+    let [first, second] = [u64::MAX, 0xa409_3822_299f_31d0];
+    for seed in [first, second] {
+        for shown in shown(seed) {
+            for notation in [format!("{seed}"), format!("{seed:x}"), format!("{seed:X}")] {
+                assert!(!shown.contains(&notation), "{shown}");
+            }
+        }
+    }
+    assert_eq!(shown(first), shown(second), "the seed shows");
 }
 
 #[test]
@@ -543,6 +576,85 @@ fn a_neutral_creature_next_to_an_entity_is_offered_the_attack() {
         .filter(|action| matches!(action, Action::Attack(_)))
         .collect();
     assert_eq!(attacks, [Action::Attack(Direction::West)]);
+}
+
+/// R9 checks each offer of the awaited entity on these seeds, for these
+/// turns of each.
+const PRICED_SEEDS: u64 = 32;
+const PRICED_TURNS: usize = 200;
+
+/// R9: an offer shows the time its entity pays when it submits it, whatever
+/// the action becomes (A1, A5) and whatever the species and its speed (R3,
+/// R6). The character and a creature of each other species under a
+/// player's controller are awaited; a being hostile by nature under the
+/// simulation pursues the character. Each awaited entity submits its offers
+/// in turn, so it moves, waits, bumps and strikes. A guard: some move was a
+/// hit or a miss, so the check met A1.
+#[test]
+fn every_offer_costs_the_time_its_submission_charges() {
+    let at = |x, y| TilePosition { x, y, z: 0 };
+    let mut moves_that_struck = 0;
+    for seed in 0..PRICED_SEEDS {
+        let mut setup = Setup::new(seed, Speed::new(1));
+        for (species, position, controller) in [
+            (Species::BeingHostileByNature, at(7, 1), Controller::Player),
+            (Species::NeutralCreature, at(3, 3), Controller::Player),
+            (
+                Species::BeingHostileByNature,
+                at(7, 4),
+                Controller::Simulation,
+            ),
+        ] {
+            setup.create_entity(species.parameters(), position, controller);
+        }
+        let mut world = setup.start();
+        for turn in 0..PRICED_TURNS {
+            let actor = world.awaited();
+            let species = world.species(actor);
+            let perception = Perception::whole_map(&world, actor);
+            let offers = world.offers();
+            for offer in &offers {
+                let choice = Choice {
+                    action: offer.action,
+                    intention: None,
+                };
+                // A handle of its own per offer, never installed: the
+                // preview consumes no draw of the world.
+                let mut draws = world.draws_of(actor);
+                let Ok(effects) = action::resolve(&world, &perception, actor, choice, &mut draws)
+                else {
+                    panic!("seed {seed}: {species:?} is refused its offer {offer:?}");
+                };
+                let mut ends = effects.iter().filter_map(|effect| match effect {
+                    Effect::EndTurn { due } => Some(*due),
+                    _ => None,
+                });
+                assert_eq!(
+                    ends.next(),
+                    Some(world.clock().after(offer.cost)),
+                    "seed {seed}: {species:?} offered {offer:?}"
+                );
+                let struck = effects.iter().any(|effect| {
+                    matches!(
+                        effect,
+                        Effect::Perceive(PerceivedChange {
+                            entity,
+                            kind: ChangeKind::Act(Outcome::Hit(_) | Outcome::Missed(_)),
+                            ..
+                        }) if *entity == actor
+                    )
+                });
+                if matches!(offer.action, Action::Move(_)) && struck {
+                    moves_that_struck += 1;
+                }
+            }
+            let Some(offer) = offers.get(turn % offers.len()) else {
+                panic!("seed {seed}: {species:?} has no offer, not even the wait");
+            };
+            assert_eq!(world.submit(offer.action), Ok(()));
+        }
+    }
+    assert!(moves_that_struck > 0, "no move was a hit or a miss");
 }
 
 /// The move of `mover` toward `direction` into `target`, resolved on the
