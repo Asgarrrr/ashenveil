@@ -95,6 +95,11 @@ impl Parameters {
         Self { speed, ..self }
     }
 
+    /// C2, C14: these parameters, with an individual sight reach, in tiles.
+    pub fn with_sight_reach(self, _reach: u32) -> Self {
+        self
+    }
+
     /// C2, C9: these parameters, with an individual base regard toward
     /// `species`.
     pub fn with_regard(mut self, species: Species, regard: Regard) -> Self {

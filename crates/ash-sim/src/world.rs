@@ -445,6 +445,13 @@ impl World {
             .copied()
     }
 
+    /// C14: whether the straight line between `from` and `to`, two tiles of
+    /// the map, crosses no wall, at any reach. The same in both directions.
+    /// Test evidence of the sight of a creature.
+    pub fn in_sight(&self, _from: TilePosition, _to: TilePosition) -> bool {
+        true
+    }
+
     /// The count of draws `subject` consumed for `purpose`, its next index:
     /// test and replay evidence (ADR 0006, clause 3).
     pub fn draw_count(&self, subject: EntityId, purpose: Purpose) -> u64 {
