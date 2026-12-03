@@ -172,11 +172,12 @@ fn attack_on(perception: &Perception<'_>, offers: &[Offer], target: EntityId) ->
 ///
 /// Moves are symmetric (R11), so the moves counted from the target's tile
 /// are those to it. One walk, which stops at `value` moves, gives the count
-/// of the viewer and of every tile next to it: a turn of pursuit walks the
-/// critical zone, not the map. With no attack offered the count of the
-/// viewer is at least 1, and the first move of a shortest path is always
-/// offered, a bump included. So a turn in the zone with no step crashes
-/// through `invariant!`.
+/// of the viewer and of every tile next to it that is one move nearer: a
+/// turn of pursuit walks the tiles within `value` moves of the target, not
+/// the map. With no attack offered the count of the viewer is at least 1,
+/// and the first move of a shortest path is always offered, a bump
+/// included. So a turn in the zone with no step crashes through
+/// `invariant!`.
 fn act_on(
     perception: &Perception<'_>,
     draws: &mut Draws,
