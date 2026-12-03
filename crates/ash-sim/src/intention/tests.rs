@@ -107,14 +107,14 @@ fn a_character_under_the_simulation_answers_no_threat() {
     }
 }
 
-/// C27: of two threats in the critical zone by an attack alone, the nearer
-/// in moves is the target, and no draw for the purpose target picks. The
+/// C23, C25: a threat across a wall corner counts its moves, never 1. The
 /// walls at (5, 2) and (6, 3) stand around the neutral creature at (6, 2).
-/// It can attack the threat at (7, 3), 2 moves away, and the threat at
-/// (5, 3), 6 moves away. No move joins either tile to its own, and both
-/// stand past the enter value 1 of its critical distance.
+/// The threat at (7, 3) stands 2 moves away and the threat at (5, 3) 6
+/// moves away: no move joins either tile to its own, so neither is
+/// adjacent (#37). Both stand past the enter value 1 of its critical
+/// distance, so it forms no intention and draws no target.
 #[test]
-fn of_two_threats_it_can_only_attack_the_nearer_in_moves_is_its_target() {
+fn threats_across_a_wall_corner_stand_outside_a_critical_zone_of_1() {
     let at = |x, y| TilePosition { x, y, z: 0 };
     let moves = |to| {
         let walk = Map::skeleton().moves_from(at(6, 2));
@@ -126,25 +126,24 @@ fn of_two_threats_it_can_only_attack_the_nearer_in_moves_is_its_target() {
     for seed in 0..16 {
         let mut world = World::new(seed, Speed::new(1));
         let neutral = Species::NeutralCreature.parameters();
-        let wary = neutral.with_regard(Species::NeutralCreature, Regard::Threat);
+        // At speed 1 its first turn is its only one before the watcher's
+        // next: a roam at speed 2 could bring it next to a threat.
+        let wary = neutral
+            .with_regard(Species::NeutralCreature, Regard::Threat)
+            .with_speed(Speed::new(1));
         let creature = world.create_entity(wary, at(6, 2), Controller::Simulation);
-        // The further threat comes first in the order of creation.
         world.create_entity(neutral, at(5, 3), Controller::Simulation);
-        let nearer = world.create_entity(neutral, at(7, 3), Controller::Simulation);
+        world.create_entity(neutral, at(7, 3), Controller::Simulation);
         assert_eq!(world.submit(Action::Wait), Ok(()));
 
+        assert_eq!(world.own_state(creature).intention(), None, "seed {seed}");
+        // It took one turn, and roamed.
         assert_eq!(
-            world.own_state(creature).intention(),
-            Some(Intention {
-                drive: Drive::AnswerAThreat,
-                target: nearer,
-                began: Time::ZERO,
-            }),
-            "seed {seed}"
-        );
-        assert_eq!(
-            world.draw_count(creature, Purpose::Target),
-            0,
+            (
+                world.draw_count(creature, Purpose::Target),
+                world.draw_count(creature, Purpose::Roam)
+            ),
+            (0, 1),
             "seed {seed}"
         );
     }
