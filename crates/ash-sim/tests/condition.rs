@@ -26,6 +26,8 @@ use ash_sim::world::World;
 
 #[path = "perception/perceived.rs"]
 mod perceived;
+#[path = "perception/perceived_by.rs"]
+mod perceived_by;
 #[path = "draw/seed.rs"]
 #[expect(dead_code, reason = "this test needs several seeds, never one")]
 mod seed;
@@ -39,6 +41,7 @@ mod tile;
 mod world_with_creatures;
 
 use perceived::perceived;
+use perceived_by::perceived_by;
 use seed::seeds_where;
 use strike::strikes;
 use strike_or_chase::strike_or_chase;
@@ -78,11 +81,6 @@ fn health(world: &World, viewer: EntityId, entity: EntityId) -> PerceivedHealth 
 /// True when `change` is a hit of `attacker` on `target`.
 fn is_hit(change: PerceivedChange, attacker: EntityId, target: EntityId) -> bool {
     (change.entity, change.kind) == (attacker, ChangeKind::Act(Outcome::Hit(target)))
-}
-
-/// The changes `character` perceived, in order (D5).
-fn perceived_by(world: &World, character: EntityId) -> Vec<PerceivedChange> {
-    world.perceived_changes_of(character).collect()
 }
 
 /// The index of each change of condition among the changes `character`

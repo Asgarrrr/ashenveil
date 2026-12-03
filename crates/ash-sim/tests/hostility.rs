@@ -24,6 +24,8 @@ use ash_sim::perception::{self, ChangeKind, Disposition, Outcome, PerceivedChang
 use ash_sim::species::Species;
 use ash_sim::world::World;
 
+#[path = "perception/attacks.rs"]
+mod attacks;
 #[path = "perception/disposition.rs"]
 mod disposition;
 #[path = "perception/is_attack.rs"]
@@ -37,6 +39,7 @@ mod standing;
 #[path = "world/tile.rs"]
 mod tile;
 
+use attacks::attacks;
 use disposition::disposition;
 use is_attack::is_attack;
 use outcomes::outcomes_of;
@@ -104,11 +107,6 @@ fn act_at(world: &World, index: usize) -> Act {
             panic!("change {index} is {change:?}")
         }
     }
-}
-
-/// A11: an attack on `target` is perceived as a hit or a miss of it.
-fn is_attack_on(outcome: Outcome, target: EntityId) -> bool {
-    outcome == Outcome::Hit(target) || outcome == Outcome::Missed(target)
 }
 
 /// What `creature` does on its first turn, which the roam draws: the
@@ -195,7 +193,7 @@ fn act(world: &mut World, cast: &Cast, action: Action) -> Option<Outcome> {
         (Action::Move(_), Some(creature)) if creature == cast.neutral => {
             outcome == Outcome::Bumped(creature)
         }
-        (_, Some(creature)) => is_attack_on(outcome, creature),
+        (_, Some(creature)) => attacks(outcome, creature),
         (_, None) => outcome == Outcome::Stepped(direction),
     };
     assert!(expected, "{action:?} toward {ahead:?} gave {outcome:?}");
@@ -359,10 +357,7 @@ fn a_move_into_the_hostile_creature_is_the_attack_on_it() {
         // 150, after the creature's turn at 100.
         let (time, actor, outcome) = act_at(&moved, seen);
         assert_eq!((time, actor), (Time::new(50), cast.character));
-        assert!(
-            is_attack_on(outcome, cast.hostile),
-            "seed {seed}: {outcome:?}"
-        );
+        assert!(attacks(outcome, cast.hostile), "seed {seed}: {outcome:?}");
         assert_eq!(moved.position(cast.character), at(1, 1));
         assert_eq!(
             (moved.awaited(), moved.clock()),
@@ -415,7 +410,7 @@ fn a_diagonal_move_into_the_hostile_creature_is_the_attack_on_it() {
 
     let (_, actor, outcome) = act_at(&world, seen);
     assert_eq!(actor, cast.character);
-    assert!(is_attack_on(outcome, cast.hostile), "{outcome:?}");
+    assert!(attacks(outcome, cast.hostile), "{outcome:?}");
 }
 
 #[test]
@@ -433,7 +428,7 @@ fn a_move_into_the_hostile_creature_costs_the_attack_divided_by_speed() {
     assert_eq!(world.submit(Action::Move(Direction::East)), Ok(()));
 
     let (_, _, outcome) = act_at(&world, seen);
-    assert!(is_attack_on(outcome, hostile), "{outcome:?}");
+    assert!(attacks(outcome, hostile), "{outcome:?}");
     // A5, R6: the attack's 100, divided by the character's speed of 2.
     assert_eq!(world.awaited(), character);
     assert_eq!(world.clock().units() - clock.units(), 50);
@@ -468,7 +463,7 @@ fn the_move_of_any_character_into_the_hostile_creature_is_the_attack_on_it() {
     let outcome = *outcomes_of(&world, second)
         .last()
         .expect("the second character acted");
-    assert!(is_attack_on(outcome, hostile), "{outcome:?}");
+    assert!(attacks(outcome, hostile), "{outcome:?}");
 }
 
 #[test]
