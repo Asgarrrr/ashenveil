@@ -166,23 +166,29 @@ fn conditions_of(world: &World, entity: EntityId) -> Vec<PerceivedChange> {
         .collect()
 }
 
-/// The creature of `disposition` that `viewer` perceives.
-fn creature(world: &World, viewer: EntityId, disposition: Disposition) -> EntityId {
+/// The creature that `viewer` perceives on `tile`.
+fn creature_on(world: &World, viewer: EntityId, tile: TilePosition) -> EntityId {
     perception::snapshot(world, viewer)
         .entities
         .iter()
-        .find(|perceived| perceived.disposition == Some(disposition))
+        .find(|perceived| perceived.position == tile)
         .map(|perceived| perceived.entity)
-        .unwrap_or_else(|| panic!("{viewer:?} perceives no {disposition:?} creature"))
+        .unwrap_or_else(|| panic!("{viewer:?} perceives no creature on {tile:?}"))
 }
 
+/// C38: the start tiles of the being hostile by nature and of the neutral
+/// creature in the skeleton world (`fixed_map`).
+const HOSTILE_START: TilePosition = TilePosition { x: 27, y: 2, z: 0 };
+const NEUTRAL_START: TilePosition = TilePosition { x: 20, y: 9, z: 0 };
+
 /// The skeleton world of `seed` after the death of its character: it walked
-/// to the hostile creature, struck it until one strike hit, then waited next
-/// to it until it died. Returns the world, the character and the creature.
+/// to the being hostile by nature, struck it until one strike hit, then
+/// waited next to it until it died. Returns the world, the character and
+/// the creature.
 fn skeleton_death_on(seed: u64) -> (World, EntityId, EntityId) {
     let mut world = World::skeleton(seed);
     let character = world.awaited();
-    let hostile = creature(&world, character, Disposition::Hostile);
+    let hostile = creature_on(&world, character, HOSTILE_START);
     play(
         &mut world,
         |world| {
@@ -229,17 +235,16 @@ fn the_hit(world: &World, character: EntityId, hostile: EntityId) -> usize {
     hit
 }
 
-/// R6: the cost of the act of a creature of the skeleton world, at speed 2,
-/// that had `outcome`. The direction of a move or an attack changes no
-/// cost (R5, A5).
-fn cost_of(outcome: Outcome) -> u64 {
+/// R6: the cost of the act of a creature at `speed` that had `outcome`. The
+/// direction of a move or an attack changes no cost (R5, A5).
+fn cost_of(outcome: Outcome, speed: Speed) -> u64 {
     let action = match outcome {
         Outcome::Waited => Action::Wait,
         Outcome::Stepped(direction) => Action::Move(direction),
         Outcome::Bumped(_) => Action::Move(Direction::North),
         Outcome::Hit(_) | Outcome::Missed(_) => Action::Attack(Direction::North),
     };
-    action.cost(Speed::new(2)).units()
+    action.cost(speed).units()
 }
 
 /// `skeleton_death_on` the first seed of `skeleton_seed`.
@@ -263,7 +268,7 @@ fn in_the_skeleton_world_the_controller_perceives_the_hit_the_death_then_the_arr
         .iter()
         .rposition(|change| change.kind == ChangeKind::Act(Outcome::Hit(character)))
         .expect("the lethal hit");
-    let neutral = creature(&world, stranger, Disposition::Neutral);
+    let neutral = creature_on(&World::skeleton(0), character, NEUTRAL_START);
     assert_eq!(
         seen.get(lethal..lethal + 3),
         Some(
@@ -306,9 +311,9 @@ fn in_the_skeleton_world_the_controller_perceives_the_hit_the_death_then_the_arr
     );
 
     // D19: the world ran meanwhile. Only the creatures changed, each
-    // acting when due through the whole ellipsis: from 50 after the death at
-    // the latest, to its last turn before the arrival, never more than 50
-    // apart, the cost of a move at speed 2.
+    // acting when due through the whole ellipsis: from the cost of a move
+    // after the death at the latest, to its last turn before the arrival,
+    // never more than the cost of a move apart, at its speed (R6).
     let inside = |entity| -> Vec<u64> {
         world
             .perceived_changes()
@@ -329,12 +334,16 @@ fn in_the_skeleton_world_the_controller_perceives_the_hit_the_death_then_the_arr
             .max();
         (times.first().copied(), times.last().copied(), longest)
     };
-    for entity in [hostile, neutral] {
+    // C34: the being hostile by nature acts at speed 1, the neutral
+    // creature at speed 2.
+    let speeds = [(hostile, Speed::new(1)), (neutral, Speed::new(2))];
+    for (entity, speed) in speeds {
         let (first, last, longest) = span(entity);
+        let most = Action::Move(Direction::North).cost(speed).units();
         assert!(
-            first.is_some_and(|first| first <= died + 50)
-                && last.is_some_and(|last| last + 50 >= arrival)
-                && longest.is_some_and(|longest| longest <= 50),
+            first.is_some_and(|first| first <= died + most)
+                && last.is_some_and(|last| last + most >= arrival)
+                && longest.is_some_and(|longest| longest <= most),
             "{entity:?}: {:?}",
             span(entity)
         );
@@ -342,7 +351,7 @@ fn in_the_skeleton_world_the_controller_perceives_the_hit_the_death_then_the_arr
     // R6: across the whole ellipsis, from its last act at the death at the
     // latest, each act of a creature follows the one before it by the cost
     // of that one.
-    for entity in [hostile, neutral] {
+    for (entity, speed) in speeds {
         let acts: Vec<(u64, Outcome)> = world
             .perceived_changes()
             .iter()
@@ -358,7 +367,7 @@ fn in_the_skeleton_world_the_controller_perceives_the_hit_the_death_then_the_arr
             .expect("an act before the death");
         for pair in acts[from..].windows(2) {
             let [(time, outcome), (next, _)] = [pair[0], pair[1]];
-            assert_eq!(next - time, cost_of(outcome), "{entity:?}: {pair:?}");
+            assert_eq!(next - time, cost_of(outcome, speed), "{entity:?}: {pair:?}");
         }
     }
     let others: Vec<PerceivedChange> = world
@@ -378,20 +387,20 @@ fn a_creature_wounded_before_the_death_heals_during_the_ellipsis() {
 
     // D12, A11: the hit left the creature wounded, at the time of the hit,
     // before the death. H4, H11: its waits during the ellipsis made it
-    // unhurt before the arrival, at its 12th wait after the hit. The hit
+    // unhurt before the arrival, at its 6th wait after the hit. The hit
     // removed 3 hit points (A6); a creature regains one for each 100 of
-    // waiting (H2), and a wait costs 25 at speed 2 (R6).
+    // waiting (H2), and a wait costs 50 at speed 1 (R6, C34).
     let died = death_time(&world, character);
     let conditions = conditions_of(&world, hostile);
     let changes = world.perceived_changes();
     let hit = the_hit(&world, character, hostile);
-    let twelfth_wait = changes[hit..]
+    let sixth_wait = changes[hit..]
         .iter()
         .filter(|change| {
             change.entity == hostile && change.kind == ChangeKind::Act(Outcome::Waited)
         })
-        .nth(11)
-        .expect("12 waits of the creature after the hit");
+        .nth(5)
+        .expect("6 waits of the creature after the hit");
     assert_eq!(
         conditions
             .iter()
@@ -404,16 +413,22 @@ fn a_creature_wounded_before_the_death_heals_during_the_ellipsis() {
     );
     assert!(conditions[0].time.units() < died, "{conditions:?}");
     assert_eq!(conditions[0].time, changes[hit].time);
-    assert_eq!(conditions[1].time, twelfth_wait.time);
+    assert_eq!(conditions[1].time, sixth_wait.time);
     assert!(
         (died + 1..died + ELLIPSIS).contains(&conditions[1].time.units()),
         "{conditions:?}"
     );
+    // C31, C32: its intention ended at its first turn after the death. A
+    // precondition, not the claim: at the arrival it stands more than 6
+    // tiles from the stranger, so beyond its critical zone (C25), and it
+    // holds no intention toward the stranger: neutral (C5).
+    let (from, to) = (world.position(hostile), world.position(stranger));
+    assert!(from.x.abs_diff(to.x).max(from.y.abs_diff(to.y)) > 6);
     let seen = perceived(&world, stranger, hostile);
     assert_eq!(
         (seen.disposition, seen.health),
         (
-            Some(Disposition::Hostile),
+            Some(Disposition::Neutral),
             PerceivedHealth::Condition(Condition::Unhurt)
         )
     );
