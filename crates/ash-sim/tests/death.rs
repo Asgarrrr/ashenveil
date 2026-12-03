@@ -14,14 +14,14 @@
 //! 5 ####.####
 //! ```
 
-use ash_core::draw::Purpose;
+use ash_core::draw::{self, Purpose};
 use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::{Direction, TilePosition};
 use ash_core::time::Time;
 use ash_sim::action::Action;
 use ash_sim::combat::Condition;
 use ash_sim::controller::Controller;
-use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange};
+use ash_sim::perception::{self, ChangeKind, Disposition, Outcome, PerceivedChange};
 use ash_sim::species::Species;
 use ash_sim::world::World;
 
@@ -106,10 +106,10 @@ fn wounded(entity: EntityId) -> PerceivedChange {
     }
 }
 
-/// The character, created first, then a hostile creature at (7, 4) and a
-/// neutral one at (1, 4), both at speed 2 (R6). The hostile creature strikes
-/// the character (A13): `outlives_its_hunts` gives the seeds where the
-/// character survives.
+/// The character, created first, then a being hostile by nature at (7, 4)
+/// and a neutral creature at (1, 4), with the parameters of their species
+/// (C34). The hostile creature strikes the character (C25):
+/// `outlives_its_hunts` gives the seeds where the character survives.
 fn world_with_creatures(seed: u64) -> (World, EntityId, [EntityId; 2]) {
     let mut world = World::new(seed, Speed::new(CHARACTER_SPEED));
     let character = world.awaited();
@@ -226,9 +226,16 @@ struct Ambush {
 }
 
 /// The two characters strike the creature before its first turn: the first
-/// by a move into it (A1), the second by `lethal`. On a seed of two hits, it
-/// dies at time zero.
+/// by an attack (A3), the second by `lethal`. On a seed of two hits, it dies
+/// at time zero.
 fn ambush(seed: u64, lethal: Action, with_third: bool) -> (World, Ambush) {
+    let (mut world, cast) = ambush_cast(seed, with_third);
+    strike_twice(&mut world, &cast, lethal);
+    (world, cast)
+}
+
+/// The world of `ambush`, before any turn.
+fn ambush_cast(seed: u64, with_third: bool) -> (World, Ambush) {
     let mut world = World::new(seed, Speed::new(1));
     let cast = Ambush {
         first: world.awaited(),
@@ -250,10 +257,16 @@ fn ambush(seed: u64, lethal: Action, with_third: bool) -> (World, Ambush) {
             )
         }),
     };
-    assert_eq!(world.submit(Action::Move(Direction::East)), Ok(()));
+    (world, cast)
+}
+
+/// The first character of `cast` strikes the creature east of it, then the
+/// second takes `lethal`.
+fn strike_twice(world: &mut World, cast: &Ambush, lethal: Action) {
+    assert_eq!(world.awaited(), cast.first);
+    assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
     assert_eq!(world.awaited(), cast.second);
     assert_eq!(world.submit(lethal), Ok(()));
-    (world, cast)
 }
 
 /// The first character strikes the second, which stands east of it and
@@ -404,8 +417,8 @@ fn the_world_runs_on_past_the_scheduler_entry_of_the_dead_creature() {
         let seen = world.perceived_changes().len();
         let died_at = world.clock();
 
-        // The creature acted for 25 or 50 (R6): its entry is due before the
-        // character has waited twice, for 25 each (R6).
+        // The creature, at speed 1, acted for 100 at most (R6): its entry is
+        // due before the character has waited four times, for 25 each (R6).
         let waits: u64 = 80;
         for _ in 0..waits {
             assert_eq!(world.submit(Action::Wait), Ok(()));
@@ -565,7 +578,7 @@ fn at_a_tie_with_a_living_creature_the_entry_of_the_dead_creature_draws_nothing(
     let (_, [first, second, ..]) = cast(0);
     for seed in seeds_of_two_hits::<64>(first, second) {
         let (mut world, [_, second, dead, living, third]) = cast(seed);
-        assert_eq!(world.submit(Action::Move(Direction::East)), Ok(()));
+        assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
         assert_eq!(world.submit(Action::Attack(Direction::West)), Ok(()));
         assert_eq!(deaths(&world), [dead], "seed {seed}");
 
@@ -623,10 +636,35 @@ fn at_a_tie_with_a_living_creature_the_entry_of_the_dead_creature_draws_nothing(
 
 #[test]
 fn a_lethal_hit_made_by_a_move_kills_like_an_explicit_attack() {
-    let [seed] = ambush_seeds();
-    let (by_attack, _) = ambush(seed, Action::Attack(Direction::West), false);
+    // The creature takes its first turn before the strikes. Both characters
+    // stand one move from it: its draw for the target designates the
+    // second, created after the first (C27), so the second perceives it
+    // hostile (C5). Both strikes of the characters hit.
+    let (_, cast) = ambush_cast(0, false);
+    let seed = seed_where(|seed| {
+        draw::draw(seed, Purpose::Target, cast.creature, 0) % 2 == 1
+            && strikes(seed, cast.first, 0)
+            && strikes(seed, cast.second, 0)
+    });
+    let after_the_first_turn = |lethal| {
+        let (mut world, cast) = ambush_cast(seed, false);
+        for _ in 0..2 {
+            assert_eq!(world.submit(Action::Wait), Ok(()));
+        }
+        assert_eq!(
+            perception::snapshot(&world, cast.second)
+                .entities
+                .iter()
+                .find(|perceived| perceived.entity == cast.creature)
+                .and_then(|perceived| perceived.disposition),
+            Some(Disposition::Hostile)
+        );
+        strike_twice(&mut world, &cast, lethal);
+        world
+    };
+    let by_attack = after_the_first_turn(Action::Attack(Direction::West));
     // A1: the second character moves into the hostile creature instead.
-    let (by_move, cast) = ambush(seed, Action::Move(Direction::West), false);
+    let by_move = after_the_first_turn(Action::Move(Direction::West));
 
     // A8, A11: the same hit, then the same death, at the same time.
     assert_eq!(deaths(&by_move), [cast.creature]);
