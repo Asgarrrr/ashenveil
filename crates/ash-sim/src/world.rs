@@ -73,8 +73,20 @@ pub struct ChangeCount(usize);
 
 /// The seed of a world (ADR 0006). Private to the world and its children:
 /// no rule names it or reads its value.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+///
+/// Its equality stays: two worlds of different seeds differ, and a replay
+/// equals its world only from the same seed. No `Hash`, `Ord` or `Display`:
+/// each would hand the value to code that holds a world.
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct Seed(u64);
+
+/// No value: a rule holds `&World` and can print it, and every derived
+/// `Debug` that holds a world prints this (ADR 0006, clause 5).
+impl core::fmt::Debug for Seed {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_tuple("Seed").finish_non_exhaustive()
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct World {

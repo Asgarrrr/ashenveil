@@ -56,8 +56,7 @@ fn a_quarantined_world_stays_registered_and_replays_from_its_seed_and_log() {
 }
 
 /// The world `registry` starts for `token`. A world at its creation differs
-/// from another only by its seed. Compare two with `assert!`, never with
-/// `assert_ne!`: the `Debug` of a world prints its seed.
+/// from another only by its seed.
 fn created(registry: &Registry, token: ResumeToken) -> World {
     let Ok(world) = registry
         .world(token)
