@@ -138,6 +138,8 @@ fn the_client_perceives_its_strikes_as_hits_and_misses() {
     assert_eq!(receive(&mut socket), Some(ServerMessage::Refused));
 
     let mut received: Vec<PerceivedChange> = Vec::new();
+    // The outcomes of the character's own acts in the replies to its attacks.
+    let mut struck_by_attacks: Vec<Outcome> = Vec::new();
     for action in commands {
         // R9, R14: the turn is the character's, offering what the
         // simulation offers, an attack for 100 next to the creature (A5).
@@ -173,6 +175,15 @@ fn the_client_perceives_its_strikes_as_hits_and_misses() {
         // R17: the changes since the command carry their outcomes.
         let (changes, then) = receive_turn(&mut socket);
         assert_eq!(changes, changes_since(&replay, character, seen));
+        if matches!(action, Action::Attack(_)) {
+            struck_by_attacks.extend(
+                changes
+                    .iter()
+                    .map(change_parts)
+                    .filter(|&(entity, _)| entity == character)
+                    .filter_map(|(_, outcome)| outcome),
+            );
+        }
         received.extend(changes);
         next = then;
     }
@@ -196,5 +207,12 @@ fn the_client_perceives_its_strikes_as_hits_and_misses() {
             .iter()
             .all(|&strike| strike == Outcome::Hit(creature) || strike == Outcome::Missed(creature)),
         "{strikes:?}"
+    );
+    // A3: the character strikes on purpose. Its attacks alone show the
+    // client a hit and a miss, not its moves into the creature (A1).
+    assert!(
+        struck_by_attacks.contains(&Outcome::Hit(creature))
+            && struck_by_attacks.contains(&Outcome::Missed(creature)),
+        "{struck_by_attacks:?}"
     );
 }
