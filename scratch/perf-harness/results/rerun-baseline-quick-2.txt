@@ -1,0 +1,23 @@
+# sim_scaling quick, load average at start: { 27.77 26.65 20.08 }
+Roam   base/command: 1177 instr, 38 ns, 1.0 allocs, 399 bytes
+Roam   creatures=      10 | turns   9265 live>=    10 | instr/turn        10698 | ns/turn median         538 [        520 ..         545] | allocs/turn     3.8 | bytes/turn        856
+Roam   base/command: 1174 instr, 38 ns, 1.0 allocs, 399 bytes
+Roam   creatures=     100 | turns   9301 live>=   100 | instr/turn        56937 | ns/turn median        2960 [       2958 ..        2965] | allocs/turn     3.8 | bytes/turn        794
+Roam   base/command: 1175 instr, 39 ns, 1.0 allocs, 399 bytes
+Roam   creatures=    1000 | turns   9248 live>=  1000 | instr/turn      3193868 | ns/turn median      135379 [     135139 ..      135402] | allocs/turn     3.8 | bytes/turn        803
+fit Roam by creatures: instr/turn ~ x^1.24, ns/turn ~ x^1.20 (all points); upper half: instr ~ x^1.75
+Melee  base/command: 1174 instr, 38 ns, 1.0 allocs, 399 bytes
+Melee  creatures=      10 | turns    940 live>=     3 | instr/turn        33578 | ns/turn median        1757 [       1665 ..        2735] | allocs/turn     9.9 | bytes/turn      14926
+Melee  base/command: 1174 instr, 38 ns, 1.0 allocs, 399 bytes
+Melee  creatures=     100 | turns    925 live>=    69 | instr/turn       109747 | ns/turn median        5889 [       5772 ..        5963] | allocs/turn    19.2 | bytes/turn      37767
+Melee  base/command: 1174 instr, 38 ns, 1.0 allocs, 399 bytes
+Melee  creatures=    1000 | turns   3087 live>=   946 | instr/turn      6335822 | ns/turn median      300215 [     299086 ..      306172] | allocs/turn    24.5 | bytes/turn      52398
+fit Melee by creatures: instr/turn ~ x^1.14, ns/turn ~ x^1.12 (all points); upper half: instr ~ x^1.76
+Melee  base/command: 1174 instr, 38 ns, 1.0 allocs, 399 bytes
+Melee  tiles=    4096 | turns    966 live>=   170 | instr/turn       301280 | ns/turn median       14904 [      14095 ..       15197] | allocs/turn    23.9 | bytes/turn      10535
+Melee  base/command: 1174 instr, 39 ns, 1.0 allocs, 399 bytes
+Melee  tiles=   65536 | turns    966 live>=   170 | instr/turn       305282 | ns/turn median       15233 [      14642 ..       15455] | allocs/turn    23.9 | bytes/turn      47399
+Melee  base/command: 1184 instr, 41 ns, 1.0 allocs, 399 bytes
+Melee  tiles= 1048576 | turns    966 live>=   170 | instr/turn       314509 | ns/turn median       15787 [      14987 ..       16008] | allocs/turn    23.9 | bytes/turn     637223
+fit Melee of 200 by tiles: instr/turn ~ x^0.01, ns/turn ~ x^0.01 (all points); upper half: instr ~ x^0.01
+# load average at end: { 25.95 26.29 19.99 }
