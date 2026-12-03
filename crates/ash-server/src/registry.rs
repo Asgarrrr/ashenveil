@@ -5,7 +5,8 @@ use std::collections::HashMap;
 use std::hash::{BuildHasher, RandomState};
 use std::io;
 use std::net::{Shutdown, TcpStream};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::ptr;
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::{Direction, TilePosition};
@@ -56,9 +57,9 @@ impl Seeds {
     }
 }
 
-/// One player connection. The registry keeps a clone of its stream, so a
-/// newer connection can interrupt its blocking read (R20).
-#[derive(Clone)]
+/// One player connection: a clone of its stream, so a newer connection can
+/// interrupt its blocking read (R20). The clone closes when the connection
+/// drops it.
 pub struct PlayerConnection(Arc<TcpStream>);
 
 impl PlayerConnection {
@@ -66,8 +67,9 @@ impl PlayerConnection {
         stream.try_clone().map(|clone| Self(Arc::new(clone)))
     }
 
-    /// Ends the connection both ways, even while the registry still holds a
-    /// clone of its stream.
+    /// Ends the connection both ways: the bytes the server wrote, its close
+    /// frame included, leave before the end. A drop alone would reset a
+    /// connection with unread bytes and discard what is still unsent.
     pub fn close(&self) {
         let _ = self.0.shutdown(Shutdown::Both);
     }
@@ -76,22 +78,28 @@ impl PlayerConnection {
 /// A world and the connection that controls its character.
 pub struct Controlled {
     pub world: World,
-    controller: Option<PlayerConnection>,
+    /// Weak: the world outlives its connections (R19). A strong clone would
+    /// keep the socket of its last connection open while the world is hosted.
+    controller: Option<Weak<TcpStream>>,
 }
 
 impl Controlled {
     /// `controller` takes the controller of the character (R20). The read
-    /// of the older connection ends; it can still write its farewell.
+    /// of the older connection, if it has not ended, ends; it can still
+    /// write its farewell.
     pub fn take(&mut self, controller: &PlayerConnection) {
-        if let Some(older) = self.controller.replace(controller.clone()) {
-            let _ = older.0.shutdown(Shutdown::Read);
+        let older = self.controller.replace(Arc::downgrade(&controller.0));
+        if let Some(older) = older.as_ref().and_then(Weak::upgrade) {
+            let _ = older.shutdown(Shutdown::Read);
         }
     }
 
+    /// The stored `Weak` keeps the allocation of its connection, so no newer
+    /// connection can reuse its address.
     pub fn is_controlled_by(&self, controller: &PlayerConnection) -> bool {
         self.controller
             .as_ref()
-            .is_some_and(|current| Arc::ptr_eq(&current.0, &controller.0))
+            .is_some_and(|current| ptr::eq(current.as_ptr(), Arc::as_ptr(&controller.0)))
     }
 }
 
