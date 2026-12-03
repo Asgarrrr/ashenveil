@@ -114,7 +114,7 @@ fn the_resolution_of_a_hit_across_a_threshold_returns_the_condition_change() {
     let mut world = World::new(0, Speed::new(1));
     let attacker = world.awaited();
     // A draw that leaves 69 hits (A6).
-    let draws = Draws::new(seed_leaving(attacker, 69), attacker, |_| 0);
+    let draws = Draws::of_unit_test(seed_leaving(attacker, 69), attacker);
     // Hostile already, so the attack changes no disposition (A4).
     let target = world.create_entity(
         Species::BeingHostileByNature
@@ -181,7 +181,7 @@ fn an_attack_hits_when_its_one_draw_leaves_less_than_70() {
 
     for (remainder, outcome) in [(69, Outcome::Hit(target)), (70, Outcome::Missed(target))] {
         let seed = seed_leaving(attacker, remainder);
-        let mut draws = Draws::new(seed, attacker, |_| 0);
+        let mut draws = Draws::of_unit_test(seed, attacker);
 
         assert_eq!(
             attack(&world, attacker, Direction::East, &mut draws),

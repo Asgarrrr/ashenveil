@@ -3,7 +3,6 @@
 
 use alloc::vec::Vec;
 
-use ash_core::draw::Draws;
 use ash_core::entity::EntityId;
 use ash_core::tile::TilePosition;
 use ash_core::time::Time;
@@ -15,6 +14,7 @@ use crate::intention::Intention;
 use crate::perception::PerceivedChange;
 use crate::regard::MemoryOfAHarm;
 use crate::species::Parameters;
+use crate::world::Draws;
 
 /// Everything one resolution changes, applied once.
 pub(crate) struct Effects {
