@@ -1,6 +1,7 @@
-//! Acceptance of spec 0003, slice S2, over WebSocket: the change of
-//! disposition of an attacked neutral creature reaches the client, and a
-//! later snapshot shows the creature as hostile (A4).
+//! Acceptance of spec 0003, slice S2, over WebSocket, as spec 0005, S4
+//! amends it: the change of disposition of an attacked neutral creature
+//! reaches the client at the creature's next turn, right before its strike,
+//! and a later snapshot shows the creature as hostile (C5 to C7).
 //!
 //! The client plays the commands of the web fixture `attack.json` on the
 //! near entry of the server: on the world of this token, two steps bring
@@ -9,7 +10,7 @@
 
 use ash_core::entity::EntityId;
 use ash_protocol::message::{
-    Action, ChangeKind, ClientMessage, Direction, Disposition, Outcome, PerceivedChange,
+    Action, ChangeKind, ClientMessage, Condition, Direction, Disposition, Outcome, PerceivedChange,
     ResumeToken, ServerMessage, Snapshot,
 };
 use ash_sim::perception::{ChangeKind as SimKind, Outcome as SimOutcome};
@@ -42,30 +43,43 @@ const COMMANDS: [Action; 3] = [
 ];
 
 /// The play of the test on the near world of `seed`: `COMMANDS`.
-/// Returns the neutral creature when the simulation accepts each of them
-/// and the attack strikes it; `None` otherwise.
+/// Returns the neutral creature when the simulation accepts each of them,
+/// the attack hits it, and another entity acts after the attack and before
+/// the first act of the creature: a change of disposition at the attack
+/// and one at the creature's turn then come apart. `None` otherwise.
 fn play(seed: u64) -> Option<EntityId> {
     let mut world = near::world(seed);
     let character = world.awaited();
+    // F2: the neutral creature is the third entity created.
     let neutral = EntityId::new(2);
-    let accepted = COMMANDS
-        .into_iter()
-        .all(|action| world.submit(action::to_sim(action)).is_ok());
-    let struck = world.perceived_changes().iter().any(|change| {
-        change.entity == character
-            && matches!(
-                change.kind,
-                SimKind::Act(SimOutcome::Hit(target) | SimOutcome::Missed(target))
-                    if target == neutral
-            )
-    });
-    (accepted && struck).then_some(neutral)
+    let mut seen = 0;
+    for action in COMMANDS {
+        seen = world.perceived_changes_of(character).count();
+        world.submit(action::to_sim(action)).ok()?;
+    }
+    let reply: Vec<_> = world.perceived_changes_of(character).skip(seen).collect();
+    let hit = reply.first()?.kind == SimKind::Act(SimOutcome::Hit(neutral));
+    let first_act = reply
+        .iter()
+        .position(|change| change.entity == neutral && matches!(change.kind, SimKind::Act(_)))?;
+    let another_acts = reply[1..first_act]
+        .iter()
+        .any(|change| change.entity != neutral && matches!(change.kind, SimKind::Act(_)));
+    (hit && another_acts).then_some(neutral)
 }
 
 /// The token of a world where `play` holds: a predicate on the run (ADR
 /// 0006, Consequences).
 fn token() -> ResumeToken {
     token::token_where(|seed| play(seed).is_some())
+}
+
+/// The rank in `changes` of the first act of `creature`.
+fn acts_first(changes: &[PerceivedChange], creature: EntityId) -> usize {
+    changes
+        .iter()
+        .position(|change| change.entity == creature && matches!(change.kind, ChangeKind::Act(_)))
+        .unwrap_or_else(|| panic!("{creature:?} does not act: {changes:?}"))
 }
 
 /// The disposition the snapshot `message` shows for `creature`.
@@ -92,13 +106,8 @@ fn the_change_of_disposition_reaches_the_client_and_a_later_snapshot_shows_it() 
     let Some(ServerMessage::Snapshot(first)) = receive(&mut socket) else {
         panic!("expected the first snapshot");
     };
-    let neutral = first
-        .entities
-        .iter()
-        .find(|perceived| perceived.disposition == Some(Disposition::Neutral))
-        .map(|perceived| perceived.entity)
-        .expect("the world holds a neutral creature");
-    assert_eq!(neutral, struck);
+    let neutral = struck;
+    assert_eq!(first.entities[2].entity, neutral);
 
     let mut received = Vec::new();
     let mut reply = Vec::new();
@@ -136,34 +145,50 @@ fn the_change_of_disposition_reaches_the_client_and_a_later_snapshot_shows_it() 
         received.extend(reply.iter().copied());
     }
 
-    // A4, A11: the reply to the attack opens with its hit or its miss of the
-    // neutral creature. Its last change, before any other entity acts, is
-    // the change of disposition, at the time of the attack.
-    let time = reply[0].time;
-    assert!(
-        matches!(
-            reply[0],
-            PerceivedChange {
-                entity,
-                kind: ChangeKind::Act(Outcome::Hit(target) | Outcome::Missed(target)),
-                ..
-            } if entity == character && target == neutral
-        ),
-        "{reply:?}"
-    );
-    let last_of_the_attack = reply[1..]
+    // C7, A11: the reply to the attack opens with its hit and the change of
+    // condition it causes, and no change of disposition. C6, A13: at its
+    // next turn the creature turns hostile, then strikes the character, at
+    // the time of that turn.
+    let at = acts_first(&reply, neutral);
+    let (attacked, strike) = (reply[0].time, reply[at]);
+    let ChangeKind::Act(Outcome::Hit(target) | Outcome::Missed(target)) = strike.kind else {
+        panic!("the first act of the creature is no strike: {reply:?}");
+    };
+    assert_eq!(target, character, "{reply:?}");
+    let turned = PerceivedChange {
+        time: strike.time,
+        entity: neutral,
+        kind: ChangeKind::Disposition(Disposition::Hostile),
+    };
+    let of_the_creature: Vec<PerceivedChange> = reply
         .iter()
-        .take_while(|change| !matches!(change.kind, ChangeKind::Act(_)))
-        .last();
+        .filter(|change| change.entity == neutral)
+        .take(3)
+        .copied()
+        .collect();
     assert_eq!(
-        last_of_the_attack,
-        Some(&PerceivedChange {
-            time,
-            entity: neutral,
-            kind: ChangeKind::Disposition(Disposition::Hostile),
-        }),
+        of_the_creature,
+        [
+            PerceivedChange {
+                time: attacked,
+                entity: neutral,
+                kind: ChangeKind::Condition(Condition::Wounded),
+            },
+            turned,
+            strike,
+        ],
         "{reply:?}"
     );
+    assert_eq!(
+        reply[0],
+        PerceivedChange {
+            time: attacked,
+            entity: character,
+            kind: ChangeKind::Act(Outcome::Hit(neutral)),
+        }
+    );
+    // Right before the strike, after the act of another entity.
+    assert_eq!(reply[at - 1], turned, "{reply:?}");
     drop(socket);
 
     // A later connection, at each count of changes it holds, perceives the
