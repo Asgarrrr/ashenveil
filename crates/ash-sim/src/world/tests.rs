@@ -184,7 +184,7 @@ fn the_debug_form_of_a_world_shows_no_seed() {
 /// the world, outside the store.
 #[test]
 fn two_worlds_that_differ_only_by_their_seed_start_with_equal_stores() {
-    let [first, second] = [World::skeleton(0), World::skeleton(1)];
+    let [first, second] = [World::skeleton(0), World::skeleton(u64::MAX)];
     assert_ne!(first, second, "the world compares no seed");
     assert_eq!(first.store(), second.store(), "the store holds the seed");
 }

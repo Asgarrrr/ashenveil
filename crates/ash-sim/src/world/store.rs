@@ -61,8 +61,9 @@ pub(super) enum Lookup {
 }
 
 /// ADR 0008, clause 1: every saved field of a world but its seed, and
-/// every field derivable from them. Its fields are private to the world:
-/// `apply` writes them, and a reader goes through the queries below.
+/// every field derivable from them. Its fields are visible to the world and
+/// its children: `apply` writes them, and the world and its tests may read
+/// them directly. Every other reader goes through the queries below.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Store {
     pub(super) map: Map,
@@ -143,7 +144,7 @@ impl Store {
     /// D6, F3: the stranger that follows `entity`, a dead character. `None`
     /// for an entity that lives, and for a dead creature. An id this world
     /// never issued crashes through `invariant!`.
-    pub(crate) fn stranger_of(&self, entity: EntityId) -> Option<EntityId> {
+    pub(super) fn stranger_of(&self, entity: EntityId) -> Option<EntityId> {
         if !self.ids.has_issued(entity) {
             ash_core::invariant!("this world never issued {entity:?}");
         }
@@ -162,7 +163,7 @@ impl Store {
     /// D4, D11: the rank of the first corpse `character` recognizes, as
     /// recorded at its arrival. `None` for a character that no death
     /// created: it recognizes every corpse.
-    pub(crate) fn first_recognized_corpse(&self, character: EntityId) -> Option<u64> {
+    pub(super) fn first_recognized_corpse(&self, character: EntityId) -> Option<u64> {
         self.strangers
             .iter()
             .find(|stranger| stranger.id == character)
@@ -171,7 +172,7 @@ impl Store {
 
     /// The count of draws `subject` consumed for `purpose`, its next index:
     /// test and replay evidence (ADR 0006, clause 3).
-    pub(crate) fn draw_count(&self, subject: EntityId, purpose: Purpose) -> u64 {
+    pub(super) fn draw_count(&self, subject: EntityId, purpose: Purpose) -> u64 {
         self.draw_counts
             .iter()
             .find(|&&(drawer, drawn, _)| drawer == subject && drawn == purpose)
@@ -251,6 +252,8 @@ impl Store {
         }
     }
 
+    /// The entry of `entity`, which is embodied. `pub(super)` only because
+    /// one test of the world reads it.
     pub(super) fn entity(&self, entity: EntityId) -> &Entity {
         &self.entities[self.row(entity)]
     }
