@@ -257,7 +257,7 @@ fn a_handle_that_never_calls_draw_fails() {
     let violations = violations(&repo);
     assert_eq!(violations.len(), 1, "{violations:?}");
     assert_eq!(violations[0].0, PathBuf::from(DRAWS));
-    assert!(violations[0].1.contains("0 times"), "{violations:?}");
+    assert!(violations[0].1.contains("nowhere"), "{violations:?}");
 }
 
 #[test]
@@ -411,4 +411,80 @@ fn a_log_of_choices_in_the_store_fails() {
     assert_eq!(violations.len(), 1, "{violations:?}");
     assert_eq!(violations[0].0, PathBuf::from(STORE));
     assert!(violations[0].1.contains("`Choice`"), "{violations:?}");
+}
+
+/// Moves the one `draw(` of `Draws::next` into `fn next` of `impl_header`.
+fn draw_moved_to_next_of(impl_header: &str) -> TestRepo {
+    let repo = sim_source();
+    repo.replace(
+        DRAWS,
+        "let value = draw(self.seed, purpose, self.subject, consumed.end);",
+        "let value = Peeker::next(self.seed, purpose, self.subject, consumed.end);",
+    );
+    repo.append(
+        DRAWS,
+        &format!(
+            "struct Peeker;\n{impl_header} {{\n    \
+             fn next(seed: u64, purpose: Purpose, subject: EntityId, index: u64) -> u64 {{\n        \
+             draw(seed, purpose, subject, index)\n    }}\n}}\n"
+        ),
+    );
+    repo
+}
+
+#[test]
+fn the_only_draw_in_next_of_an_impl_for_another_type_fails() {
+    let repo = draw_moved_to_next_of("impl From<Draws> for Peeker");
+    let violations = violations(&repo);
+    assert_eq!(violations.len(), 1, "{violations:?}");
+    assert_eq!(violations[0].0, PathBuf::from(DRAWS));
+    assert!(violations[0].1.contains("`Draws::next`"), "{violations:?}");
+}
+
+#[test]
+fn the_only_draw_in_next_of_a_trait_impl_for_draws_fails() {
+    let repo = draw_moved_to_next_of("impl core::fmt::Display for Draws");
+    let violations = violations(&repo);
+    assert_eq!(violations.len(), 1, "{violations:?}");
+    assert_eq!(violations[0].0, PathBuf::from(DRAWS));
+    assert!(violations[0].1.contains("`Draws::next`"), "{violations:?}");
+}
+
+#[test]
+fn a_generic_or_bounded_inherent_impl_of_draws_passes() {
+    for header in [
+        "impl<'a> Draws {",
+        "impl Draws\nwhere\n    Draws: Sized,\n{",
+    ] {
+        let repo = sim_source();
+        repo.replace(DRAWS, "impl Draws {", header);
+        assert_eq!(violations(&repo), Vec::new(), "{header}");
+    }
+}
+
+#[test]
+fn a_glob_after_a_nested_group_in_a_braced_import_fails() {
+    let repo = sim_source();
+    repo.append(COMBAT, "use crate::world::{store::{self}, *};\n");
+    let violations = violations(&repo);
+    assert_eq!(violations.len(), 1, "{violations:?}");
+    assert!(violations[0].1.contains("`world::*`"), "{violations:?}");
+}
+
+#[test]
+fn a_glob_of_a_child_module_in_a_braced_import_passes() {
+    let repo = sim_source();
+    repo.append(COMBAT, "use crate::world::{store::*, Store};\n");
+    assert_eq!(violations(&repo), Vec::new());
+}
+
+#[test]
+fn a_path_that_only_starts_with_the_text_of_world_passes() {
+    let repo = sim_source();
+    repo.write("crates/ash-sim/src/world_view.rs", "use super::*;\n");
+    repo.write(
+        "crates/ash-sim/src/world/storehouse.rs",
+        "pub(super) struct Shelf(crate::action::Action);\n",
+    );
+    assert_eq!(violations(&repo), Vec::new());
 }
