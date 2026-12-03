@@ -120,6 +120,8 @@ fn each_name_of_the_world_fails_in_the_store() {
         "ChangeCount",
         "command_log",
         "Action",
+        "Choice",
+        "Offer",
     ] {
         let repo = sim_source();
         repo.append(STORE, &format!("fn probe(_: {name}) {{}}\n"));
@@ -360,4 +362,53 @@ fn a_missing_store_or_handle_file_is_an_error_that_names_it() {
         let error = check(repo.root()).unwrap_err();
         assert!(error.to_string().contains(file), "{file}: {error}");
     }
+}
+
+#[test]
+fn glob_import_of_super_in_a_child_of_the_world_fails() {
+    let repo = sim_source();
+    repo.append(DRAWS, "use super::*;\n");
+    let violations = violations(&repo);
+    assert_eq!(violations.len(), 1, "{violations:?}");
+    assert_eq!(violations[0].0, PathBuf::from(DRAWS));
+    assert!(violations[0].1.contains("`super::*`"), "{violations:?}");
+}
+
+#[test]
+fn a_name_of_the_world_in_a_module_of_the_store_fails() {
+    let repo = sim_source();
+    let history = "crates/ash-sim/src/world/store/history.rs";
+    repo.write(
+        history,
+        "pub(super) struct History(Vec<crate::action::Action>);\n",
+    );
+    let violations = violations(&repo);
+    assert_eq!(violations.len(), 1, "{violations:?}");
+    assert_eq!(violations[0].0, PathBuf::from(history));
+    assert!(violations[0].1.contains("`Action`"), "{violations:?}");
+}
+
+#[test]
+fn a_name_of_the_world_in_the_tests_of_the_store_passes() {
+    let repo = sim_source();
+    repo.write(
+        "crates/ash-sim/src/world/store/tests.rs",
+        "fn probe(_: crate::action::Action) {}\n",
+    );
+    assert_eq!(violations(&repo), Vec::new());
+}
+
+#[test]
+fn a_log_of_choices_in_the_store_fails() {
+    let repo = sim_source();
+    repo.replace(
+        STORE,
+        "    pub(super) strangers: Vec<Stranger>,\n",
+        "    pub(super) strangers: Vec<Stranger>,\n    \
+         pub(super) commands: Vec<crate::controller::Choice>,\n",
+    );
+    let violations = violations(&repo);
+    assert_eq!(violations.len(), 1, "{violations:?}");
+    assert_eq!(violations[0].0, PathBuf::from(STORE));
+    assert!(violations[0].1.contains("`Choice`"), "{violations:?}");
 }
