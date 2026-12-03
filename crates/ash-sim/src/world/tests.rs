@@ -189,6 +189,51 @@ fn two_worlds_that_differ_only_by_their_seed_start_with_equal_stores() {
     assert_eq!(first.store(), second.store(), "the store holds the seed");
 }
 
+/// ADR 0008, clause 5, spec 0006 S1: the equality of the store compares
+/// every field. The test above proves no seed in the store only through
+/// it: a field it skipped could hold the seed. No edit covers the map: it
+/// has no second constructor.
+#[test]
+fn two_stores_that_differ_by_one_field_differ() {
+    let world = World::skeleton(0);
+    let entity = world.awaited();
+    type Edit = fn(&mut Store, EntityId);
+    let edits: [(&str, Edit); 6] = [
+        ("issued id", |store, _| {
+            store.ids.issue();
+        }),
+        ("entity", |store, _| store.entities[0].waiting_time += 1),
+        ("scheduled entry", |store, entity| {
+            store.scheduler.schedule(Entry::Turn(entity), Time::new(50));
+        }),
+        ("draw count", |store, entity| {
+            store.draw_counts.push((entity, Purpose::Attack, 1));
+        }),
+        ("corpse", |store, entity| {
+            store.corpses.push((
+                0,
+                Corpse {
+                    entity,
+                    position: CHARACTER_START,
+                    died: death::Died::Character,
+                },
+            ));
+        }),
+        ("stranger", |store, entity| {
+            store.strangers.push(Stranger {
+                dead: entity,
+                id: entity,
+                first_recognized_corpse: 0,
+            });
+        }),
+    ];
+    for (field, edit) in edits {
+        let mut edited = world.store().clone();
+        edit(&mut edited, entity);
+        assert_ne!(&edited, world.store(), "the store compares no {field}");
+    }
+}
+
 #[test]
 #[should_panic(expected = "invariant violated")]
 fn an_entity_created_on_another_crashes() {
