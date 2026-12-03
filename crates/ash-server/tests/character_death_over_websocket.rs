@@ -111,10 +111,13 @@ fn replay() -> (World, EntityId, EntityId) {
     (world, first, second)
 }
 
-/// The rule of the test entry: while the world awaits `second`, it attacks
-/// west when that attack is offered, and waits otherwise.
+/// The rule of the test entry: while the world awaits `second`, or the last
+/// stranger that followed it (D6), that character attacks west when that
+/// attack is offered, and waits otherwise.
 fn drive_second(world: &mut World, second: EntityId) {
-    while world.awaited() == second {
+    while std::iter::successors(Some(second), |&character| world.stranger_of(character)).last()
+        == Some(world.awaited())
+    {
         let attack = SimAction::Attack(Direction::West);
         let offered = world.offers().iter().any(|offer| offer.action == attack);
         let action = if offered { attack } else { SimAction::Wait };
