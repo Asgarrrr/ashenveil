@@ -1,13 +1,15 @@
 //! The actions an entity can take, what they cost (R4 to R6), and the rule
 //! that resolves them (ADR 0001, F4).
 
+use alloc::vec::Vec;
+
 use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::Direction;
 use ash_core::time::ActionCost;
 
 use crate::combat;
 use crate::controller::Choice;
-use crate::effect::{Effect, Effects};
+use crate::effect::Effect;
 use crate::healing;
 use crate::intention;
 use crate::perception::{ChangeKind, Outcome, PerceivedChange, Perception};
@@ -78,16 +80,16 @@ pub(crate) fn offered<'p>(
 /// outcome reads the true `world` and cannot fail. The write of the choice
 /// comes first, with the changes of disposition it causes, then the effects
 /// of the action (ADR 0007, clause 3, C6). Every draw comes from `draws`,
-/// the handle of `actor`, and the effects carry it with the counts it
-/// consumed. A refusal writes nothing and draws nothing (ADR 0006, clause
-/// 6).
+/// the handle of `actor`. The world keeps the handle, so the counts it
+/// consumed reach `apply` whatever the rule returns (issue #98). A refusal
+/// writes nothing and draws nothing (ADR 0006, clause 6).
 pub(crate) fn resolve(
     world: &World,
     perception: &Perception<'_>,
     actor: EntityId,
     choice: Choice,
-    mut draws: Draws,
-) -> Result<Effects, Refused> {
+    draws: &mut Draws,
+) -> Result<Vec<Effect>, Refused> {
     let Choice { action, intention } = choice;
     // R2, R8: `EndTurn` ends the turn of the scheduler's next entity.
     if world.head().1 != Entry::Turn(actor) {
@@ -122,7 +124,7 @@ pub(crate) fn resolve(
                 }
             }
         }
-        Action::Attack(direction) => combat::attack(world, actor, direction, &mut draws),
+        Action::Attack(direction) => combat::attack(world, actor, direction, draws),
     };
     // R7: the effect happens now; the cost delays the actor's next turn.
     in_order.push(Effect::Perceive(PerceivedChange {
@@ -141,10 +143,7 @@ pub(crate) fn resolve(
     in_order.push(Effect::EndTurn {
         due: world.clock().after(cost),
     });
-    Ok(Effects {
-        in_order,
-        draws: Some(draws),
-    })
+    Ok(in_order)
 }
 
 #[cfg(test)]

@@ -94,8 +94,9 @@ fn apply_installs_every_index_a_handle_consumed_for_one_purpose() {
 }
 
 /// ADR 0006, clauses 4 and 5, issue #98: the world installs the counts of
-/// the handle it gives a turn, whatever the rule returns. A rule that draws
-/// and returns no handle must not leave its keys to a later turn.
+/// the handle it lends a turn, whatever the rule returns. A rule returns its
+/// effects alone, so it has no handle to drop and leave its keys to a
+/// later turn.
 #[test]
 fn a_turn_whose_rule_returns_no_handle_draws_no_key_twice() {
     let mut world = World::new(0, Speed::new(1));
@@ -108,12 +109,9 @@ fn a_turn_whose_rule_returns_no_handle_draws_no_key_twice() {
     let mut drawn = Vec::new();
     for subject in [character, creature, character] {
         world
-            .take_turn(subject, |_, mut draws| {
+            .take_turn(subject, |_, draws| {
                 drawn.push((subject, draws.next(Purpose::Attack)));
-                Ok(Effects {
-                    in_order: Vec::new(),
-                    draws: None,
-                })
+                Ok(Vec::new())
             })
             .expect("the rule refuses nothing");
     }
@@ -547,6 +545,7 @@ fn assert_bump(mut world: World, mover: EntityId, direction: Direction, target: 
     let controller = world.species(mover);
 
     let perception = Perception::whole_map(&world, mover);
+    let mut draws = world.draws_of(mover);
     let Ok(effects) = action::resolve(
         &world,
         &perception,
@@ -555,15 +554,11 @@ fn assert_bump(mut world: World, mover: EntityId, direction: Direction, target: 
             action: Action::Move(direction),
             intention: None,
         },
-        world.draws_of(mover),
+        &mut draws,
     ) else {
         panic!("{controller:?}: the rules refuse the move");
     };
 
-    let Some(draws) = &effects.draws else {
-        panic!("{controller:?}: the effects of the move carry no handle");
-    };
-    assert_eq!(draws.subject(), mover, "{controller:?}");
     // A move draws nothing: each range is empty and starts at the saved
     // count, as on a handle the world just gave.
     assert!(
@@ -572,7 +567,7 @@ fn assert_bump(mut world: World, mover: EntityId, direction: Direction, target: 
     );
     let mut changes = Vec::new();
     let mut ends = Vec::new();
-    for effect in effects.in_order {
+    for effect in effects {
         match effect {
             Effect::Perceive(change) => changes.push(change),
             Effect::EndTurn { due } => ends.push(due),

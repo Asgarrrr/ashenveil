@@ -517,12 +517,12 @@ impl World {
                         }
                         // One handle for the turn: the choice and the
                         // resolution draw from the same counts.
-                        let turn = self.take_turn(entity, |world, mut draws| {
+                        let turn = self.take_turn(entity, |world, draws| {
                             let perception = Perception::whole_map(world, entity);
                             let choice = controller::choose(
                                 &perception,
                                 &world.own_state(entity),
-                                &mut draws,
+                                draws,
                                 &world.offers_of(entity),
                             );
                             action::resolve(world, &perception, entity, choice, draws)
@@ -543,13 +543,21 @@ impl World {
     /// The turn of `entity`: `rule` resolves it with the draw handle of
     /// `entity`, and `apply` writes the effects it returns. A refusal writes
     /// nothing (ADR 0001, point 4).
+    ///
+    /// The world keeps the handle and lends it: a rule that held it could
+    /// draw, drop it, and leave its keys to be drawn again (ADR 0006,
+    /// clauses 4 and 5, issue #98).
     fn take_turn(
         &mut self,
         entity: EntityId,
-        rule: impl FnOnce(&Self, Draws) -> Result<Effects, Refused>,
+        rule: impl FnOnce(&Self, &mut Draws) -> Result<Vec<Effect>, Refused>,
     ) -> Result<(), Refused> {
-        let effects = rule(self, self.draws_of(entity))?;
-        self.apply(effects);
+        let mut draws = self.draws_of(entity);
+        let in_order = rule(self, &mut draws)?;
+        self.apply(Effects {
+            in_order,
+            draws: Some(draws),
+        });
         Ok(())
     }
 

@@ -37,7 +37,7 @@ fn a_refused_choice_writes_no_intention() {
         &perception,
         creature,
         choice,
-        Draws::of_unit_test(0, creature),
+        &mut Draws::of_unit_test(0, creature),
     );
 
     assert!(
@@ -64,6 +64,6 @@ fn an_entity_out_of_its_turn_crashes() {
             action: Action::Wait,
             intention: None,
         },
-        Draws::of_unit_test(0, other),
+        &mut Draws::of_unit_test(0, other),
     );
 }
