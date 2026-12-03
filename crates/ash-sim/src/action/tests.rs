@@ -1,9 +1,50 @@
-use ash_core::tile::TilePosition;
+use ash_core::tile::{Direction, TilePosition};
 
 use super::*;
 use crate::controller::Choice;
 use crate::controller::Controller;
+use crate::drive::Drive;
+use crate::intention::Intention;
 use crate::species::Species;
+
+/// ADR 0007, clause 3, spec 0005 S4: a refused choice writes nothing, its
+/// intention included. A being hostile by nature at its turn chooses a
+/// move into the wall west of it, with an intention toward the character.
+#[test]
+fn a_refused_choice_writes_no_intention() {
+    let mut world = World::new(0, Speed::new(1));
+    let character = world.awaited();
+    // Under a player's controller, the world awaits it at its turn.
+    let creature = world.create_entity(
+        Species::BeingHostileByNature.parameters(),
+        TilePosition { x: 1, y: 2, z: 0 },
+        Controller::Player,
+    );
+    world.submit(Action::Wait).expect("a wait is never refused");
+    assert_eq!(world.awaited(), creature);
+    let perception = Perception::whole_map(&world, creature);
+    let choice = Choice {
+        action: Action::Move(Direction::West),
+        intention: Some(Intention {
+            drive: Drive::AnswerAThreat,
+            target: character,
+            began: world.clock(),
+        }),
+    };
+
+    let resolved = resolve(
+        &world,
+        &perception,
+        creature,
+        choice,
+        world.draws_of(creature),
+    );
+
+    assert!(
+        matches!(resolved, Err(Refused)),
+        "the rules resolve a move into a wall"
+    );
+}
 
 #[test]
 #[should_panic(expected = "invariant violated")]
