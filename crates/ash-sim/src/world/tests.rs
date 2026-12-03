@@ -7,8 +7,9 @@ use crate::combat::Condition;
 use crate::controller::Choice;
 use crate::drive::Drive;
 use crate::healing;
+use crate::intention::Intention;
 use crate::perception::{Disposition, Outcome};
-use crate::regard::Regard;
+use crate::regard::{MemoryOfAHarm, Regard};
 
 /// The parameters of `species`, at speed `speed`, with a healing time
 /// of `healing_time` (C2).
@@ -34,10 +35,10 @@ fn first_strike_hits(seed: u64, attacker: EntityId) -> bool {
 /// drawn yet, so the world created from that seed would be the same.
 fn reseed(world: &mut World, wanted: impl Fn(u64) -> bool) {
     assert!(
-        world.draw_counts.is_empty(),
+        world.store().draw_counts.is_empty(),
         "the world drew before its seed"
     );
-    world.seed = Seed(
+    world.store.seed = Seed(
         (0..SEARCHED)
             .find(|&seed| wanted(seed))
             .unwrap_or_else(|| panic!("no seed below {SEARCHED} serves the test")),
@@ -68,7 +69,7 @@ fn a_handle_that_draws_a_consumed_key_crashes() {
 fn a_handle_that_skips_keys_crashes() {
     let mut world = World::new(0, Speed::new(1));
     let subject = world.awaited();
-    let mut ahead = Draws::new(world.seed.0, subject, |_| 1);
+    let mut ahead = Draws::new(world.store.seed.0, subject, |_| 1);
     ahead.next(Purpose::Attack);
     world.install(ahead);
 }
@@ -121,7 +122,7 @@ fn a_turn_whose_rule_returns_no_handle_draws_no_key_twice() {
     let key = |subject, index| {
         (
             subject,
-            draw::draw(world.seed.0, Purpose::Attack, subject, index),
+            draw::draw(world.store.seed.0, Purpose::Attack, subject, index),
         )
     };
     assert_eq!(
@@ -178,6 +179,16 @@ fn the_debug_form_of_a_world_shows_no_seed() {
     assert_eq!(shown(first), shown(second), "the seed shows");
 }
 
+/// ADR 0008, clauses 1 and 5: the store holds no seed, under any field
+/// name. The two worlds differ, so their seeds are compared somewhere: in
+/// the world, outside the store.
+#[test]
+fn two_worlds_that_differ_only_by_their_seed_start_with_equal_stores() {
+    let [first, second] = [World::skeleton(0), World::skeleton(1)];
+    assert_ne!(first, second, "the world compares no seed");
+    assert_eq!(first.store(), second.store(), "the store holds the seed");
+}
+
 #[test]
 #[should_panic(expected = "invariant violated")]
 fn an_entity_created_on_another_crashes() {
@@ -206,7 +217,7 @@ fn a_removed_entity_is_issued_but_not_embodied_and_stays_scheduled() {
             Controller::Simulation,
         )
     });
-    let scheduled = world.scheduler.clone();
+    let scheduled = world.store().scheduler.clone();
 
     world.apply(Effects {
         in_order: alloc::vec![Effect::Remove { entity: removed }],
@@ -220,7 +231,7 @@ fn a_removed_entity_is_issued_but_not_embodied_and_stays_scheduled() {
     let embodied: Vec<EntityId> = world.entities().collect();
     assert_eq!(embodied, [character, second, third]);
     // The entry outlives the embodiment: `advance` drops it later.
-    assert_eq!(world.scheduler, scheduled);
+    assert_eq!(world.store().scheduler, scheduled);
 }
 
 #[test]
@@ -260,7 +271,7 @@ fn a_passed_dead_entry_acts_nothing_and_leaves_one_entry_per_embodied_entity() {
     assert!(acted(wounded));
     assert!(!acted(dead));
     // From the next to act: the awaited character, then the creature.
-    let mut rest = world.scheduler.clone();
+    let mut rest = world.store().scheduler.clone();
     let scheduled: Vec<Entry> = core::iter::from_fn(|| rest.pop())
         .map(|(_, entry)| entry)
         .collect();
@@ -777,9 +788,12 @@ fn wait_of(world: &mut World, character: EntityId) -> Vec<PerceivedChange> {
     while world.awaited() != character {
         assert_eq!(world.submit(Action::Wait), Ok(()));
     }
-    let (seen, counts) = (world.perceived_changes.len(), world.draw_counts.clone());
+    let (seen, counts) = (
+        world.perceived_changes.len(),
+        world.store().draw_counts.clone(),
+    );
     assert_eq!(world.submit(Action::Wait), Ok(()));
-    assert_eq!(world.draw_counts, counts, "the wait drew");
+    assert_eq!(world.store().draw_counts, counts, "the wait drew");
     world.perceived_changes[seen..].to_vec()
 }
 
@@ -927,7 +941,10 @@ fn a_second_harm_by_one_species_leaves_one_memory_with_the_later_time() {
         remember(&mut world, creature, harm_by_a_character(time));
     }
 
-    assert_eq!(world.entity(creature).memories, [harm_by_a_character(20)]);
+    assert_eq!(
+        world.store().entity(creature).memories,
+        [harm_by_a_character(20)]
+    );
 }
 
 /// F6: the memories of a harm are saved world state. Two worlds that

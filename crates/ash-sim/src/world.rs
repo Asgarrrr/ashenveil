@@ -13,56 +13,16 @@ use crate::combat::Health;
 use crate::controller::{self, Choice, Controller};
 use crate::death::{self, Corpse};
 use crate::effect::{Effect, Effects};
-use crate::intention::Intention;
 use crate::map::{CHARACTER_START, HOSTILE_START, Map, NEUTRAL_START};
 use crate::own_state::OwnState;
 use crate::perception::{self, ChangeKind, PerceivedChange, Perception};
-use crate::regard::MemoryOfAHarm;
 use crate::scheduler::{Entry, Scheduler};
 use crate::species::{Parameters, Species};
 
 mod draws;
 pub(crate) use draws::Draws;
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Entity {
-    id: EntityId,
-    position: TilePosition,
-    controller: Controller,
-    /// C2, F6: its own copy of the parameters of its species, set at the
-    /// creation and never changed after it, its healing time included (H2).
-    parameters: Parameters,
-    health: Health,
-    /// H3, H4: the time units waited since the last hit point regained.
-    waiting_time: u64,
-    /// C11, F6: at most one memory of a harm per species, written by the
-    /// attacks it receives (C39).
-    memories: Vec<MemoryOfAHarm>,
-    /// C4, F6: what it is set on, written by its choice alone (C39).
-    intention: Option<Intention>,
-}
-
-/// D6, F6: the stranger of a dead character, as the world records it at
-/// the arrival.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Stranger {
-    dead: EntityId,
-    id: EntityId,
-    /// D4, D11: the rank of the first corpse the stranger recognizes: the
-    /// count of the corpses at its arrival. It perceived alive only the
-    /// entities of the later deaths.
-    first_recognized_corpse: u64,
-}
-
-/// F3: what a total lookup finds under an id the world issued. Never a bare
-/// absence.
-enum Lookup {
-    /// The entity is embodied in this world: its row in `entities`.
-    Embodied(usize),
-    /// The world issued the id, and no entity is embodied under it: the
-    /// entity died (A8).
-    NotEmbodied,
-}
+mod store;
+use store::{Entity, Lookup, Store, Stranger};
 
 /// R17: how many changes one world held at one moment, as that world
 /// issued it (`World::change_count`). The changes after it are those that
@@ -90,29 +50,8 @@ impl core::fmt::Debug for Seed {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct World {
-    map: Map,
-    /// F2: every id this world issued, to the living and to the dead.
-    ids: EntityIds,
-    /// The embodied entities, in creation order.
-    entities: Vec<Entity>,
-    /// Its next entry is the turn being played: the clock and the awaited
-    /// entity derive from it.
-    scheduler: Scheduler,
-    /// F6, ADR 0006: every draw of this world derives from it. No rule and
-    /// no controller reads it: they receive a handle (`draws_of`).
-    seed: Seed,
-    /// F6, ADR 0006, clause 3: the count of draws each subject consumed for
-    /// each purpose, its next index. A purpose a subject never drew for has
-    /// no entry: its count is zero.
-    draw_counts: Vec<(EntityId, Purpose, u64)>,
-    /// F6, D12: every corpse, each under its rank among the deaths of this
-    /// world. The rank is the explicit key of their order (ADR 0001, point
-    /// 5). It is the count of the earlier corpses: an effect that removes a
-    /// corpse needs a saved counter of deaths first.
-    corpses: Vec<(u64, Corpse)>,
-    /// F6, D6: the stranger of each dead character, in the order of the
-    /// arrivals.
-    strangers: Vec<Stranger>,
+    /// ADR 0008, clause 1: its saved state, without its seed.
+    store: Store,
     perceived_changes: Vec<PerceivedChange>,
     command_log: Vec<Action>,
 }
@@ -193,14 +132,16 @@ impl Setup {
     pub fn new(seed: u64, character_speed: Speed) -> Self {
         let mut setup = Self {
             world: World {
-                map: Map::skeleton(),
-                ids: EntityIds::default(),
-                entities: Vec::new(),
-                scheduler: Scheduler::default(),
-                seed: Seed(seed),
-                draw_counts: Vec::new(),
-                corpses: Vec::new(),
-                strangers: Vec::new(),
+                store: Store {
+                    map: Map::skeleton(),
+                    ids: EntityIds::default(),
+                    entities: Vec::new(),
+                    scheduler: Scheduler::default(),
+                    seed: Seed(seed),
+                    draw_counts: Vec::new(),
+                    corpses: Vec::new(),
+                    strangers: Vec::new(),
+                },
                 perceived_changes: Vec::new(),
                 command_log: Vec::new(),
             },
@@ -270,7 +211,7 @@ impl World {
         position: TilePosition,
         controller: Controller,
     ) -> EntityId {
-        if self.map.terrain(position) != Terrain::Floor || self.occupant(position).is_some() {
+        if self.map().terrain(position) != Terrain::Floor || self.occupant(position).is_some() {
             ash_core::invariant!("no entity can be created on {position:?}");
         }
         self.apply(Effects {
@@ -288,20 +229,20 @@ impl World {
         }
     }
 
+    /// ADR 0008, clause 1: the saved state of this world, without its seed.
+    pub(crate) fn store(&self) -> &Store {
+        &self.store
+    }
+
     /// The time of the turn being played (R1).
     pub fn clock(&self) -> Time {
-        self.head().0
+        self.store().clock()
     }
 
     /// The character whose controller the world waits for. Time stops until
     /// it acts (R2).
     pub fn awaited(&self) -> EntityId {
-        match self.head().1 {
-            Entry::Turn(character) => character,
-            Entry::Arrival { dead } => {
-                ash_core::invariant!("the arrival after {dead:?} is awaited")
-            }
-        }
+        self.store().awaited()
     }
 
     /// The offers of the awaited character (R9). A move the rules would
@@ -324,57 +265,49 @@ impl World {
 
     /// The map, which every character perceives whole (R16).
     pub(crate) fn map(&self) -> &Map {
-        &self.map
+        self.store().map()
     }
 
     /// The number of tiles in each row of the terrain.
     pub(crate) fn terrain_width(&self) -> u32 {
-        self.map.width()
+        self.store().terrain_width()
     }
 
     /// Every tile of level 0, row by row from the north, each row from the
     /// west. Under whole-map perception (R16), every character perceives it.
     pub(crate) fn terrain(&self) -> &[Terrain] {
-        self.map.tiles()
+        self.store().terrain()
     }
 
     /// Every embodied entity, in creation order. Under whole-map perception
     /// (R16), every character perceives each of them.
     pub(crate) fn entities(&self) -> impl Iterator<Item = EntityId> + '_ {
-        self.entities.iter().map(|entity| entity.id)
+        self.store().entities()
     }
 
     /// Every corpse, in the order of the deaths (D2). Under whole-map
     /// perception (R16), every character perceives each of them (D4).
     pub(crate) fn corpses(&self) -> Vec<Corpse> {
-        let mut ranked = self.corpses.clone();
-        ranked.sort_unstable_by_key(|&(rank, _)| rank);
-        ranked.into_iter().map(|(_, corpse)| corpse).collect()
+        self.store().corpses()
     }
 
     /// Where `entity`, which is embodied, stands. Under whole-map perception
     /// (R16), every character perceives it.
     pub fn position(&self, entity: EntityId) -> TilePosition {
-        self.entity(entity).position
+        self.store().position(entity)
     }
 
     /// D6, F3: the stranger that follows `entity`, a dead character. `None`
     /// for an entity that lives, and for a dead creature. An id this world
     /// never issued crashes through `invariant!`.
     pub fn stranger_of(&self, entity: EntityId) -> Option<EntityId> {
-        if !self.ids.has_issued(entity) {
-            ash_core::invariant!("this world never issued {entity:?}");
-        }
-        self.strangers
-            .iter()
-            .find(|stranger| stranger.dead == entity)
-            .map(|stranger| stranger.id)
+        self.store().stranger_of(entity)
     }
 
     /// F3: whether `entity` is embodied in this world. An id this world
     /// never issued crashes through `invariant!`.
     pub fn is_embodied(&self, entity: EntityId) -> bool {
-        matches!(self.lookup(entity), Lookup::Embodied(_))
+        self.store().is_embodied(entity)
     }
 
     /// The awaited character takes `action`, then time runs to the next
@@ -435,7 +368,7 @@ impl World {
         character: EntityId,
         earlier: ChangeCount,
     ) -> impl Iterator<Item = PerceivedChange> + '_ {
-        if !self.ids.has_issued(character) {
+        if !self.store.ids.has_issued(character) {
             ash_core::invariant!("this world never issued {character:?}");
         }
         let Some(later) = self.perceived_changes.get(earlier.0..) else {
@@ -469,26 +402,20 @@ impl World {
     /// recorded at its arrival. `None` for a character that no death
     /// created: it recognizes every corpse.
     pub(crate) fn first_recognized_corpse(&self, character: EntityId) -> Option<u64> {
-        self.strangers
-            .iter()
-            .find(|stranger| stranger.id == character)
-            .map(|stranger| stranger.first_recognized_corpse)
+        self.store().first_recognized_corpse(character)
     }
 
     /// The count of draws `subject` consumed for `purpose`, its next index:
     /// test and replay evidence (ADR 0006, clause 3).
     pub fn draw_count(&self, subject: EntityId, purpose: Purpose) -> u64 {
-        self.draw_counts
-            .iter()
-            .find(|&&(drawer, drawn, _)| drawer == subject && drawn == purpose)
-            .map_or(0, |&(.., count)| count)
+        self.store().draw_count(subject, purpose)
     }
 
     /// The draw handle of `subject`, from its saved counts (ADR 0006,
     /// clause 5). Private: a rule holds the world, and a second handle of
     /// its own subject would let it read a draw before it consumes it.
     fn draws_of(&self, subject: EntityId) -> Draws {
-        Draws::new(self.seed.0, subject, |purpose| {
+        Draws::new(self.store.seed.0, subject, |purpose| {
             self.draw_count(subject, purpose)
         })
     }
@@ -510,10 +437,11 @@ impl World {
     /// effects, so no entry the loop runs can break it.
     fn advance(&mut self) {
         let character_embodied = self
+            .store
             .entities
             .iter()
             .any(|entity| entity.controller == Controller::Player);
-        if !character_embodied && !self.scheduler.has_pending_arrival() {
+        if !character_embodied && !self.store.scheduler.has_pending_arrival() {
             ash_core::invariant!("no character is embodied and no arrival is pending");
         }
         loop {
@@ -528,7 +456,7 @@ impl World {
                         draws: None,
                     },
                     Lookup::Embodied(row) => {
-                        let controller = self.entities[row].controller;
+                        let controller = self.store.entities[row].controller;
                         if controller == Controller::Player {
                             return;
                         }
@@ -593,18 +521,18 @@ impl World {
                 Effect::Place { entity, position } => self.entity_mut(entity).position = position,
                 Effect::Perceive(change) => self.perceived_changes.push(change),
                 Effect::EndTurn { due } => {
-                    let Some((_, Entry::Turn(entity))) = self.scheduler.pop() else {
+                    let Some((_, Entry::Turn(entity))) = self.store.scheduler.pop() else {
                         ash_core::invariant!("no turn is being played")
                     };
-                    self.scheduler.schedule(Entry::Turn(entity), due);
+                    self.store.scheduler.schedule(Entry::Turn(entity), due);
                 }
                 Effect::Unschedule => {
-                    if self.scheduler.pop().is_none() {
+                    if self.store.scheduler.pop().is_none() {
                         ash_core::invariant!("no entity is scheduled");
                     }
                 }
                 Effect::ScheduleArrival { dead, due } => {
-                    self.scheduler.schedule(Entry::Arrival { dead }, due);
+                    self.store.scheduler.schedule(Entry::Arrival { dead }, due);
                 }
                 Effect::Damage { entity, health } => self.entity_mut(entity).health = health,
                 Effect::Wait {
@@ -626,24 +554,28 @@ impl World {
                     self.entity_mut(entity).intention = intention;
                 }
                 Effect::Remove { entity } => {
-                    let row = self.row(entity);
-                    self.entities.remove(row);
+                    let row = self.store.row(entity);
+                    self.store.entities.remove(row);
                 }
                 Effect::LeaveCorpse(corpse) => {
-                    let Ok(rank) = u64::try_from(self.corpses.len()) else {
+                    let Ok(rank) = u64::try_from(self.store.corpses.len()) else {
                         ash_core::invariant!("the deaths of this world outnumber a rank")
                     };
-                    self.corpses.push((rank, corpse));
+                    self.store.corpses.push((rank, corpse));
                 }
                 Effect::Create {
                     parameters,
                     position,
                     controller,
                 } => {
-                    let id = self.ids.issue();
+                    let id = self.store.ids.issue();
                     // The first entity has no turn to join: the world begins
                     // at time zero.
-                    let now = self.scheduler.head().map_or(Time::ZERO, |(due, _)| due);
+                    let now = self
+                        .store
+                        .scheduler
+                        .head()
+                        .map_or(Time::ZERO, |(due, _)| due);
                     self.embody(
                         Entity {
                             id,
@@ -664,7 +596,7 @@ impl World {
                     parameters,
                     position,
                 } => {
-                    let id = self.ids.issue();
+                    let id = self.store.ids.issue();
                     self.embody(
                         Entity {
                             id,
@@ -680,10 +612,11 @@ impl World {
                     );
                     // D11: the corpses of the later deaths take the ranks
                     // from the count of the corpses now.
-                    let Ok(first_recognized_corpse) = u64::try_from(self.corpses.len()) else {
+                    let Ok(first_recognized_corpse) = u64::try_from(self.store.corpses.len())
+                    else {
                         ash_core::invariant!("the deaths of this world outnumber a rank")
                     };
-                    self.strangers.push(Stranger {
+                    self.store.strangers.push(Stranger {
                         dead,
                         id,
                         first_recognized_corpse,
@@ -713,6 +646,7 @@ impl World {
                 continue;
             }
             let saved = self
+                .store
                 .draw_counts
                 .iter_mut()
                 .find(|(drawer, drawn, _)| *drawer == subject && *drawn == purpose)
@@ -725,7 +659,10 @@ impl World {
             }
             match saved {
                 Some(count) => *count = consumed.end,
-                None => self.draw_counts.push((subject, purpose, consumed.end)),
+                None => self
+                    .store
+                    .draw_counts
+                    .push((subject, purpose, consumed.end)),
             }
         }
     }
@@ -733,34 +670,28 @@ impl World {
     /// Embodies `entity`, due at `due`, after every entry already due then
     /// (R8, D9).
     fn embody(&mut self, entity: Entity, due: Time) {
-        self.scheduler.schedule(Entry::Turn(entity.id), due);
-        self.entities.push(entity);
+        self.store.scheduler.schedule(Entry::Turn(entity.id), due);
+        self.store.entities.push(entity);
     }
 
     /// The scheduler's next entry, with its due time: the turn being
     /// played, or an arrival that comes now.
     pub(crate) fn head(&self) -> (Time, Entry) {
-        match self.scheduler.head() {
-            Some(head) => head,
-            None => ash_core::invariant!("no entity is scheduled"),
-        }
+        self.store().head()
     }
 
     /// The entity standing at `position`, if any.
     pub(crate) fn occupant(&self, position: TilePosition) -> Option<EntityId> {
-        self.entities
-            .iter()
-            .find(|entity| entity.position == position)
-            .map(|entity| entity.id)
+        self.store().occupant(position)
     }
 
     pub(crate) fn speed(&self, entity: EntityId) -> Speed {
-        self.entity(entity).parameters.speed
+        self.store().speed(entity)
     }
 
     /// The species of `entity` (C2).
     pub(crate) fn species(&self, entity: EntityId) -> Species {
-        self.entity(entity).parameters.species
+        self.store().species(entity)
     }
 
     /// The own state of `entity`, the third input of its controller (ADR
@@ -768,55 +699,36 @@ impl World {
     /// whole-map perception reads that of another entity to derive its
     /// disposition (C5).
     pub(crate) fn own_state(&self, entity: EntityId) -> OwnState<'_> {
-        let entity = self.entity(entity);
-        OwnState::new(&entity.parameters, &entity.memories, entity.intention)
+        self.store().own_state(entity)
     }
 
     /// The hit points of `entity` (A7). Only its own controller may learn
     /// them (R18).
     pub(crate) fn health(&self, entity: EntityId) -> Health {
-        self.entity(entity).health
+        self.store().health(entity)
     }
 
     /// The healing time of `entity` (H2). Only its own controller may learn
     /// it (H7).
     pub(crate) fn healing_time(&self, entity: EntityId) -> NonZeroU64 {
-        self.entity(entity).parameters.healing_time
+        self.store().healing_time(entity)
     }
 
     /// The waiting time of `entity` (H4). Only its own controller may learn
     /// it (H7).
     pub(crate) fn waiting_time(&self, entity: EntityId) -> u64 {
-        self.entity(entity).waiting_time
+        self.store().waiting_time(entity)
     }
 
     /// F3: the total lookup. An id this world never issued crashes through
     /// `invariant!`.
     fn lookup(&self, entity: EntityId) -> Lookup {
-        let embodied = |candidate: &Entity| candidate.id == entity;
-        match self.entities.iter().position(embodied) {
-            Some(row) => Lookup::Embodied(row),
-            None if self.ids.has_issued(entity) => Lookup::NotEmbodied,
-            None => ash_core::invariant!("this world never issued {entity:?}"),
-        }
-    }
-
-    /// The row of `entity`, which is embodied: a rule names only entities it
-    /// perceives or the one whose turn it is.
-    fn row(&self, entity: EntityId) -> usize {
-        match self.lookup(entity) {
-            Lookup::Embodied(row) => row,
-            Lookup::NotEmbodied => ash_core::invariant!("{entity:?} is not embodied"),
-        }
-    }
-
-    fn entity(&self, entity: EntityId) -> &Entity {
-        &self.entities[self.row(entity)]
+        self.store().lookup(entity)
     }
 
     fn entity_mut(&mut self, entity: EntityId) -> &mut Entity {
-        let row = self.row(entity);
-        &mut self.entities[row]
+        let row = self.store.row(entity);
+        &mut self.store.entities[row]
     }
 }
 
