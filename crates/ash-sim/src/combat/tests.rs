@@ -204,3 +204,26 @@ fn seed_leaving(attacker: EntityId, remainder: u64) -> u64 {
         })
         .unwrap_or_else(|| panic!("no seed below 10 000 leaves {remainder}"))
 }
+
+/// A3: the rules never allow an attack past a wall corner, so one that
+/// reaches `attack` is a crash, not a strike (#37). The walls at (5, 2)
+/// and (6, 3) meet between the two tiles.
+#[test]
+#[should_panic(expected = "which is not adjacent")]
+fn an_attack_past_a_wall_corner_crashes() {
+    let mut world = World::new(0, Speed::new(1));
+    let at = |x, y| TilePosition { x, y, z: 0 };
+    let attacker = world.create_entity(
+        Species::Character.parameters(),
+        at(5, 3),
+        Controller::Player,
+    );
+    world.create_entity(
+        Species::NeutralCreature.parameters(),
+        at(6, 2),
+        Controller::Simulation,
+    );
+    let mut draws = Draws::of_unit_test(0, attacker);
+
+    let _ = attack(&world, attacker, Direction::NorthEast, &mut draws);
+}

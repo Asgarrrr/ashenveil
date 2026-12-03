@@ -77,7 +77,7 @@ pub(crate) fn answer_a_threat(
     if kept.is_some() {
         return kept;
     }
-    let target = nearest_threat(perception, own_state, draws, offers, critical.enter)?;
+    let target = nearest_threat(perception, own_state, draws, critical.enter)?;
     let Some(action) = act_on(perception, draws, offers, target, critical.enter) else {
         ash_core::invariant!(
             "{:?} chose {target:?} outside its critical zone",
@@ -95,14 +95,12 @@ pub(crate) fn answer_a_threat(
 }
 
 /// C25, C27: the sensed threat nearest to the viewer in its critical zone
-/// at `enter`; among equals a draw for the purpose target picks. A threat
-/// the viewer can attack is in the zone, whatever the count of moves.
-/// `None` with no threat in the zone.
+/// at `enter`; among equals a draw for the purpose target picks. `None`
+/// with no threat in the zone.
 fn nearest_threat(
     perception: &Perception<'_>,
     own_state: &OwnState<'_>,
     draws: &mut Draws,
-    offers: &[Offer],
     enter: u32,
 ) -> Option<EntityId> {
     let viewer = perception.viewer();
@@ -114,7 +112,7 @@ fn nearest_threat(
     let from = perception.position(viewer);
     let floor = |tile: TilePosition| from.x.abs_diff(tile.x).max(from.y.abs_diff(tile.y));
     let mut near = None;
-    let mut threats: Vec<(EntityId, Option<u32>)> = Vec::new();
+    let mut threats: Vec<(EntityId, u32)> = Vec::new();
     for entity in perception.entities() {
         if entity == viewer || own_state.regard(perception.species(entity)) != Regard::Threat {
             continue;
@@ -123,24 +121,14 @@ fn nearest_threat(
         let moves = (floor(tile) <= enter)
             .then(|| near.get_or_insert_with(|| perception.map().moves_within(from, enter)))
             .and_then(|near| moves_to(near, tile));
-        if moves.is_some() || attack_on(perception, offers, entity).is_some() {
+        if let Some(moves) = moves {
             threats.push((entity, moves));
         }
     }
-    let mut nearest = threats.iter().filter_map(|&(_, moves)| moves).min();
-    // A threat with no count is in the zone by an attack alone, past
-    // `enter` moves: any threat with a count is nearer. Only several such
-    // threats, with none nearer, need the counts of the whole map.
-    if nearest.is_none() && threats.len() > 1 {
-        let all = perception.map().moves_from(from);
-        for (threat, moves) in &mut threats {
-            *moves = moves_to(&all, perception.position(*threat));
-        }
-        nearest = threats.iter().filter_map(|&(_, moves)| moves).min();
-    }
+    let nearest = threats.iter().map(|&(_, moves)| moves).min();
     let nearest = threats
         .iter()
-        .filter(|&&(_, moves)| moves == nearest)
+        .filter(|&&(_, moves)| Some(moves) == nearest)
         .map(|&(threat, _)| threat);
     drive::pick_evenly(draws, Purpose::Target, nearest)
 }
@@ -167,8 +155,10 @@ fn attack_on(perception: &Perception<'_>, offers: &[Offer], target: EntityId) ->
 /// critical zone at `value`: the offered attack on it, or one offered move
 /// along a shortest path to it, entities ignored. A draw for the purpose
 /// step picks among several moves. `None` when `target` stands outside the
-/// zone: nothing is drawn. A target the viewer can attack is in the zone,
-/// whatever the count of moves.
+/// zone: nothing is drawn. A target the viewer can attack is adjacent, one
+/// move away (A3). An intention forms only toward a target at 1 move or
+/// more within the enter value, so `value` is at least 1 and the attack
+/// needs no walk.
 ///
 /// Moves are symmetric (R11), so the moves counted from the target's tile
 /// are those to it. One walk, which stops at `value` moves, gives the count

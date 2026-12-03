@@ -139,6 +139,37 @@ fn an_adjacent_entity_can_be_attacked_for_100() {
 }
 
 #[test]
+fn an_entity_past_a_single_wall_corner_cannot_be_attacked_either_way() {
+    // A3, R11: (5, 2) is a wall and (4, 1) is floor. No move joins (4, 2)
+    // and (5, 1), so they are not adjacent, in either direction (#37).
+    for (from, direction, to) in [
+        (at(4, 2), Direction::NorthEast, at(5, 1)),
+        (at(5, 1), Direction::SouthWest, at(4, 2)),
+    ] {
+        let mut world = Setup::new(SEED, Speed::new(1));
+        let attacker =
+            world.create_entity(Species::Character.parameters(), from, Controller::Player);
+        world.create_entity(
+            Species::NeutralCreature.parameters(),
+            to,
+            Controller::Simulation,
+        );
+        let mut world = world.start();
+        world.submit(Action::Wait).expect("a wait is never refused");
+        assert_eq!(world.awaited(), attacker);
+        let before = world.clone();
+
+        assert_eq!(offered_attack(&world), None, "{direction:?}");
+        assert_eq!(
+            world.submit(Action::Attack(direction)),
+            Err(Refused),
+            "{direction:?}"
+        );
+        assert_eq!(world, before, "{direction:?}");
+    }
+}
+
+#[test]
 fn an_attacker_of_speed_2_pays_50() {
     // A5: the base cost of 100 is divided by the attacker's speed.
     let mut world = Setup::new(SEED, Speed::new(2));
