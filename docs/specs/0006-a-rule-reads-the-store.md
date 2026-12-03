@@ -295,21 +295,31 @@ Counts, measured on `0977c9c`:
 - Behavior: `cargo xtask verify` fails under the label `files` on three
   rules. Each rule ignores `//` comments and compares whole identifiers.
   - **No world.** No `.rs` file under `crates/ash-sim/src/` names `World`
-    or imports `world::*`. Exempt: `world.rs` and every file named
-    `tests.rs`. A new module is covered
+    or imports `world::*`. No `.rs` file under `crates/ash-sim/src/world/`
+    imports `super::*`: in a child of `world`, that import brings `World`
+    without naming it. A glob inside braces, such as
+    `use crate::world::{self, *};`, is a glob import. Exempt: `world.rs`
+    and every file named `tests.rs`. A new module is covered
     without an edit of the check. Today this covers the five rule modules
     (`action`, `combat`, `death`, `healing`, `intention`), the
     controllers (`controller`, `drive`), everything a rule receives
     (`perception`, `own_state`, `world/store`, `world/draws`), and
     `effect`, `map`, `regard`, `scheduler` and `species`.
-  - **Nothing of the world in the store.** `world/store.rs` names none of
-    `Seed`, `seed`, `Draws`, `draws_of`, `PerceivedChange`,
-    `perceived_changes`, `ChangeCount`, `command_log` and `Action`, and
-    imports no `super::*`. The command log is a list of `Action`, so a log
-    under another name is refused too. A later saved field that needs one
-    of these names amends this list.
+  - **Nothing of the world in the store.** `world/store.rs` and every
+    `.rs` file under `world/store/` name none of `Seed`, `seed`, `Draws`,
+    `draws_of`, `PerceivedChange`, `perceived_changes`, `ChangeCount`,
+    `command_log`, `Action`, `Choice` and `Offer`, and import no
+    `super::*`. The command log is a list of `Action`, and a `Choice` or
+    an `Offer` holds an `Action`, so a log under another name or of
+    another of these types is refused too. A later saved field that needs
+    one of these names amends this list.
   - **A draw only by consumption.** `world/draws.rs` calls `draw(` once,
-    in `Draws::next`, which consumes its index.
+    in `Draws::next`, which consumes its index. The check reads "in
+    `Draws::next`" as: the last `fn` before the call is `next`, and the
+    last `impl` before the call names `Draws`.
+  - A crate `ash-sim` with no `world/store.rs` or no `world/draws.rs`
+    fails the label `files` with an I/O error that names the file: a
+    renamed file does not escape its rule.
 - Invariants:
   - The real repository passes the check.
   - The check is textual. It catches the easy mistake, not code built to
@@ -322,13 +332,20 @@ Counts, measured on `0977c9c`:
   - `World` named in `combat.rs` fails, with the path.
   - `World` named in a new module file, `crates/ash-sim/src/forecast.rs`,
     fails.
-  - `use crate::world::*;` in a rule module fails.
+  - `use crate::world::*;` in a rule module fails. So does
+    `use crate::world::{self, *};`.
+  - `use super::*;` in `world/draws.rs` fails.
+  - `World` named in `crates/ash-sim/src/target/aim.rs` fails: the check
+    skips no directory of the source.
   - `World` in a `//` comment, in a `tests.rs` file, in `world.rs`, or in
     an identifier such as `HostedWorld`, passes.
   - Each name of the store list, appended to `world/store.rs`, fails, one
     case per name.
-  - `use super::*;` in `world/store.rs` fails.
-  - A second call of `draw(` in `world/draws.rs` fails.
+  - `use super::*;` in `world/store.rs` fails. So does
+    `use super::{draws, *};`.
+  - A list of `Action` in a new file `world/store/history.rs` fails.
+  - A second call of `draw(` in `world/draws.rs` fails. So does no
+    call, and so does the only call in `next` of another type.
 
 ### The guard of each prohibition of ADR 0008, clause 4
 
@@ -336,7 +353,7 @@ Counts, measured on `0977c9c`:
 |---|---|
 | From the store, a rule reaches no world. | S3 "No world"; S2b probes `a_rule_receives_the_store_and_no_world` and `a_rule_cannot_run_a_copy_of_the_world_ahead` (`expected World, found Store`). |
 | No seed. | S1 unit test of equal stores, for any field name; S3 store list (`Seed`, `seed`); S2b probe (field `seed`). |
-| No command log. | S3 store list (`command_log`, `Action`); S2b probe (`command_log()`). |
+| No command log. | S3 store list (`command_log`, `Action`, `Choice`, `Offer`); S2b probe (`command_log()`). |
 | No perceived change. | S3 store list (`PerceivedChange`, `perceived_changes`, `ChangeCount`); S2b probe (`perceived_changes()`). |
 | Nothing a rule can reach runs a turn of its world. | A turn runs only through `&mut World`. S3 "No world" keeps the world out of every module a rule reaches; S2b probe (`submit`). |
 | Nothing a rule can reach gives a draw of its world that the rule has not consumed. | The store holds no seed (row 2). S3 store list (`Draws`, `draws_of`); S3 "A draw only by consumption"; S2b guard `a_rule_cannot_build_a_draw_handle`. |
@@ -428,3 +445,28 @@ Merging it is the human's approval of the batch.
    species check of `combat::move_attacks` (A13) for a creature that
    moves into a creature hostile toward it. A separate pull request adds
    the test.
+
+### S3 — 2026-12-03, with the decisions of the human, before delivery
+
+The review and the mutation pass of #123 found forms the first text of
+S3 let through. The S3 section above holds the text as amended.
+
+1. Confirmed by the human, 2026-12-03. A child of `world` that imports
+   `super::*` gets `World` without naming it. Rule "No world" refuses
+   that import in every file under `world/`.
+2. Confirmed by the human, 2026-12-03. The store list covered
+   `world/store.rs` alone: a list of `Action` in a child module
+   `world/store/history.rs` passed. The store rule covers every file
+   under `world/store/` too.
+3. Confirmed by the human, 2026-12-03. A `Choice` and an `Offer` hold an
+   `Action`: a store field `Vec<Choice>` is a command log that names no
+   `Action`. The store list gains `Choice` and `Offer`.
+4. No contract change, the first text already asked for it: a glob
+   inside braces is a glob import; "in `Draws::next`" means `next` of
+   `impl Draws`; no call of `draw(` fails as two calls do; a directory
+   named `target` under the source is checked, where the shared walk of
+   `verify` skips it.
+5. Declined by the human, 2026-12-03, and left as known limits: a
+   production module in a file named `tests.rs` is exempt; a `#[path]`
+   attribute reaches a file outside the source. Both are code built to
+   hide the mistake.
