@@ -474,7 +474,10 @@ fn a_glob_after_a_nested_group_in_a_braced_import_fails() {
 #[test]
 fn a_glob_of_a_child_module_in_a_braced_import_passes() {
     let repo = sim_source();
-    repo.append(COMBAT, "use crate::world::{store::*, Store};\n");
+    repo.append(
+        COMBAT,
+        "use crate::world::{store::*, Store};\nuse crate::world::{store::{*}};\n",
+    );
     assert_eq!(violations(&repo), Vec::new());
 }
 

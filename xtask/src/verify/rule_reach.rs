@@ -59,15 +59,16 @@ pub fn check(root: &Path) -> io::Result<Vec<Violation>> {
         let mut problems = world_problems(&code);
         if path.starts_with(WORLD_CHILDREN) && imports_all_of(&code, "super") {
             problems.push(
-                "imports `super::*` in a child of `world`, which brings `World` into scope \
-                 (ADR 0008, clause 4); import each item by name"
+                "imports `super::*` under `world/`: a child of `world` imports each item \
+                 by name (spec 0006 S3)"
                     .into(),
             );
         }
         report(&file, problems);
     }
-    // No existence check: a missing source, store or handle file fails the
-    // label `files` with an I/O error that names it; it escapes no rule.
+    // No existence check: a missing store or handle file fails the label
+    // `files` with an I/O error that names it; it escapes no rule. Without
+    // `src`, that error names `world/store.rs`.
     let mut store_files = vec![root.join(STORE)];
     store_files.extend(
         rust_files(&root.join(STORE_CHILDREN))?
@@ -108,7 +109,7 @@ fn store_problems(code: &str) -> Vec<String> {
         .map(|name| {
             format!(
                 "names `{name}`: the store holds nothing of the world (ADR 0008, clause 4); \
-                 a saved field that needs this name amends the list of spec 0006 S3"
+                 remove it, or amend the list of spec 0006 S3 for a saved field that needs it"
             )
         })
         .collect()
@@ -123,6 +124,11 @@ fn draw_problems(code: &str) -> Vec<String> {
         .collect();
     match calls.as_slice() {
         [only] if in_draws_next(code, *only) => Vec::new(),
+        [] => vec![
+            "calls `draw(` nowhere: `Draws::next` draws once and consumes its index; \
+             call it there"
+                .into(),
+        ],
         [_] => vec![
             "calls `draw(` outside `Draws::next`, which consumes its index; \
              draw only in `Draws::next`"
@@ -182,7 +188,9 @@ fn imports_all_of(code: &str, module: &str) -> bool {
     })
 }
 
-/// Whether `rest` starts with `::` and a brace group that holds a `*`.
+/// Whether `rest` starts with `::` and a brace group that holds a `*` of
+/// its own: an item of the group, after `{` or `,`. In `{store::*}` and
+/// `{store::{*}}` the `*` belongs to `store`.
 fn braced_glob(rest: &str) -> bool {
     let Some(group) = rest
         .trim_start()
@@ -192,14 +200,16 @@ fn braced_glob(rest: &str) -> bool {
         return false;
     };
     let mut depth = 1_usize;
-    for c in group.chars() {
+    let mut previous = '{';
+    for c in group.chars().filter(|c| !c.is_whitespace()) {
         match c {
             '{' => depth += 1,
             '}' if depth == 1 => return false,
             '}' => depth -= 1,
-            '*' => return true,
+            '*' if depth == 1 && matches!(previous, '{' | ',') => return true,
             _ => {}
         }
+        previous = c;
     }
     false
 }
@@ -231,10 +241,42 @@ fn followed_by(rest: &str, tokens: &[&str]) -> bool {
     true
 }
 
-/// Whether `offset` lies in `fn next` of `impl Draws`.
+/// Whether `offset` lies in `fn next` of the inherent `impl Draws`.
+/// Textual: a `fn next` nested in another function, or a free `fn next`
+/// placed after the impls, fools it.
 fn in_draws_next(code: &str, offset: usize) -> bool {
     enclosing_function(code, offset) == Some("next")
-        && enclosing_impl(code, offset).is_some_and(|header| names(header, "Draws"))
+        && enclosing_impl(code, offset).is_some_and(|header| is_inherent_impl_of(header, "Draws"))
+}
+
+/// Whether `header` opens the inherent impl of `self_type`: its first
+/// identifier after the optional generics `<...>` is `self_type`. A trait
+/// impl starts with its trait, as in `Display for Draws`.
+fn is_inherent_impl_of(header: &str, self_type: &str) -> bool {
+    let mut rest = header.trim_start();
+    if rest.starts_with('<') {
+        let mut depth = 0_usize;
+        let close = rest.char_indices().find_map(|(at, c)| {
+            match c {
+                '<' => depth += 1,
+                '>' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return Some(at);
+                    }
+                }
+                _ => {}
+            }
+            None
+        });
+        let Some(close) = close else {
+            return false;
+        };
+        rest = &rest[close + 1..];
+    }
+    identifiers(rest)
+        .next()
+        .is_some_and(|(.., name)| name == self_type)
 }
 
 /// The name of the last `fn` declared before `offset`. A `fn` followed by
