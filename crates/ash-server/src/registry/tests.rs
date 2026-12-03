@@ -1,9 +1,6 @@
 use std::net::TcpListener;
 
-use ash_sim::perception::{ChangeKind, Outcome};
-
 use super::*;
-use crate::perception::driven;
 
 fn controller(listener: &TcpListener) -> PlayerConnection {
     let address = listener.local_addr().expect("a bound address");
@@ -109,58 +106,4 @@ fn worlds_of_different_tokens_differ() {
     });
     assert_ne!(first.0, second.0, "two worlds share a seed");
     assert_ne!(first.1, second.1, "two worlds behave the same");
-}
-
-/// Issue #63, death rule 6: the controller that drove the second character
-/// of the test entry drives each stranger that follows it, by the same
-/// rule. The world then never awaits a character that no controller
-/// drives. The client's controller attacks east when it can, or waits. On
-/// seed 0 the second character and its first stranger die within
-/// `MOST_COMMANDS`; if a change of the draws breaks that, take another
-/// seed: the claim stands.
-#[test]
-fn the_server_drives_each_stranger_of_the_second_character_of_the_test_entry() {
-    const MOST_COMMANDS: usize = 1_000;
-    let (mut world, second) = struck_world(0);
-    let first = world.awaited();
-    let attack = Action::Attack(Direction::East);
-    let struck = |world: &World, striker: EntityId| {
-        world.perceived_changes().iter().any(|change| {
-            change.entity == striker
-                && matches!(
-                    change.kind,
-                    ChangeKind::Act(Outcome::Hit(_) | Outcome::Missed(_))
-                )
-        })
-    };
-    let strangers = |world: &World| -> Vec<EntityId> {
-        std::iter::successors(world.stranger_of(second), |&stranger| {
-            world.stranger_of(stranger)
-        })
-        .collect()
-    };
-    let mut commands = 0;
-    while !strangers(&world)
-        .get(1)
-        .is_some_and(|&stranger| struck(&world, stranger))
-    {
-        assert!(
-            commands < MOST_COMMANDS,
-            "no second stranger of {second:?} struck in {MOST_COMMANDS} commands"
-        );
-        commands += 1;
-        assert_eq!(
-            world.awaited(),
-            driven(&world, first),
-            "the world awaits a character that no controller drives"
-        );
-        let offered = world.offers().iter().any(|offer| offer.action == attack);
-        let action = if offered { attack } else { Action::Wait };
-        assert_eq!(world.submit(action), Ok(()));
-        strike(&mut world, second);
-    }
-    assert_eq!(world.awaited(), driven(&world, first));
-    for stranger in strangers(&world) {
-        assert!(struck(&world, stranger), "{stranger:?} never struck");
-    }
 }

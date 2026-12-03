@@ -192,10 +192,11 @@ fn near_world(seed: u64) -> World {
 pub fn strike(world: &mut World, striker: EntityId) {
     let attack = Action::Attack(Direction::West);
     while world.awaited() == perception::driven(world, striker) {
+        let actor = world.awaited();
         let offered = world.offers().iter().any(|offer| offer.action == attack);
         let action = if offered { attack } else { Action::Wait };
         if world.submit(action).is_err() {
-            ash_core::invariant!("the world refused the offered {action:?} of {striker:?}");
+            ash_core::invariant!("the world refused the offered {action:?} of {actor:?}");
         }
     }
 }
