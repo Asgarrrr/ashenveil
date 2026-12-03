@@ -2,7 +2,7 @@
 
 ## Status
 
-Approved (2026-12-03).
+Delivered (2026-12-03). The human approved S1, S2a, S2b and S3.
 
 ## Context
 
@@ -283,7 +283,7 @@ Counts, measured on `0977c9c`:
     `draws_of` is private".
   - Checkpoint: every existing test is green, with its claims unchanged.
 
-### - [ ] S3 — A check of what a rule reaches
+### - [x] S3 — A check of what a rule reaches
 
 - Files: `xtask/src/verify/rule_reach.rs` (new),
   `xtask/src/verify/rule_reach/tests.rs` (new), `xtask/src/verify.rs` (one
@@ -316,7 +316,9 @@ Counts, measured on `0977c9c`:
   - **A draw only by consumption.** `world/draws.rs` calls `draw(` once,
     in `Draws::next`, which consumes its index. The check reads "in
     `Draws::next`" as: the last `fn` before the call is `next`, and the
-    last `impl` before the call names `Draws`.
+    last `impl` item before the call is the inherent impl of `Draws`.
+    After its optional generics, the first identifier of its header is
+    `Draws`. A trait impl for `Draws` is refused.
   - A crate `ash-sim` with no `world/store.rs` or no `world/draws.rs`
     fails the label `files` with an I/O error that names the file: a
     renamed file does not escape its rule.
@@ -345,7 +347,8 @@ Counts, measured on `0977c9c`:
     `use super::{draws, *};`.
   - A list of `Action` in a new file `world/store/history.rs` fails.
   - A second call of `draw(` in `world/draws.rs` fails. So does no
-    call, and so does the only call in `next` of another type.
+    call, and so does the only call in `next` of another type or of a
+    trait impl for `Draws`.
 
 ### The guard of each prohibition of ADR 0008, clause 4
 
@@ -470,3 +473,31 @@ S3 let through. The S3 section above holds the text as amended.
    production module in a file named `tests.rs` is exempt; a `#[path]`
    attribute reaches a file outside the source. Both are code built to
    hide the mistake.
+
+### S3 — 2026-12-03, delivered by #123
+
+1. The S3 section said "the last `impl` before the call names `Draws`".
+   `impl From<Draws> for Peeker` names `Draws` and passed. The check
+   requires the inherent impl of `Draws`, and the section now says so. No
+   acceptance changes: "the only call in `next` of another type fails"
+   already asked for it.
+2. In a braced import, a `*` is a glob of the module only as an item of
+   the group: `use crate::world::{store::*, Store};` passes, as
+   `use crate::world::store::*;` does.
+3. `without_line_comments` is a copy of the private function of
+   `xtask/src/verify/sim_purity.rs`, a protected path. Sharing it is an
+   edit of the constitution.
+4. Known textual limits of the delivered check. Refused though honest:
+   `World` in a `/* */` comment or in a string literal; an impl header
+   written as a path, `impl crate::world::draws::Draws`; a `->` in the
+   generics of that header. Passed though wrong: a type alias of `World`
+   or an alias of `draw`; a `fn next` nested in another function, free
+   after the impls, or in an `unsafe impl` after `impl Draws`; a glob of
+   a child, `use super::draws::*;`, in the store.
+5. Outside this spec: the shared walk of `verify` skips every directory
+   named `target` or `node_modules`. The check of S3 walks the source
+   itself. `sim_purity` still uses the shared walk, so a module under
+   `crates/ash-sim/src/target/` escapes its `extern crate std` check.
+   Issue #125 records it.
+6. Left for the human, decision (d): add `xtask/src/verify/rule_reach.rs`
+   and `xtask/src/verify/rule_reach/` to `.claude/protected-paths.txt`.
