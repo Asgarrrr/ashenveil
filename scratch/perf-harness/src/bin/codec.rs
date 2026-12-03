@@ -14,6 +14,19 @@ use ash_protocol::message::{
 
 fn row(name: &str, message: &ServerMessage) {
     let bytes = message.encode();
+    // The page-side harness (`web-client.mjs`) parses these samples.
+    if let Some(directory) = std::env::var_os("DUMP_JSON") {
+        let file: String = name
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .collect();
+        let text = ash_wasm::decode_server_message(&bytes).expect("decodes");
+        std::fs::write(
+            std::path::Path::new(&directory).join(format!("{file}.json")),
+            text,
+        )
+        .expect("write a JSON sample");
+    }
     let repetitions = if bytes.len() > 100_000 { 11 } else { 201 };
     let mut encode_ns = Vec::new();
     let mut decode_ns = Vec::new();

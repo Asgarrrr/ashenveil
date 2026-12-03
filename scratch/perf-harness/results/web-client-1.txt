@@ -1,0 +1,7 @@
+# web-client, node v24.14.1
+snapshot--skeleton-map-30x20--3-entities     | JSON     5148 B | JSON.parse 9.75 us [9.38 .. 264.46] | parse+apply 10.08 us [9.63 .. 205.50] | drawMap loops without canvas 1.08 us [0.88 .. 347.00]
+snapshot--64x64-tiles--100-entities          | JSON    44329 B | JSON.parse 85.75 us [83.42 .. 183.96] | parse+apply 87.33 us [85.79 .. 124.50] | drawMap loops without canvas 6.75 us [6.67 .. 48.21]
+snapshot--256x256-tiles--1000-entities       | JSON   637453 B | JSON.parse 1219.29 us [1152.92 .. 1461.75] | parse+apply 1311.92 us [1203.58 .. 3536.79] | drawMap loops without canvas 72.29 us [68.88 .. 95.96]
+snapshot--1024x1024-tiles--10000-entities    | JSON  9476896 B | JSON.parse 19040.88 us [17121.17 .. 27733.92] | parse+apply 18725.50 us [17837.42 .. 23050.08] | drawMap loops without canvas 1165.25 us [1126.25 .. 1247.50]
+perceived change (stepped): parse+apply 0.38 us [0.29 .. 122.00]
+log of 210001 changes: +21.2 MB heap after 200000 more, 106 B per kept change
