@@ -14,8 +14,8 @@ use std::net::SocketAddr;
 use ash_core::entity::EntityId;
 use ash_core::tile::TilePosition;
 use ash_protocol::message::{
-    Action, ChangeKind, ClientMessage, Offer, Outcome, PerceivedChange, PerceivedEntity,
-    ResumeToken, ServerMessage, Snapshot,
+    Action, ChangeKind, ClientMessage, Disposition, Offer, Outcome, PerceivedChange,
+    PerceivedEntity, ResumeToken, ServerMessage, Snapshot,
 };
 use ash_sim::action::Action as SimAction;
 use ash_sim::world::World;
@@ -266,13 +266,23 @@ fn the_client_perceives_the_death_and_never_the_dead_creature_again() {
     let character = replay.awaited();
     let mut socket = connect(address, token, 0);
 
-    // F2: the creatures in their order of creation. Both start neutral (C5),
-    // so no disposition names them.
+    // F2: the creatures in their order of creation. A character has no
+    // disposition; both creatures start neutral (C5).
     let (hostile, neutral) = (EntityId::new(1), EntityId::new(2));
     match receive(&mut socket) {
         Some(ServerMessage::Snapshot(Snapshot { entities, .. })) => {
-            let perceived: Vec<EntityId> = entities.iter().map(|entity| entity.entity).collect();
-            assert_eq!(perceived, [character, hostile, neutral]);
+            let perceived: Vec<(EntityId, Option<Disposition>)> = entities
+                .iter()
+                .map(|entity| (entity.entity, entity.disposition))
+                .collect();
+            assert_eq!(
+                perceived,
+                [
+                    (character, None),
+                    (hostile, Some(Disposition::Neutral)),
+                    (neutral, Some(Disposition::Neutral)),
+                ]
+            );
         }
         other => panic!("expected a snapshot, got {other:?}"),
     }
