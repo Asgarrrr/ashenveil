@@ -722,6 +722,10 @@ S1 (#82).
 14. A handle has no `Clone` and no equality, and its debug form shows no
     seed. Each would let a rule read a draw before it consumes it, or
     read the seed.
+15. 2026-12-03, accepted by the human (issue #98): the world keeps the
+    handle of a turn and lends it to the rule; the counts it consumed
+    reach `apply` whatever the rule returns. "The effects carry the
+    counts the handle consumed" reads as: the effects `apply` receives.
 
 ### S2 — 2026-12-02, after a stop for a gap in the spec
 
