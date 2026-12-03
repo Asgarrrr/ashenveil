@@ -182,6 +182,11 @@ choice of the entity writes it (C39, ADR 0007, clause 3). The disposition
 is now derivable from the intention, toward each character, and no longer
 from the regard (C5). The critical distance is a parameter (C24).
 
+2026-12-03, spec 0006 S1: the rows stores, scheduler, id counter, draw
+counts, corpses, strangers and map are held in the store of the world
+(ADR 0008, clause 1). The seed stays in the world, outside the store. The
+perceived changes and the command log stay in the world too (clause 2).
+
 - A test restores a world while it awaits a controller. The next offers
   and the order of perceived changes must match the original run (R19).
 - A new field must be classified before it merges. Any in-flight exchange
