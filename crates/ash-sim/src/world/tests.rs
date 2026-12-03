@@ -38,7 +38,7 @@ fn reseed(world: &mut World, wanted: impl Fn(u64) -> bool) {
         world.store().draw_counts.is_empty(),
         "the world drew before its seed"
     );
-    world.store.seed = Seed(
+    world.seed = Seed(
         (0..SEARCHED)
             .find(|&seed| wanted(seed))
             .unwrap_or_else(|| panic!("no seed below {SEARCHED} serves the test")),
@@ -69,7 +69,7 @@ fn a_handle_that_draws_a_consumed_key_crashes() {
 fn a_handle_that_skips_keys_crashes() {
     let mut world = World::new(0, Speed::new(1));
     let subject = world.awaited();
-    let mut ahead = Draws::new(world.store.seed.0, subject, |_| 1);
+    let mut ahead = Draws::new(world.seed.0, subject, |_| 1);
     ahead.next(Purpose::Attack);
     world.install(ahead);
 }
@@ -122,7 +122,7 @@ fn a_turn_whose_rule_returns_no_handle_draws_no_key_twice() {
     let key = |subject, index| {
         (
             subject,
-            draw::draw(world.store.seed.0, Purpose::Attack, subject, index),
+            draw::draw(world.seed.0, Purpose::Attack, subject, index),
         )
     };
     assert_eq!(

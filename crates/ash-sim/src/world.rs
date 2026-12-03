@@ -52,6 +52,10 @@ impl core::fmt::Debug for Seed {
 pub struct World {
     /// ADR 0008, clause 1: its saved state, without its seed.
     store: Store,
+    /// F6, ADR 0006: every draw of this world derives from it. No rule and
+    /// no controller reads it: they receive a handle (`draws_of`). Outside
+    /// the store (ADR 0008, clause 2).
+    seed: Seed,
     perceived_changes: Vec<PerceivedChange>,
     command_log: Vec<Action>,
 }
@@ -137,11 +141,11 @@ impl Setup {
                     ids: EntityIds::default(),
                     entities: Vec::new(),
                     scheduler: Scheduler::default(),
-                    seed: Seed(seed),
                     draw_counts: Vec::new(),
                     corpses: Vec::new(),
                     strangers: Vec::new(),
                 },
+                seed: Seed(seed),
                 perceived_changes: Vec::new(),
                 command_log: Vec::new(),
             },
@@ -415,7 +419,7 @@ impl World {
     /// clause 5). Private: a rule holds the world, and a second handle of
     /// its own subject would let it read a draw before it consumes it.
     fn draws_of(&self, subject: EntityId) -> Draws {
-        Draws::new(self.store.seed.0, subject, |purpose| {
+        Draws::new(self.seed.0, subject, |purpose| {
             self.draw_count(subject, purpose)
         })
     }

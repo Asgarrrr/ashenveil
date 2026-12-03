@@ -20,8 +20,6 @@ use crate::regard::MemoryOfAHarm;
 use crate::scheduler::{Entry, Scheduler};
 use crate::species::{Parameters, Species};
 
-use super::Seed;
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Entity {
     pub(super) id: EntityId,
@@ -75,7 +73,6 @@ pub(crate) struct Store {
     /// Its next entry is the turn being played: the clock and the awaited
     /// entity derive from it.
     pub(super) scheduler: Scheduler,
-    pub(super) seed: Seed,
     /// F6, ADR 0006, clause 3: the count of draws each subject consumed for
     /// each purpose, its next index. A purpose a subject never drew for has
     /// no entry: its count is zero.
