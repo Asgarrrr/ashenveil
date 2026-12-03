@@ -80,19 +80,16 @@ pub enum Condition {
 }
 
 /// A1: whether the move of `mover` toward `direction` is an attack on the
-/// entity there: `mover` is a character, the entity stands on an adjacent
-/// tile (A3), and `mover` perceives it as a hostile creature. A creature's
-/// move never is (A13).
+/// entity there: `mover` is a character, and it perceives that entity as a
+/// hostile creature. A creature's move never is (A13).
 pub(crate) fn move_attacks(
     world: &World,
     perception: &Perception<'_>,
     mover: EntityId,
     direction: Direction,
 ) -> bool {
-    let from = perception.position(mover);
-    let to = from.step(direction);
+    let to = perception.position(mover).step(direction);
     world.species(mover) == Species::Character
-        && perception.map().allows_move(from, direction)
         && perception
             .occupant(to)
             .and_then(|occupant| perception.disposition(occupant))
