@@ -182,3 +182,182 @@ fn the_only_draw_outside_next_fails() {
     assert_eq!(violations[0].0, PathBuf::from(DRAWS));
     assert!(violations[0].1.contains("`Draws::next`"), "{violations:?}");
 }
+
+#[test]
+fn world_named_in_the_store_or_the_handle_fails() {
+    let repo = sim_source();
+    repo.append(STORE, "fn ahead(_: &super::World) {}\n");
+    repo.append(DRAWS, "fn ahead(_: &super::World) {}\n");
+    assert_eq!(paths(&repo), [PathBuf::from(DRAWS), PathBuf::from(STORE)]);
+}
+
+#[test]
+fn world_named_in_another_file_named_world_fails() {
+    let repo = sim_source();
+    repo.write(
+        "crates/ash-sim/src/combat/world.rs",
+        "use crate::world::World;\n",
+    );
+    assert_eq!(
+        paths(&repo),
+        [PathBuf::from("crates/ash-sim/src/combat/world.rs")]
+    );
+}
+
+#[test]
+fn world_named_in_a_module_whose_name_holds_tests_fails() {
+    let repo = sim_source();
+    repo.write(
+        "crates/ash-sim/src/contests.rs",
+        "use crate::world::World;\n",
+    );
+    assert_eq!(
+        paths(&repo),
+        [PathBuf::from("crates/ash-sim/src/contests.rs")]
+    );
+}
+
+#[test]
+fn world_after_a_division_on_the_same_line_fails() {
+    let repo = sim_source();
+    repo.append(
+        COMBAT,
+        "const HALF: u64 = 4 / 2; type Ahead = crate::world::World;\n",
+    );
+    assert_eq!(paths(&repo), [PathBuf::from(COMBAT)]);
+}
+
+#[test]
+fn every_module_that_names_the_world_fails() {
+    let repo = sim_source();
+    repo.append(COMBAT, "fn peek(_: &crate::world::World) {}\n");
+    repo.append(
+        "crates/ash-sim/src/healing.rs",
+        "fn peek(_: &crate::world::World) {}\n",
+    );
+    assert_eq!(
+        paths(&repo),
+        [
+            PathBuf::from(COMBAT),
+            PathBuf::from("crates/ash-sim/src/healing.rs")
+        ]
+    );
+}
+
+#[test]
+fn a_handle_that_never_calls_draw_fails() {
+    let repo = sim_source();
+    repo.replace(
+        DRAWS,
+        "let value = draw(self.seed, purpose, self.subject, consumed.end);",
+        "let value = peek::peek(self.seed, purpose, self.subject, consumed.end);",
+    );
+    let violations = violations(&repo);
+    assert_eq!(violations.len(), 1, "{violations:?}");
+    assert_eq!(violations[0].0, PathBuf::from(DRAWS));
+    assert!(violations[0].1.contains("0 times"), "{violations:?}");
+}
+
+#[test]
+fn verify_reports_a_rule_that_names_the_world() {
+    let repo = sim_source();
+    repo.copy_from_repository("CLAUDE.md");
+    repo.append(COMBAT, "fn peek(_: &crate::world::World) {}\n");
+    let paths: Vec<PathBuf> = super::super::verify(repo.root())
+        .unwrap()
+        .into_iter()
+        .map(|violation| violation.path)
+        .collect();
+    assert_eq!(paths, [PathBuf::from(COMBAT)]);
+}
+
+#[test]
+fn braced_glob_import_of_the_world_in_a_rule_module_fails() {
+    let repo = sim_source();
+    repo.append(COMBAT, "use crate::world::{self, *};\n");
+    let violations = violations(&repo);
+    assert_eq!(violations.len(), 1, "{violations:?}");
+    assert_eq!(violations[0].0, PathBuf::from(COMBAT));
+    assert!(violations[0].1.contains("`world::*`"), "{violations:?}");
+}
+
+#[test]
+fn braced_glob_import_of_super_in_the_store_fails() {
+    let repo = sim_source();
+    repo.append(STORE, "use super::{draws, *};\n");
+    let violations = violations(&repo);
+    assert_eq!(violations.len(), 1, "{violations:?}");
+    assert_eq!(violations[0].0, PathBuf::from(STORE));
+    assert!(violations[0].1.contains("`super::*`"), "{violations:?}");
+}
+
+#[test]
+fn braced_import_without_a_glob_passes() {
+    let repo = sim_source();
+    repo.append(STORE, "use super::{draws, store};\n");
+    repo.append(COMBAT, "use crate::world::{Store, store};\n");
+    assert_eq!(violations(&repo), Vec::new());
+}
+
+#[test]
+fn the_only_draw_in_next_of_another_type_fails() {
+    let repo = sim_source();
+    repo.replace(
+        DRAWS,
+        "let value = draw(self.seed, purpose, self.subject, consumed.end);",
+        "let value = Peeker.next(self.seed, purpose, self.subject, consumed.end);",
+    );
+    repo.append(
+        DRAWS,
+        "struct Peeker;\nimpl Peeker {\n    \
+         fn next(&self, seed: u64, purpose: Purpose, subject: EntityId, index: u64) -> u64 {\n        \
+         draw(seed, purpose, subject, index)\n    }\n}\n",
+    );
+    let violations = violations(&repo);
+    assert_eq!(violations.len(), 1, "{violations:?}");
+    assert_eq!(violations[0].0, PathBuf::from(DRAWS));
+    assert!(violations[0].1.contains("`Draws::next`"), "{violations:?}");
+}
+
+#[test]
+fn a_function_pointer_in_next_before_the_draw_passes() {
+    let repo = sim_source();
+    repo.replace(
+        DRAWS,
+        "let value = draw(self.seed,",
+        "let _keep: fn(u64) -> u64 = core::convert::identity;\n        \
+         let value = draw(self.seed,",
+    );
+    assert_eq!(violations(&repo), Vec::new());
+}
+
+#[test]
+fn world_named_in_a_module_named_target_fails() {
+    let repo = sim_source();
+    repo.write(
+        "crates/ash-sim/src/target/aim.rs",
+        "use crate::world::World;\n",
+    );
+    assert_eq!(
+        paths(&repo),
+        [PathBuf::from("crates/ash-sim/src/target/aim.rs")]
+    );
+}
+
+#[test]
+fn a_crate_without_its_source_is_an_error() {
+    let repo = TestRepo::new();
+    repo.write("crates/ash-sim/Cargo.toml", "");
+    let error = check(repo.root()).unwrap_err();
+    assert!(error.to_string().contains("crates/ash-sim/src"), "{error}");
+}
+
+#[test]
+fn a_missing_store_or_handle_file_is_an_error_that_names_it() {
+    for file in [STORE, DRAWS] {
+        let repo = sim_source();
+        std::fs::remove_file(repo.root().join(file)).unwrap();
+        let error = check(repo.root()).unwrap_err();
+        assert!(error.to_string().contains(file), "{file}: {error}");
+    }
+}
