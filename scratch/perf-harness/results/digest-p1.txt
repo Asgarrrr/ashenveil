@@ -1,0 +1,8 @@
+# sim_scaling digest, load average at start: { 13.98 11.34 9.33 }
+Roam    10: 482 changes, digest 4cbe7c9217449470, lengths [("tiles", 16384), ("entities", 11), ("scheduler entries", 11), ("draw counts", 11), ("corpses", 0), ("strangers", 0), ("perceived changes", 482), ("command log", 400)]
+Roam   300: 2799 changes, digest e0450051c598efb6, lengths [("tiles", 16384), ("entities", 301), ("scheduler entries", 301), ("draw counts", 301), ("corpses", 0), ("strangers", 0), ("perceived changes", 2799), ("command log", 400)]
+Melee    10: 460 changes, digest 43de062df428e7c6, lengths [("tiles", 16384), ("entities", 10), ("scheduler entries", 10), ("draw counts", 11), ("corpses", 1), ("strangers", 0), ("perceived changes", 460), ("command log", 400)]
+Melee   100: 981 changes, digest b75e9ed2c77b4a69, lengths [("tiles", 16384), ("entities", 57), ("scheduler entries", 60), ("draw counts", 101), ("corpses", 44), ("strangers", 0), ("perceived changes", 981), ("command log", 400)]
+Melee  1000: 6063 changes, digest 421d839e63e73c58, lengths [("tiles", 16384), ("entities", 508), ("scheduler entries", 544), ("draw counts", 1001), ("corpses", 493), ("strangers", 0), ("perceived changes", 6063), ("command log", 400)]
+skeleton 20000 commands: 52273 changes, digest 436652adbfa176df, lengths [("tiles", 600), ("entities", 2), ("scheduler entries", 2), ("draw counts", 17), ("corpses", 18), ("strangers", 17), ("perceived changes", 52273), ("command log", 20000)]
+# load average at end: { 13.98 11.34 9.33 }

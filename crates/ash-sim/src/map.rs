@@ -171,16 +171,20 @@ impl Map {
 
     /// The index of `position` in `terrain`. A position outside the map
     /// crashes through `invariant!`.
-    fn index(&self, position: TilePosition) -> usize {
-        let index = (position.z == 0 && position.x < self.width)
-            .then(|| position.y.checked_mul(self.width)?.checked_add(position.x))
-            .flatten()
-            .and_then(|index| usize::try_from(index).ok())
-            .filter(|&index| index < self.terrain.len());
-        match index {
+    pub(crate) fn index(&self, position: TilePosition) -> usize {
+        match self.checked_index(position) {
             Some(index) => index,
             None => ash_core::invariant!("{position:?} is outside the map"),
         }
+    }
+
+    /// The index of `position` in `terrain`; `None` outside the map.
+    pub(crate) fn checked_index(&self, position: TilePosition) -> Option<usize> {
+        (position.z == 0 && position.x < self.width)
+            .then(|| position.y.checked_mul(self.width)?.checked_add(position.x))
+            .flatten()
+            .and_then(|index| usize::try_from(index).ok())
+            .filter(|&index| index < self.terrain.len())
     }
 }
 

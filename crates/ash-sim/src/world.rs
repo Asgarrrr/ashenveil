@@ -61,6 +61,43 @@ enum Lookup {
     NotEmbodied,
 }
 
+/// No id or row is `NONE`: `EntityIds` never issues `u32::MAX`.
+const NONE: u32 = u32::MAX;
+
+/// Throwaway prototype of `docs/plans/0009-performance-analysis.md`: a
+/// mechanism derived from `entities` (ADR 0001, point 5), never read by a
+/// rule. The row of each embodied entity by id, and the entity on each tile.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Index {
+    rows: Vec<u32>,
+    occupants: Vec<u32>,
+}
+
+impl Index {
+    fn on(map: &Map) -> Self {
+        Self {
+            rows: Vec::new(),
+            occupants: alloc::vec![NONE; map.tiles().len()],
+        }
+    }
+}
+
+/// The position of `id` in a table by id.
+fn slot(id: EntityId) -> usize {
+    match usize::try_from(id.get()) {
+        Ok(slot) => slot,
+        Err(_) => ash_core::invariant!("{id:?} has no slot"),
+    }
+}
+
+/// The position of `purpose` in a row of draw counts.
+fn rank(purpose: Purpose) -> usize {
+    match Purpose::ALL.iter().position(|&listed| listed == purpose) {
+        Some(rank) => rank,
+        None => ash_core::invariant!("{purpose:?} is missing from `Purpose::ALL`"),
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct World {
     map: Map,
@@ -75,9 +112,10 @@ pub struct World {
     /// no controller reads it: they receive a handle (`draws_of`).
     seed: u64,
     /// F6, ADR 0006, clause 3: the count of draws each subject consumed for
-    /// each purpose, its next index. A purpose a subject never drew for has
-    /// no entry: its count is zero.
-    draw_counts: Vec<(EntityId, Purpose, u64)>,
+    /// each purpose, its next index, by id, then by rank in `Purpose::ALL`.
+    /// A subject past the end never drew: its counts are zero.
+    draw_counts: Vec<[u64; Purpose::ALL.len()]>,
+    index: Index,
     /// F6, D12: every corpse, each under its rank among the deaths of this
     /// world. The rank is the explicit key of their order (ADR 0001, point
     /// 5). It is the count of the earlier corpses: an effect that removes a
@@ -94,8 +132,10 @@ impl World {
     /// The fixed map holding one character, due at time zero. A player
     /// connection controls it, so the world awaits it at once (R2).
     pub fn new(seed: u64, character_speed: Speed) -> Self {
+        let map = Map::skeleton();
         let mut world = Self {
-            map: Map::skeleton(),
+            index: Index::on(&map),
+            map,
             ids: EntityIds::default(),
             entities: Vec::new(),
             scheduler: Scheduler::default(),
@@ -159,8 +199,10 @@ impl World {
     /// tiles (`Map::measured`), the character on (1, 1).
     #[doc(hidden)]
     pub fn measured(seed: u64, character_speed: Speed, width: u32, height: u32, room: u32) -> Self {
+        let map = Map::measured(width, height, room);
         let mut world = Self {
-            map: Map::measured(width, height, room),
+            index: Index::on(&map),
+            map,
             ids: EntityIds::default(),
             entities: Vec::new(),
             scheduler: Scheduler::default(),
@@ -414,9 +456,8 @@ impl World {
     /// test and replay evidence (ADR 0006, clause 3).
     pub fn draw_count(&self, subject: EntityId, purpose: Purpose) -> u64 {
         self.draw_counts
-            .iter()
-            .find(|&&(drawer, drawn, _)| drawer == subject && drawn == purpose)
-            .map_or(0, |&(.., count)| count)
+            .get(slot(subject))
+            .map_or(0, |counts| counts[rank(purpose)])
     }
 
     /// The draw handle of `subject`, from its saved counts (ADR 0006,
@@ -495,7 +536,13 @@ impl World {
     fn apply(&mut self, effects: Effects) {
         for effect in effects.in_order {
             match effect {
-                Effect::Place { entity, position } => self.entity_mut(entity).position = position,
+                Effect::Place { entity, position } => {
+                    let row = self.row(entity);
+                    let from = self.entities[row].position;
+                    self.index.occupants[self.map.index(from)] = NONE;
+                    self.index.occupants[self.map.index(position)] = entity.get();
+                    self.entities[row].position = position;
+                }
                 Effect::Perceive(change) => self.perceived_changes.push(change),
                 Effect::EndTurn { due } => {
                     let Some((_, Entry::Turn(entity))) = self.scheduler.pop() else {
@@ -532,7 +579,16 @@ impl World {
                 }
                 Effect::Remove { entity } => {
                     let row = self.row(entity);
-                    self.entities.remove(row);
+                    let removed = self.entities.remove(row);
+                    self.index.occupants[self.map.index(removed.position)] = NONE;
+                    self.index.rows[slot(entity)] = NONE;
+                    for later in &self.entities[row..] {
+                        let moved = &mut self.index.rows[slot(later.id)];
+                        *moved = match moved.checked_sub(1) {
+                            Some(row) => row,
+                            None => ash_core::invariant!("{:?} has no row to move to", later.id),
+                        };
+                    }
                 }
                 Effect::LeaveCorpse(corpse) => {
                     let Ok(rank) = u64::try_from(self.corpses.len()) else {
@@ -613,31 +669,38 @@ impl World {
     /// range skips keys that no handle consumed.
     fn install(&mut self, draws: Draws) {
         let subject = draws.subject();
+        let slot = slot(subject);
         for (purpose, consumed) in draws.consumed() {
             if consumed.is_empty() {
                 continue;
             }
-            let saved = self
-                .draw_counts
-                .iter_mut()
-                .find(|(drawer, drawn, _)| *drawer == subject && *drawn == purpose)
-                .map(|(.., count)| count);
+            if self.draw_counts.len() <= slot {
+                self.draw_counts
+                    .resize(slot.saturating_add(1), [0; Purpose::ALL.len()]);
+            }
+            let saved = &mut self.draw_counts[slot][rank(purpose)];
             #[cfg(debug_assertions)]
-            if consumed.start != saved.as_deref().copied().unwrap_or(0) {
+            if consumed.start != *saved {
                 ash_core::invariant!(
                     "{subject:?} consumes {consumed:?} for {purpose:?} off its saved count"
                 );
             }
-            match saved {
-                Some(count) => *count = consumed.end,
-                None => self.draw_counts.push((subject, purpose, consumed.end)),
-            }
+            *saved = consumed.end;
         }
     }
 
     /// Embodies `entity`, due at `due`, after every entry already due then
     /// (R8, D9).
     fn embody(&mut self, entity: Entity, due: Time) {
+        let slot = slot(entity.id);
+        if self.index.rows.len() <= slot {
+            self.index.rows.resize(slot.saturating_add(1), NONE);
+        }
+        let Ok(row) = u32::try_from(self.entities.len()) else {
+            ash_core::invariant!("the entities outnumber a row")
+        };
+        self.index.rows[slot] = row;
+        self.index.occupants[self.map.index(entity.position)] = entity.id.get();
         self.scheduler.schedule(Entry::Turn(entity.id), due);
         self.entities.push(entity);
     }
@@ -653,10 +716,8 @@ impl World {
 
     /// The entity standing at `position`, if any.
     pub(crate) fn occupant(&self, position: TilePosition) -> Option<EntityId> {
-        self.entities
-            .iter()
-            .find(|entity| entity.position == position)
-            .map(|entity| entity.id)
+        let occupant = self.index.occupants[self.map.checked_index(position)?];
+        (occupant != NONE).then(|| EntityId::new(occupant))
     }
 
     pub(crate) fn speed(&self, entity: EntityId) -> Speed {
@@ -698,11 +759,15 @@ impl World {
     /// F3: the total lookup. An id this world never issued crashes through
     /// `invariant!`.
     fn lookup(&self, entity: EntityId) -> Lookup {
-        let embodied = |candidate: &Entity| candidate.id == entity;
-        match self.entities.iter().position(embodied) {
-            Some(row) => Lookup::Embodied(row),
-            None if self.ids.has_issued(entity) => Lookup::NotEmbodied,
-            None => ash_core::invariant!("this world never issued {entity:?}"),
+        if !self.ids.has_issued(entity) {
+            ash_core::invariant!("this world never issued {entity:?}");
+        }
+        match self.index.rows.get(slot(entity)).copied() {
+            Some(row) if row != NONE => match usize::try_from(row) {
+                Ok(row) => Lookup::Embodied(row),
+                Err(_) => ash_core::invariant!("the row of {entity:?} is out of range"),
+            },
+            _ => Lookup::NotEmbodied,
         }
     }
 
