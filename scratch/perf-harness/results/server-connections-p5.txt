@@ -1,0 +1,8 @@
+# server_e2e connections, load average at start: { 14.93 23.32 19.22 }
+## Many connections, one world each, 2000 commands each
+clients    1:    38293 commands/s total | latency p50    24.0 us, p99     50.0 us |   142285 live bytes per connection and world
+clients    4:   136955 commands/s total | latency p50    28.6 us, p99     45.6 us |   140220 live bytes per connection and world
+clients   16:   137409 commands/s total | latency p50    99.5 us, p99    169.8 us |   140310 live bytes per connection and world
+clients   64:   153876 commands/s total | latency p50   410.7 us, p99    502.1 us |   140559 live bytes per connection and world
+clients  256:   150400 commands/s total | latency p50  1698.8 us, p99   1848.6 us |   141020 live bytes per connection and world
+# load average at end: { 14.53 23.10 19.16 }

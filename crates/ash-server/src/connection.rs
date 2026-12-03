@@ -29,7 +29,11 @@ pub fn run(stream: TcpStream, registry: &Registry) {
     let Ok(controller) = PlayerConnection::new(&stream) else {
         return;
     };
-    if let Ok(mut socket) = tungstenite::accept(stream)
+    // Throwaway prototype P5 of `docs/plans/0009-performance-analysis.md`:
+    // a reply is about 121 bytes, so a 4 KiB read buffer replaces the
+    // 128 KiB that tungstenite reserves per connection by default.
+    let config = tungstenite::protocol::WebSocketConfig::default().read_buffer_size(4096);
+    if let Ok(mut socket) = tungstenite::accept_with_config(stream, Some(config))
         && let Some(ClientMessage::Hello { token, received }) = receive(&mut socket)
     {
         let hosted = registry.world(token);
