@@ -33,6 +33,8 @@ mod action;
 mod approach;
 #[path = "websocket/change.rs"]
 mod change;
+#[path = "websocket/chase.rs"]
+mod chase;
 #[path = "websocket/connection.rs"]
 mod connection;
 #[path = "websocket/disposition.rs"]

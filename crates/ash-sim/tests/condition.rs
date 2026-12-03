@@ -24,6 +24,8 @@ use ash_sim::perception::{ChangeKind, Outcome, PerceivedChange, PerceivedHealth}
 use ash_sim::species::Species;
 use ash_sim::world::{Setup, World};
 
+#[path = "chase/chase.rs"]
+mod chase;
 #[path = "perception/perceived.rs"]
 mod perceived;
 #[path = "perception/perceived_by.rs"]

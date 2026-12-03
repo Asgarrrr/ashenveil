@@ -26,6 +26,8 @@ use ash_sim::world::{Setup, World};
 
 #[path = "perception/attacks.rs"]
 mod attacks;
+#[path = "chase/chase.rs"]
+mod chase;
 #[path = "perception/disposition.rs"]
 mod disposition;
 #[path = "perception/is_attack.rs"]
@@ -40,6 +42,7 @@ mod standing;
 mod tile;
 
 use attacks::attacks;
+use chase::chase;
 use disposition::disposition;
 use is_attack::is_attack;
 use outcomes::outcomes_of;
@@ -159,28 +162,6 @@ fn direction_to(world: &World, from: EntityId, target: EntityId) -> Option<Direc
         .find(|&direction| world.position(from).step(direction) == target)
 }
 
-/// The offered move that brings the awaited character closest to `target`:
-/// the move onto its tile once adjacent. A wait when no move is offered.
-fn move_toward(world: &World, target: EntityId) -> Action {
-    let from = world.position(world.awaited());
-    let target = world.position(target);
-    let distance = |position: TilePosition| {
-        position
-            .x
-            .abs_diff(target.x)
-            .max(position.y.abs_diff(target.y))
-    };
-    world
-        .offers()
-        .into_iter()
-        .filter_map(|offer| match offer.action {
-            Action::Move(direction) => Some(direction),
-            Action::Wait | Action::Attack(_) => None,
-        })
-        .min_by_key(|&direction| distance(from.step(direction)))
-        .map_or(Action::Wait, Action::Move)
-}
-
 /// The character of `run` takes `action`, a move or an attack. The change
 /// it makes is the one the rules give for what stands on the tile ahead,
 /// and it costs 50 (`RUN_SPEED`): a move into the hostile creature is an
@@ -243,7 +224,7 @@ fn run(seed: u64) -> Option<(World, Cast)> {
         if !world.is_embodied(cast.character) || standing(&world, cast.hostile).is_none() {
             return None;
         }
-        let action = move_toward(&world, cast.hostile);
+        let action = chase(&world, world.position(cast.hostile));
         if action == Action::Wait {
             world.submit(action).expect("a wait is never refused");
             continue;
@@ -263,7 +244,7 @@ fn run(seed: u64) -> Option<(World, Cast)> {
         if !world.is_embodied(cast.character) {
             return None;
         }
-        let action = move_toward(&world, cast.neutral);
+        let action = chase(&world, world.position(cast.neutral));
         if action == Action::Wait {
             world.submit(action).expect("a wait is never refused");
             continue;
@@ -280,7 +261,7 @@ fn run(seed: u64) -> Option<(World, Cast)> {
         }
         let action = match direction_to(&world, cast.character, cast.neutral) {
             Some(direction) => Action::Attack(direction),
-            None => move_toward(&world, cast.neutral),
+            None => chase(&world, world.position(cast.neutral)),
         };
         if action == Action::Wait {
             world.submit(action).expect("a wait is never refused");
