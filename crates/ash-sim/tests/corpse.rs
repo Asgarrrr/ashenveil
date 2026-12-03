@@ -19,9 +19,7 @@ use ash_core::tile::{Direction, TilePosition};
 use ash_sim::action::Action;
 use ash_sim::controller::Controller;
 use ash_sim::death::Died;
-use ash_sim::perception::{
-    self, ChangeKind, Disposition, Outcome, PerceivedChange, PerceivedCorpse,
-};
+use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange, PerceivedCorpse};
 use ash_sim::species::Species;
 use ash_sim::world::World;
 
@@ -120,37 +118,61 @@ fn assert_replays(run: &World, setup: impl Fn() -> World, viewer: EntityId) {
 
 #[test]
 fn the_killed_hostile_creature_leaves_its_corpse_where_it_died_and_a_move_onto_it_is_a_step() {
+    // C38: the being hostile by nature starts at (27, 2) (`fixed_map`).
+    // Neutral until it forms an intention (C5), it is found by its tile.
     let hostile_of = |world: &World| {
+        let start = TilePosition { x: 27, y: 2, z: 0 };
         perception::snapshot(world, world.awaited())
             .entities
             .iter()
-            .find(|perceived| perceived.disposition == Some(Disposition::Hostile))
+            .find(|perceived| perceived.position == start)
             .map(|perceived| perceived.entity)
-            .expect("the skeleton world holds a hostile creature")
+            .expect("the skeleton world holds a being hostile by nature")
     };
     // A6: the first two strikes of the character hit and kill the creature.
     // The first strike of the creature misses: of its at most four strikes
     // before then, three hit at most, and leave the character alive.
     let start = World::skeleton(0);
     let (character, hostile) = (start.awaited(), hostile_of(&start));
-    let seed = seed_where(|seed| {
-        strikes(seed, character, 0) && strikes(seed, character, 1) && !strikes(seed, hostile, 0)
-    });
-    let mut world = World::skeleton(seed);
-    assert_eq!(corpses(&world, character), []);
-
     // The character strikes the creature until it dies. The tile of the
     // last strike is the tile of the death: the strike resolves before any
     // other entity acts (R2).
-    let mut struck_at = None;
-    for _ in 0..MOST_TURNS {
-        let Some(target) = standing(&world, hostile) else {
-            break;
-        };
-        struck_at = Some(target);
-        let action = strike_or_chase(&world, target);
-        assert_eq!(world.submit(action), Ok(()), "{action:?}");
-    }
+    let kill = |seed| {
+        let mut world = World::skeleton(seed);
+        let mut struck_at = None;
+        for _ in 0..MOST_TURNS {
+            let Some(target) = standing(&world, hostile) else {
+                break;
+            };
+            struck_at = Some(target);
+            let action = strike_or_chase(&world, target);
+            assert_eq!(world.submit(action), Ok(()), "{action:?}");
+        }
+        (world, struck_at)
+    };
+    // A precondition, not the claim: the last strike does not cross a wall
+    // corner, so a move joins the two tiles (R11).
+    let ends_beside_a_move = |seed| {
+        let (world, struck_at) = kill(seed);
+        let from = world.position(world.awaited());
+        struck_at
+            .and_then(|died_at| toward(from, died_at))
+            .is_some_and(|direction| {
+                world
+                    .offers()
+                    .iter()
+                    .any(|offer| offer.action == Action::Move(direction))
+            })
+    };
+    let seed = seed_where(|seed| {
+        strikes(seed, character, 0)
+            && strikes(seed, character, 1)
+            && !strikes(seed, hostile, 0)
+            && ends_beside_a_move(seed)
+    });
+    let world_at_start = World::skeleton(seed);
+    assert_eq!(corpses(&world_at_start, character), []);
+    let (mut world, struck_at) = kill(seed);
     assert_eq!(deaths(&world), [hostile], "no death in {MOST_TURNS} turns");
     let died_at = struck_at.expect("the character struck the creature");
 
