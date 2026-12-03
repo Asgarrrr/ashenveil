@@ -17,7 +17,6 @@ use ash_protocol::message::{
     PerceivedCorpse, PerceivedEntity, ResumeToken, ServerMessage, Snapshot,
 };
 use ash_sim::death::Died as SimDied;
-use ash_sim::perception::Disposition as SimDisposition;
 use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange};
 use ash_sim::world::World;
 
@@ -163,18 +162,9 @@ impl Session {
         let play = play(seed).expect("the world of the token plays the test");
         let world = World::skeleton(seed);
         let first = world.awaited();
-        let creature = |disposition| {
-            perception::snapshot(&world, first)
-                .entities
-                .iter()
-                .find(|perceived| perceived.disposition == Some(disposition))
-                .map(|perceived| perceived.entity)
-                .expect("the skeleton world holds a creature of each disposition")
-        };
-        let (hostile, neutral) = (
-            creature(SimDisposition::Hostile),
-            creature(SimDisposition::Neutral),
-        );
+        // F2: the creatures in their order of creation. Both start neutral
+        // (C5), so no disposition names them.
+        let (hostile, neutral) = (EntityId::new(1), EntityId::new(2));
         let mut socket = connect(address, token);
         let greeting = reply(&mut socket);
         let session = Self {
