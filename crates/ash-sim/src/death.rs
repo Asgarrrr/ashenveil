@@ -42,9 +42,7 @@ pub enum Died {
 pub(crate) fn effects(world: &World, entity: EntityId) -> Vec<Effect> {
     let died = match world.species(entity) {
         Species::Character => Died::Character,
-        Species::BeingHostileByNature | Species::NeutralCreature | Species::FourthSpecies => {
-            Died::Creature
-        }
+        Species::BeingHostileByNature | Species::NeutralCreature => Died::Creature,
     };
     let mut effects = alloc::vec![
         Effect::Remove { entity },

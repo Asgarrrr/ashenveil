@@ -26,12 +26,6 @@ pub fn to_wire(change: SimChange) -> WireChange {
             }),
             SimKind::Arrival(position) => WireKind::Arrival(position),
             SimKind::HitPoints { current, max } => WireKind::HitPoints { current, max },
-            SimKind::Wound(part) => WireKind::Wound(match part {
-                ash_sim::body::Part::Head => ash_protocol::message::Part::Head,
-                ash_sim::body::Part::Torso => ash_protocol::message::Part::Torso,
-                ash_sim::body::Part::Arm => ash_protocol::message::Part::Arm,
-                ash_sim::body::Part::Leg => ash_protocol::message::Part::Leg,
-            }),
         },
     }
 }

@@ -159,7 +159,6 @@ fn change_parts(change: &PerceivedChange) -> (EntityId, Option<Outcome>) {
         ChangeKind::Arrival(_) => None,
         // A9: hit points reach their own character alone.
         ChangeKind::HitPoints { .. } => None,
-        ChangeKind::Wound(_) => None,
     };
     (entity, outcome)
 }

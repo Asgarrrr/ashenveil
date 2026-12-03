@@ -112,17 +112,6 @@ pub enum ChangeKind {
     /// the change after it, at the same time, before any change of condition
     /// (A11).
     HitPoints { current: u32, max: u32 },
-    /// PROTOTYPE 0010: a hit wounded this part of the entity.
-    Wound(Part),
-}
-
-/// PROTOTYPE 0010: one part of a body, the mirror of `ash_sim::body::Part`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Part {
-    Head,
-    Torso,
-    Arm,
-    Leg,
 }
 
 /// What an action did (A11), naming its target where it has one. Never the
@@ -437,7 +426,6 @@ impl Wire for PerceivedChange {
             ChangeKind::Disposition(_) => 3,
             ChangeKind::Arrival(_) => 4,
             ChangeKind::HitPoints { .. } => 5,
-            ChangeKind::Wound(_) => 6,
         };
         tag.write(out);
         self.time.write(out);
@@ -453,7 +441,6 @@ impl Wire for PerceivedChange {
                 current.write(out);
                 max.write(out);
             }
-            ChangeKind::Wound(part) => part.write(out),
         }
     }
 
@@ -484,32 +471,9 @@ impl Wire for PerceivedChange {
                 current: u32::read(input)?,
                 max: u32::read(input)?,
             },
-            6 => ChangeKind::Wound(Part::read(input)?),
             _ => return Err(DecodeError),
         };
         Ok(Self { time, entity, kind })
-    }
-}
-
-impl Wire for Part {
-    fn write(&self, out: &mut Vec<u8>) {
-        let tag: u8 = match self {
-            Self::Head => 0,
-            Self::Torso => 1,
-            Self::Arm => 2,
-            Self::Leg => 3,
-        };
-        tag.write(out);
-    }
-
-    fn read(input: &mut Reader<'_>) -> Result<Self, DecodeError> {
-        match u8::read(input)? {
-            0 => Ok(Self::Head),
-            1 => Ok(Self::Torso),
-            2 => Ok(Self::Arm),
-            3 => Ok(Self::Leg),
-            _ => Err(DecodeError),
-        }
     }
 }
 

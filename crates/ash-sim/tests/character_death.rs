@@ -100,7 +100,6 @@ fn unhurt_character(entity: EntityId, position: TilePosition) -> PerceivedEntity
         position,
         disposition: None,
         health: PerceivedHealth::Condition(Condition::Unhurt),
-        body: ash_sim::body::Body::WHOLE,
     }
 }
 
@@ -259,7 +258,6 @@ fn a_character_struck_to_death_leaves_a_character_corpse_and_a_stranger_on_the_s
                     current: 10,
                     max: 10
                 },
-                body: ash_sim::body::Body::WHOLE,
             },
             unhurt_character(stranger, START),
         ]

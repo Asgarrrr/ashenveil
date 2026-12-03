@@ -101,7 +101,7 @@ fn a_character_under_the_simulation_answers_no_threat() {
         assert_eq!(world.own_state(character).intention(), None, "seed {seed}");
         assert_eq!(
             Purpose::ALL.map(|purpose| world.draw_count(character, purpose)),
-            [0, 1, 0, 0, 0],
+            [0, 1, 0, 0],
             "seed {seed}"
         );
     }

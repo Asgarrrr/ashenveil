@@ -79,7 +79,6 @@ fn names(change: PerceivedChange, entity: EntityId) -> bool {
             | ChangeKind::Condition(_)
             | ChangeKind::Disposition { .. }
             | ChangeKind::Arrival(_)
-            | ChangeKind::Wound(_)
             | ChangeKind::HitPoints { .. } => false,
             ChangeKind::Act(
                 Outcome::Bumped(target) | Outcome::Hit(target) | Outcome::Missed(target),
@@ -450,7 +449,6 @@ fn the_world_runs_on_past_the_scheduler_entry_of_the_dead_creature() {
                 | ChangeKind::Condition(_)
                 | ChangeKind::Disposition { .. }
                 | ChangeKind::Arrival(_)
-                | ChangeKind::Wound(_)
                 | ChangeKind::HitPoints { .. } => None,
             })
             .collect();

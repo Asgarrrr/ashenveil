@@ -74,7 +74,6 @@ fn acts(world: &World) -> Vec<Act> {
             | ChangeKind::Condition(_)
             | ChangeKind::Disposition { .. }
             | ChangeKind::Arrival(_)
-            | ChangeKind::Wound(_)
             | ChangeKind::HitPoints { .. } => {
                 panic!("unexpected {change:?}")
             }
