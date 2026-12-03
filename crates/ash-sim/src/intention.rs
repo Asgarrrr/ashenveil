@@ -17,7 +17,7 @@ use crate::own_state::OwnState;
 use crate::perception::{ChangeKind, Disposition, PerceivedChange, Perception};
 use crate::regard::Regard;
 use crate::species::Species;
-use crate::world::{Draws, World};
+use crate::world::{Draws, Store};
 
 /// C4: what a creature is set on from turn to turn. Only its choice writes
 /// it, at its own turn (C39, ADR 0007, clause 3). Spec 0005, S4: every
@@ -200,8 +200,8 @@ fn act_on(
 /// character it no longer targets, hostile toward the one it targets now.
 /// Nothing when the intention does not change. A target that is no
 /// character, or no longer embodied, perceives no change.
-pub(crate) fn written(world: &World, entity: EntityId, chosen: Option<Intention>) -> Vec<Effect> {
-    let held = world.own_state(entity).intention();
+pub(crate) fn written(store: &Store, entity: EntityId, chosen: Option<Intention>) -> Vec<Effect> {
+    let held = store.own_state(entity).intention();
     if held == chosen {
         return Vec::new();
     }
@@ -220,9 +220,9 @@ pub(crate) fn written(world: &World, entity: EntityId, chosen: Option<Intention>
     ];
     for (toward, disposition) in changes {
         let Some(toward) = toward else { continue };
-        if world.is_embodied(toward) && world.species(toward) == Species::Character {
+        if store.is_embodied(toward) && store.species(toward) == Species::Character {
             effects.push(Effect::Perceive(PerceivedChange {
-                time: world.clock(),
+                time: store.clock(),
                 entity,
                 kind: ChangeKind::Disposition {
                     toward,

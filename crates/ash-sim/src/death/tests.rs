@@ -2,6 +2,7 @@ use ash_core::entity::Speed;
 
 use super::*;
 use crate::controller::Controller;
+use crate::world::World;
 
 /// D8: a creature holds its tile as a character does.
 #[test]
@@ -18,7 +19,7 @@ fn the_stranger_arrives_on_no_tile_a_creature_holds() {
         Controller::Player,
     );
 
-    let arrivals: Vec<TilePosition> = arrival(&world, victim)
+    let arrivals: Vec<TilePosition> = arrival(world.store(), victim)
         .into_iter()
         .filter_map(|effect| match effect {
             Effect::CreateStranger { position, .. } => Some(position),

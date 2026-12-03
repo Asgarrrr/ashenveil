@@ -6,6 +6,7 @@ use crate::controller::Controller;
 use crate::drive::Drive;
 use crate::intention::Intention;
 use crate::species::Species;
+use crate::world::World;
 
 /// ADR 0007, clause 3, spec 0005 S4: a refused choice writes nothing, its
 /// intention included. A being hostile by nature at its turn chooses a
@@ -22,7 +23,7 @@ fn a_refused_choice_writes_no_intention() {
     );
     world.submit(Action::Wait).expect("a wait is never refused");
     assert_eq!(world.awaited(), creature);
-    let perception = Perception::whole_map(&world, creature);
+    let perception = Perception::whole_map(world.store(), creature);
     let choice = Choice {
         action: Action::Move(Direction::West),
         intention: Some(Intention {
@@ -33,7 +34,7 @@ fn a_refused_choice_writes_no_intention() {
     };
 
     let resolved = resolve(
-        &world,
+        world.store(),
         &perception,
         creature,
         choice,
@@ -55,9 +56,9 @@ fn an_entity_out_of_its_turn_crashes() {
         TilePosition { x: 3, y: 1, z: 0 },
         Controller::Player,
     );
-    let perception = Perception::whole_map(&world, other);
+    let perception = Perception::whole_map(world.store(), other);
     let _ = resolve(
-        &world,
+        world.store(),
         &perception,
         other,
         Choice {

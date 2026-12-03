@@ -14,7 +14,7 @@ use crate::effect::Effect;
 use crate::perception::{ChangeKind, Disposition, Outcome, PerceivedChange, Perception};
 use crate::regard::MemoryOfAHarm;
 use crate::species::Species;
-use crate::world::{Draws, World};
+use crate::world::{Draws, Store};
 
 /// A6: the percentage of attacks that hit.
 const HIT_CHANCE: u64 = 70;
@@ -83,13 +83,13 @@ pub enum Condition {
 /// entity there: `mover` is a character, and it perceives that entity as a
 /// hostile creature. A creature's move never is (A13).
 pub(crate) fn move_attacks(
-    world: &World,
+    store: &Store,
     perception: &Perception<'_>,
     mover: EntityId,
     direction: Direction,
 ) -> bool {
     let to = perception.position(mover).step(direction);
-    world.species(mover) == Species::Character
+    store.species(mover) == Species::Character
         && perception
             .occupant(to)
             .and_then(|occupant| perception.disposition(occupant))
@@ -100,19 +100,19 @@ pub(crate) fn move_attacks(
 /// allowed. One draw for the purpose attack decides it, from the handle of
 /// the attacker (A6, C42).
 pub(crate) fn attack(
-    world: &World,
+    store: &Store,
     attacker: EntityId,
     direction: Direction,
     draws: &mut Draws,
 ) -> Outcome {
-    let from = world.position(attacker);
+    let from = store.position(attacker);
     let to = from.step(direction);
-    if !world.map().allows_move(from, direction) {
+    if !store.map().allows_move(from, direction) {
         ash_core::invariant!("{attacker:?} attacks {to:?}, which is not adjacent")
     }
     // Under whole-map perception (R16), the target the rules allowed is
     // there.
-    let Some(target) = world.occupant(to) else {
+    let Some(target) = store.occupant(to) else {
         ash_core::invariant!("{attacker:?} attacks {to:?}, which no entity holds")
     };
     if draws.subject() != attacker {
@@ -132,9 +132,9 @@ pub(crate) fn attack(
 /// its hit or its miss, in order: what a hit does to its target, then the
 /// memory of the harm. A target that dies of the attack remembers nothing.
 /// Any other outcome changes nothing more: a bump is no harm (C10).
-pub(crate) fn struck(world: &World, attacker: EntityId, outcome: Outcome) -> Vec<Effect> {
+pub(crate) fn struck(store: &Store, attacker: EntityId, outcome: Outcome) -> Vec<Effect> {
     let (target, mut effects) = match outcome {
-        Outcome::Hit(target) => (target, hit(world, target)),
+        Outcome::Hit(target) => (target, hit(store, target)),
         Outcome::Missed(target) => (target, Vec::new()),
         Outcome::Stepped(_) | Outcome::Waited | Outcome::Bumped(_) => return Vec::new(),
     };
@@ -142,7 +142,7 @@ pub(crate) fn struck(world: &World, attacker: EntityId, outcome: Outcome) -> Vec
         .iter()
         .any(|effect| matches!(effect, Effect::Remove { entity } if *entity == target));
     if !died {
-        effects.push(harmed(world, attacker, target));
+        effects.push(harmed(store, attacker, target));
     }
     effects
 }
@@ -152,12 +152,12 @@ pub(crate) fn struck(world: &World, attacker: EntityId, outcome: Outcome) -> Vec
 /// time. From then on it regards that species as a threat. No disposition
 /// changes at the attack: the intention of `target` changes at its next
 /// turn (C7).
-fn harmed(world: &World, attacker: EntityId, target: EntityId) -> Effect {
+fn harmed(store: &Store, attacker: EntityId, target: EntityId) -> Effect {
     Effect::Remember {
         entity: target,
         memory: MemoryOfAHarm {
-            species: world.species(attacker),
-            time: world.clock(),
+            species: store.species(attacker),
+            time: store.clock(),
         },
     }
 }
@@ -167,18 +167,18 @@ fn harmed(world: &World, attacker: EntityId, target: EntityId) -> Effect {
 /// with the effects of a death (D1). A character that lives on perceives
 /// its hit points, then a target that lives on in another condition is
 /// perceived in it, both at the time of the hit.
-fn hit(world: &World, target: EntityId) -> Vec<Effect> {
-    let before = world.health(target);
+fn hit(store: &Store, target: EntityId) -> Vec<Effect> {
+    let before = store.health(target);
     let health = before.damaged(DAMAGE);
     let mut effects = alloc::vec![Effect::Damage {
         entity: target,
         health,
     }];
     if health.current == 0 {
-        effects.extend(death::effects(world, target));
+        effects.extend(death::effects(store, target));
         return effects;
     }
-    effects.extend(perceived_health(world, target, before, health));
+    effects.extend(perceived_health(store, target, before, health));
     effects
 }
 
@@ -187,20 +187,20 @@ fn hit(world: &World, target: EntityId) -> Vec<Effect> {
 /// turn. A character perceives its own new hit points, then every other
 /// character perceives its new condition, if it changed.
 pub(crate) fn perceived_health(
-    world: &World,
+    store: &Store,
     entity: EntityId,
     before: Health,
     after: Health,
 ) -> impl Iterator<Item = Effect> {
     let perceived = |kind| {
         Effect::Perceive(PerceivedChange {
-            time: world.clock(),
+            time: store.clock(),
             entity,
             kind,
         })
     };
     let Health { current, max } = after;
-    let hit_points = (world.species(entity) == Species::Character)
+    let hit_points = (store.species(entity) == Species::Character)
         .then(|| perceived(ChangeKind::HitPoints { current, max }));
     let condition = (after.condition() != before.condition())
         .then(|| perceived(ChangeKind::Condition(after.condition())));

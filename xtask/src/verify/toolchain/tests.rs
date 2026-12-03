@@ -161,11 +161,11 @@ fn a_rule_cannot_build_a_draw_handle() {
     let repo = scratch_workspace();
     repo.append(
         "crates/ash-sim/src/combat.rs",
-        "pub(crate) fn forged(world: &World, draws: &Draws) -> [Draws; 5] {\n    \
+        "pub(crate) fn forged(store: &Store, draws: &Draws) -> [Draws; 5] {\n    \
              let subject = draws.subject();\n    \
              [\n        \
                  Draws::new(0, subject, |_| 0),\n        \
-                 world.draws_of(subject),\n        \
+                 store.draws_of(subject),\n        \
                  <Draws as Clone>::clone(draws),\n        \
                  <Draws as Default>::default(),\n        \
                  Draws::of_unit_test(0, subject),\n    \
@@ -176,7 +176,7 @@ fn a_rule_cannot_build_a_draw_handle() {
     assert!(!success, "{stderr}");
     for refused in [
         "associated function `new` is private",
-        "method `draws_of` is private",
+        "no method named `draws_of` found",
         "Clone` is not satisfied",
         "Default` is not satisfied",
         "named `of_unit_test` found",

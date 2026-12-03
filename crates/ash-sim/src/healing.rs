@@ -9,7 +9,7 @@ use ash_core::time::ActionCost;
 
 use crate::combat::{self, Health};
 use crate::effect::Effect;
-use crate::world::World;
+use crate::world::Store;
 
 /// H3 to H6: what the wait of `entity`, which costs `cost`, heals, in
 /// order. The wait adds its cost to the waiting time. Each time the waiting
@@ -18,14 +18,14 @@ use crate::world::World;
 /// the healing time. Then a character perceives its new hit points, and
 /// the others its new condition, as after a hit. At the maximum, nothing
 /// changes.
-pub(crate) fn waited(world: &World, entity: EntityId, cost: ActionCost) -> Vec<Effect> {
-    let before = world.health(entity);
+pub(crate) fn waited(store: &Store, entity: EntityId, cost: ActionCost) -> Vec<Effect> {
+    let before = store.health(entity);
     let lacking = before.max.saturating_sub(before.current);
     if lacking == 0 {
         return Vec::new();
     }
-    let healing_time = world.healing_time(entity);
-    let Some(waited) = world.waiting_time(entity).checked_add(cost.units()) else {
+    let healing_time = store.healing_time(entity);
+    let Some(waited) = store.waiting_time(entity).checked_add(cost.units()) else {
         ash_core::invariant!("the waiting time of {entity:?} overflows")
     };
     let reached = waited / healing_time;
@@ -40,7 +40,7 @@ pub(crate) fn waited(world: &World, entity: EntityId, cost: ActionCost) -> Vec<E
         waiting_time: waited % healing_time,
     }];
     if health != before {
-        effects.extend(combat::perceived_health(world, entity, before, health));
+        effects.extend(combat::perceived_health(store, entity, before, health));
     }
     effects
 }
@@ -48,14 +48,14 @@ pub(crate) fn waited(world: &World, entity: EntityId, cost: ActionCost) -> Vec<E
 /// H10: the time units of waiting that bring `entity` to its maximum hit
 /// points: the hit points it lacks times its healing time, less its waiting
 /// time. Zero at the maximum.
-pub(crate) fn time_to_full_hit_points(world: &World, entity: EntityId) -> u64 {
-    let Health { current, max } = world.health(entity);
+pub(crate) fn time_to_full_hit_points(store: &Store, entity: EntityId) -> u64 {
+    let Health { current, max } = store.health(entity);
     let lacking = u64::from(max.saturating_sub(current));
     if lacking == 0 {
         return 0;
     }
-    let full = lacking.checked_mul(world.healing_time(entity).get());
-    let Some(time) = full.and_then(|full| full.checked_sub(world.waiting_time(entity))) else {
+    let full = lacking.checked_mul(store.healing_time(entity).get());
+    let Some(time) = full.and_then(|full| full.checked_sub(store.waiting_time(entity))) else {
         ash_core::invariant!("the time to full hit points of {entity:?} is out of range")
     };
     time
