@@ -5,6 +5,7 @@ use ash_core::draw;
 use super::*;
 use crate::combat::Condition;
 use crate::controller::Choice;
+use crate::drive::Drive;
 use crate::healing;
 use crate::perception::{Disposition, Outcome};
 use crate::regard::Regard;
@@ -549,7 +550,8 @@ fn the_move_of_a_creature_into_a_character_is_a_bump_whatever_its_disposition() 
         let mut world = World::new(0, Speed::new(1));
         let character = world.awaited();
         let east = TilePosition { x: 2, y: 1, z: 0 };
-        let creature = world.create_entity(species.parameters(), east, Controller::Simulation);
+        let parameters = species.parameters().with_speed(Speed::new(2));
+        let creature = world.create_entity(parameters, east, Controller::Simulation);
         assert_bump(world, creature, Direction::West, character);
     }
 }
@@ -562,7 +564,8 @@ fn the_move_of_a_creature_into_a_hostile_creature_is_a_bump_whatever_its_disposi
         let mut world = World::new(0, Speed::new(1));
         let at = |x| TilePosition { x, y: 1, z: 0 };
         let simulation = Controller::Simulation;
-        let mover = world.create_entity(species.parameters(), at(3), simulation);
+        let parameters = species.parameters().with_speed(Speed::new(2));
+        let mover = world.create_entity(parameters, at(3), simulation);
         let hostile = Species::BeingHostileByNature.parameters();
         let target = world.create_entity(hostile, at(4), simulation);
         assert_bump(world, mover, Direction::East, target);
@@ -620,7 +623,8 @@ fn heal_by_waiting(world: &mut World, entity: EntityId) {
 }
 
 /// H2: the healing time a creation names stays through a change of
-/// disposition, which writes the memory of a harm alone, and the waiting
+/// disposition, which writes the memory of a harm and the intention, and
+/// the waiting
 /// time adds up across it (H4). The creature waits at speed 2, 25 each
 /// (R6), so 40 waits make 1000. A guard: no code writes the parameters
 /// after the creation, so a harm changes no parameter, the healing time
@@ -643,6 +647,17 @@ fn a_creature_keeps_its_healing_numbers_through_a_change_of_disposition() {
                 species: Species::Character,
                 time: world.clock(),
             },
+        }],
+        draws: None,
+    });
+    world.apply(Effects {
+        in_order: alloc::vec![Effect::Intend {
+            entity: creature,
+            intention: Some(Intention {
+                drive: Drive::AnswerAThreat,
+                target: character,
+                began: world.clock(),
+            }),
         }],
         draws: None,
     });
