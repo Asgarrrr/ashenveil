@@ -138,7 +138,7 @@ impl Registry {
         }
     }
 
-    /// A registry with token seeds where the world of `token` is faulty.
+    /// A registry where the world of `token` is faulty.
     pub fn with_fault(token: ResumeToken) -> Self {
         Self {
             fault: Some(token),
@@ -146,8 +146,8 @@ impl Registry {
         }
     }
 
-    /// A registry with token seeds where the world of `token` is the struck
-    /// world of the test entry (`struck_world`).
+    /// A registry where the world of `token` is the struck world of the
+    /// test entry (`struck_world`).
     pub fn with_struck_character(token: ResumeToken) -> Self {
         Self {
             struck: Some(token),
@@ -155,8 +155,8 @@ impl Registry {
         }
     }
 
-    /// A registry with token seeds where the world of `token` is the near
-    /// world of the test entry (`near_world`).
+    /// A registry where the world of `token` is the near world of the test
+    /// entry (`near_world`).
     pub fn with_near_creatures(token: ResumeToken) -> Self {
         Self {
             near: Some(token),
