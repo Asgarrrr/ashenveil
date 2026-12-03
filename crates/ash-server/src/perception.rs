@@ -11,7 +11,7 @@ use ash_sim::combat::Condition as SimCondition;
 use ash_sim::death::Died as SimDied;
 use ash_sim::perception::Disposition as SimDisposition;
 use ash_sim::perception::{
-    self, ChangeKind as SimKind, Outcome as SimOutcome, PerceivedChange as SimChange,
+    ChangeKind as SimKind, Outcome as SimOutcome, PerceivedChange as SimChange,
     PerceivedHealth as SimHealth, Turn,
 };
 use ash_sim::world::{ChangeCount, World};
@@ -23,7 +23,7 @@ use crate::action;
 /// corpse shows what died, and the dead entity when `character` recognizes
 /// it (D4).
 pub fn snapshot(world: &World, character: EntityId) -> ServerMessage {
-    let snapshot = perception::snapshot(world, character);
+    let snapshot = world.snapshot(character);
     ServerMessage::Snapshot(Snapshot {
         time: snapshot.time,
         width: snapshot.width,
@@ -53,7 +53,9 @@ pub fn snapshot(world: &World, character: EntityId) -> ServerMessage {
 /// R9, H7, H10: the turn of `character`, with its healing numbers, for its
 /// controller only (R18).
 pub fn awaited(world: &World, character: EntityId) -> Option<ServerMessage> {
-    perception::turn(world, character).map(|turn| turn_to_wire(world.clock(), character, turn))
+    world
+        .turn(character)
+        .map(|turn| turn_to_wire(world.clock(), character, turn))
 }
 
 fn turn_to_wire(time: Time, character: EntityId, turn: Turn) -> ServerMessage {

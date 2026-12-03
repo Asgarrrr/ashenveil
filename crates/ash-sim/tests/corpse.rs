@@ -19,7 +19,7 @@ use ash_core::tile::{Direction, TilePosition};
 use ash_sim::action::Action;
 use ash_sim::controller::Controller;
 use ash_sim::death::Died;
-use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange, PerceivedCorpse};
+use ash_sim::perception::{ChangeKind, Outcome, PerceivedChange, PerceivedCorpse};
 use ash_sim::species::Species;
 use ash_sim::world::{Setup, World};
 
@@ -50,7 +50,7 @@ const MOST_TURNS: usize = 2_000;
 
 /// The corpses `viewer` perceives, in the order of the snapshot.
 fn corpses(world: &World, viewer: EntityId) -> Vec<PerceivedCorpse> {
-    perception::snapshot(world, viewer).corpses
+    world.snapshot(viewer).corpses
 }
 
 /// D2, D4: the corpse of the creature `entity`, which died at `position`,
@@ -87,7 +87,8 @@ fn the_killed_hostile_creature_leaves_its_corpse_where_it_died_and_a_move_onto_i
     // Neutral until it forms an intention (C5), it is found by its tile.
     let hostile_of = |world: &World| {
         let start = TilePosition { x: 27, y: 2, z: 0 };
-        perception::snapshot(world, world.awaited())
+        world
+            .snapshot(world.awaited())
             .entities
             .iter()
             .find(|perceived| perceived.position == start)

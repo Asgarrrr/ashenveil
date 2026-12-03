@@ -176,7 +176,8 @@ fn the_client_perceives_the_creature_only_through_what_a_character_may_perceive(
         }
         other => panic!("expected a snapshot, got {other:?}"),
     };
-    let expected: Vec<_> = ash_sim::perception::snapshot(&replay, character)
+    let expected: Vec<_> = replay
+        .snapshot(character)
         .entities
         .iter()
         .map(|perceived| {

@@ -3,13 +3,14 @@
 //! one that requires it.
 
 use ash_core::entity::EntityId;
-use ash_sim::perception::{self, Disposition};
+use ash_sim::perception::Disposition;
 use ash_sim::world::World;
 
 /// The disposition `viewer` perceives of `creature` (A4); `None` too when
 /// it does not perceive it.
 pub fn disposition(world: &World, viewer: EntityId, creature: EntityId) -> Option<Disposition> {
-    perception::snapshot(world, viewer)
+    world
+        .snapshot(viewer)
         .entities
         .iter()
         .find(|perceived| perceived.entity == creature)

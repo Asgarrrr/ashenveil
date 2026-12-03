@@ -5,7 +5,7 @@ use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::Direction;
 use ash_sim::action::{Action, Refused};
 use ash_sim::controller::Controller;
-use ash_sim::perception::{self, ChangeKind, Outcome};
+use ash_sim::perception::{ChangeKind, Outcome};
 use ash_sim::species::Species;
 use ash_sim::world::{Setup, World};
 
@@ -240,7 +240,8 @@ fn over_5_000_time_units_of_the_skeleton_world_no_key_is_consumed_twice() {
     let (seed, world) = long_run();
     let start = World::skeleton(seed);
     let character = start.awaited();
-    let entities: Vec<EntityId> = perception::snapshot(&start, character)
+    let entities: Vec<EntityId> = start
+        .snapshot(character)
         .entities
         .into_iter()
         .map(|perceived| perceived.entity)
@@ -291,7 +292,8 @@ fn over_the_long_run_each_count_is_the_number_of_draws_of_its_purpose() {
     let (seed, world) = long_run();
     let start = World::skeleton(seed);
     let character = start.awaited();
-    let creatures: Vec<EntityId> = perception::snapshot(&start, character)
+    let creatures: Vec<EntityId> = start
+        .snapshot(character)
         .entities
         .into_iter()
         .map(|perceived| perceived.entity)

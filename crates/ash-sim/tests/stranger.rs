@@ -23,7 +23,7 @@ use ash_sim::action::Action;
 use ash_sim::combat::Condition;
 use ash_sim::controller::Controller;
 use ash_sim::death::Died;
-use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange, PerceivedCorpse};
+use ash_sim::perception::{ChangeKind, Outcome, PerceivedChange, PerceivedCorpse};
 use ash_sim::species::Species;
 use ash_sim::world::{Setup, World};
 
@@ -588,7 +588,7 @@ fn a_stranger_recognizes_the_corpses_of_the_deaths_after_its_arrival_alone() {
     let victim_corpse = |entity| corpse(at(1, 1), Died::Character, entity);
     let second_corpse = |entity| corpse(at(7, 3), Died::Creature, entity);
     assert_eq!(
-        perception::snapshot(&world, stranger).corpses,
+        world.snapshot(stranger).corpses,
         [
             first_corpse(None),
             victim_corpse(None),
@@ -603,7 +603,7 @@ fn a_stranger_recognizes_the_corpses_of_the_deaths_after_its_arrival_alone() {
     ];
     for viewer in [striker, early_killer, late_killer] {
         assert_eq!(
-            perception::snapshot(&world, viewer).corpses,
+            world.snapshot(viewer).corpses,
             every_corpse_named,
             "seen by {viewer:?}"
         );
@@ -616,7 +616,7 @@ fn a_stranger_recognizes_the_corpses_of_the_deaths_after_its_arrival_alone() {
     let second_stranger = stranger_after(&world, stranger);
     let stranger_corpse = |entity| corpse(at(1, 1), Died::Character, entity);
     assert_eq!(
-        perception::snapshot(&world, second_stranger).corpses,
+        world.snapshot(second_stranger).corpses,
         [
             first_corpse(None),
             victim_corpse(None),
@@ -625,7 +625,7 @@ fn a_stranger_recognizes_the_corpses_of_the_deaths_after_its_arrival_alone() {
         ]
     );
     assert_eq!(
-        perception::snapshot(&world, striker).corpses,
+        world.snapshot(striker).corpses,
         [
             first_corpse(Some(first)),
             victim_corpse(Some(victim)),

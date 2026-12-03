@@ -8,7 +8,8 @@ use ash_sim::world::World;
 /// Where the characters of `world` perceive `entity`; `None` once it died
 /// and left the world (A8).
 pub fn standing(world: &World, entity: EntityId) -> Option<TilePosition> {
-    ash_sim::perception::snapshot(world, world.awaited())
+    world
+        .snapshot(world.awaited())
         .entities
         .iter()
         .find(|perceived| perceived.entity == entity)

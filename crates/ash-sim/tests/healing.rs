@@ -24,7 +24,7 @@ use ash_sim::action::Action;
 use ash_sim::combat::Condition;
 use ash_sim::controller::Controller;
 use ash_sim::perception::{
-    self, ChangeKind, Disposition, Outcome, PerceivedChange, PerceivedHealth, Turn,
+    ChangeKind, Disposition, Outcome, PerceivedChange, PerceivedHealth, Turn,
 };
 use ash_sim::species::Species;
 use ash_sim::world::{Setup, World};
@@ -101,13 +101,15 @@ impl Pair {
         while self.world.awaited() == self.second {
             assert_eq!(self.world.submit(Action::Wait), Ok(()));
         }
-        perception::turn(&self.world, self.first).expect("the world awaits the first")
+        self.world
+            .turn(self.first)
+            .expect("the world awaits the first")
     }
 }
 
 /// The hit points `character` perceives of itself (A9).
 fn hit_points(world: &World, character: EntityId) -> (u32, u32) {
-    let snapshot = perception::snapshot(world, character);
+    let snapshot = world.snapshot(character);
     let health = snapshot
         .entities
         .iter()
@@ -326,7 +328,7 @@ fn a_stranger_arrives_with_the_healing_numbers_of_a_new_character() {
     }
 
     // H2, D6: a character's healing time, and no waiting time yet.
-    let turn = perception::turn(&pair.world, stranger).expect("its turn");
+    let turn = pair.world.turn(stranger).expect("its turn");
     assert_eq!(healing(&turn), (1000, 0, 0));
 }
 
@@ -460,7 +462,8 @@ fn a_wounded_creature_regains_its_hit_points_on_its_12th_wait() {
         perceived[at + 1],
         condition(twelfth.time, Condition::Unhurt)
     );
-    let shown = perception::snapshot(&world, character)
+    let shown = world
+        .snapshot(character)
         .entities
         .iter()
         .find(|perceived| perceived.entity == creature)

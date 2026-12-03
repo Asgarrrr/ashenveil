@@ -89,7 +89,8 @@ fn play(seed: u64) -> Option<Vec<Step>> {
         // Read from the snapshot: on the way to the neutral creature, a
         // move may strike the hostile one again, and kill it (A8).
         let ahead = match action {
-            SimAction::Move(direction) => ash_sim::perception::snapshot(&world, character)
+            SimAction::Move(direction) => world
+                .snapshot(character)
                 .entities
                 .iter()
                 .find(|perceived| perceived.position == from.step(direction))
@@ -110,7 +111,8 @@ fn connect(address: SocketAddr, token: ResumeToken) -> Socket {
 
 /// The entities of the snapshot of `world`, as the server must send them.
 fn snapshot_entities(world: &World) -> Vec<PerceivedEntity> {
-    ash_sim::perception::snapshot(world, world.awaited())
+    world
+        .snapshot(world.awaited())
         .entities
         .iter()
         .map(|perceived| PerceivedEntity {

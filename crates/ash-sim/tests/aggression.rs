@@ -22,7 +22,7 @@ use ash_sim::combat::Condition;
 use ash_sim::controller::Controller;
 use ash_sim::death::Died;
 use ash_sim::perception::{
-    self, ChangeKind, Disposition, Outcome, PerceivedChange, PerceivedCorpse, PerceivedEntity,
+    ChangeKind, Disposition, Outcome, PerceivedChange, PerceivedCorpse, PerceivedEntity,
     PerceivedHealth,
 };
 use ash_sim::species::Species;
@@ -579,7 +579,8 @@ fn in_the_skeleton_world_the_creature_kills_the_character_and_strikes_the_strang
     let character = world.awaited();
     // C38: the being hostile by nature starts at (27, 2) (`fixed_map`).
     // Neutral until it forms an intention (C5), it is found by its tile.
-    let creature = perception::snapshot(&world, character)
+    let creature = world
+        .snapshot(character)
         .entities
         .iter()
         .find(|perceived| perceived.position == at(27, 2))
@@ -625,7 +626,7 @@ fn in_the_skeleton_world_the_creature_kills_the_character_and_strikes_the_strang
         ]
     );
     assert_eq!(
-        perception::snapshot(&world, stranger).corpses,
+        world.snapshot(stranger).corpses,
         died_on
             .map(|position| PerceivedCorpse {
                 position,

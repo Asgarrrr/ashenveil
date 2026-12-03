@@ -12,7 +12,7 @@ use ash_protocol::message::{
     Action, ClientMessage, Died, Direction, PerceivedChange, PerceivedCorpse, ResumeToken,
     ServerMessage, Snapshot,
 };
-use ash_sim::perception::{self, ChangeKind};
+use ash_sim::perception::ChangeKind;
 
 use connection::{connect, send};
 use message::receive;
@@ -56,7 +56,8 @@ fn play(seed: u64) -> Option<(EntityId, TilePosition)> {
     let mut died_at = None;
     for action in COMMANDS {
         died_at = Some(
-            perception::snapshot(&world, character)
+            world
+                .snapshot(character)
                 .entities
                 .iter()
                 .find(|perceived| perceived.entity == hostile)?

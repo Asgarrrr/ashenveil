@@ -1093,7 +1093,7 @@ fn the_turn_of_a_character_carries_the_healing_time_of_its_creation() {
     while world.awaited() != character {
         assert_eq!(world.submit(Action::Wait), Ok(()));
     }
-    let turn = crate::perception::turn(&world, character).expect("its turn");
+    let turn = world.turn(character).expect("its turn");
     assert_eq!(
         (
             turn.healing_time,

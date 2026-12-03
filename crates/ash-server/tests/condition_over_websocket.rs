@@ -97,7 +97,8 @@ fn connect(address: SocketAddr, token: ResumeToken, received: usize) -> Socket {
 /// A9: the hit points of `character` on `replay`, as its own snapshot shows
 /// them.
 fn own_hit_points(replay: &World, character: EntityId) -> PerceivedHealth {
-    let own = ash_sim::perception::snapshot(replay, character)
+    let own = replay
+        .snapshot(character)
         .entities
         .into_iter()
         .find(|perceived| perceived.entity == character)

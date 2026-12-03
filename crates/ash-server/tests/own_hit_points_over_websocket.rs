@@ -22,7 +22,6 @@ use ash_protocol::message::{
 };
 use ash_sim::action::Action as SimAction;
 use ash_sim::controller::Controller;
-use ash_sim::perception;
 use ash_sim::species::Species;
 use ash_sim::world::{Setup, World};
 
@@ -207,7 +206,7 @@ impl Session {
     /// The turn of `character` as the server must send it.
     fn awaited(&self, character: EntityId) -> ServerMessage {
         assert_eq!(self.world.awaited(), character);
-        let turn = perception::turn(&self.world, character).expect("the world awaits it");
+        let turn = self.world.turn(character).expect("the world awaits it");
         ServerMessage::Awaited {
             time: self.world.clock(),
             entity: character,

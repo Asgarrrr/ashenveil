@@ -1,12 +1,13 @@
 //! What a viewer perceives of an entity it must perceive.
 
 use ash_core::entity::EntityId;
-use ash_sim::perception::{self, PerceivedEntity};
+use ash_sim::perception::PerceivedEntity;
 use ash_sim::world::World;
 
 /// What `viewer` perceives of `entity`, which is in the world.
 pub fn perceived(world: &World, viewer: EntityId, entity: EntityId) -> PerceivedEntity {
-    perception::snapshot(world, viewer)
+    world
+        .snapshot(viewer)
         .entities
         .into_iter()
         .find(|perceived| perceived.entity == entity)
