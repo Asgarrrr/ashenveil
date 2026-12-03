@@ -73,6 +73,19 @@ pub(crate) fn offered<'p>(
         .filter(move |&action| allowed(perception, actor, action))
 }
 
+/// R9, A1, A5: the action that `submitted`, which the rules allow `actor`,
+/// becomes, with the cost the world charges for it. The offers and
+/// `resolve` both read it, so an offer shows the cost its entity pays.
+pub(crate) fn becomes(
+    world: &World,
+    perception: &Perception<'_>,
+    actor: EntityId,
+    submitted: Action,
+) -> (Action, ActionCost) {
+    let _ = perception;
+    (submitted, submitted.cost(world.speed(actor)))
+}
+
 /// F4: what the choice of `actor` changes, or `Refused` when `allowed`
 /// says no to its action. Pure: the refusal reads only `perception`, the
 /// outcome reads the true `world` and cannot fail. The write of the choice
