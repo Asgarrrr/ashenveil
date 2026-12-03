@@ -20,21 +20,33 @@ use ash_protocol::message::{
 use ash_sim::action::Action as SimAction;
 use ash_sim::world::World;
 
+use awaited::turn_of;
+use chase::chase;
 use connection::{Socket, send};
 use message::receive;
+use perceived_changes::changes_since;
 use server::start_server;
+use standing::standing;
 use turn::receive_turn;
 
 #[path = "websocket/action.rs"]
 mod action;
+#[path = "websocket/awaited.rs"]
+mod awaited;
 #[path = "websocket/change.rs"]
 mod change;
+#[path = "websocket/chase.rs"]
+mod chase;
 #[path = "websocket/connection.rs"]
 mod connection;
 #[path = "websocket/message.rs"]
 mod message;
+#[path = "websocket/perceived_changes.rs"]
+mod perceived_changes;
 #[path = "websocket/server.rs"]
 mod server;
+#[path = "websocket/standing.rs"]
+mod standing;
 #[path = "websocket/token.rs"]
 mod token;
 #[path = "websocket/turn.rs"]
@@ -96,51 +108,11 @@ fn connect(address: SocketAddr, token: ResumeToken, received: usize) -> Socket {
     connection::connect(address, token, received)
 }
 
-/// The changes `character` perceived on `world` after the first `seen`, as
-/// the server must send them to its controller (D11).
-fn changes_since(world: &World, character: EntityId, seen: usize) -> Vec<PerceivedChange> {
-    world
-        .perceived_changes_of(character)
-        .skip(seen)
-        .map(change::to_wire)
-        .collect()
-}
-
-/// Where the characters of `world` perceive `entity`; `None` once it died
-/// and left the world (A8).
-fn standing(world: &World, entity: EntityId) -> Option<TilePosition> {
-    ash_sim::perception::snapshot(world, world.awaited())
-        .entities
-        .iter()
-        .find(|perceived| perceived.entity == entity)
-        .map(|perceived| perceived.position)
-}
-
 /// The attack `world` offers toward `target`, if any.
 fn strike(world: &World, from: TilePosition, target: TilePosition) -> Option<SimAction> {
     world.offers().into_iter().map(|offer| offer.action).find(
         |action| matches!(action, SimAction::Attack(direction) if from.step(*direction) == target),
     )
-}
-
-/// The move `world` offers that brings `from` closest to `target`: the move
-/// onto its tile once adjacent. A wait when no move is offered.
-fn chase(world: &World, from: TilePosition, target: TilePosition) -> SimAction {
-    let distance = |position: TilePosition| {
-        position
-            .x
-            .abs_diff(target.x)
-            .max(position.y.abs_diff(target.y))
-    };
-    world
-        .offers()
-        .into_iter()
-        .filter_map(|offer| match offer.action {
-            SimAction::Move(direction) => Some(direction),
-            SimAction::Wait | SimAction::Attack(_) => None,
-        })
-        .min_by_key(|&direction| distance(from.step(direction)))
-        .map_or(SimAction::Wait, SimAction::Move)
 }
 
 /// True when `change` names `entity`: it acts, is acted on, dies, or changes
@@ -206,31 +178,6 @@ fn names(message: &ServerMessage, entity: EntityId) -> bool {
             false
         }
     }
-}
-
-/// `message` must be the turn of `character` at the time of `replay`,
-/// offering what the simulation offers (R9, R14).
-fn turn_of(message: &Option<ServerMessage>, replay: &World, character: EntityId) {
-    let Some(ServerMessage::Awaited {
-        time,
-        entity,
-        offers,
-        ..
-    }) = message
-    else {
-        panic!("expected the character's turn, got {message:?}");
-    };
-    assert_eq!((*time, *entity), (replay.clock(), character));
-    let parts: Vec<(Action, u64)> = offers
-        .iter()
-        .map(|offer| (offer.action, offer.cost.units()))
-        .collect();
-    let expected: Vec<(Action, u64)> = replay
-        .offers()
-        .into_iter()
-        .map(|offer| (action::to_wire(offer.action), offer.cost.units()))
-        .collect();
-    assert_eq!(parts, expected);
 }
 
 /// The client sends `action` for `character`. Returns the changes of the

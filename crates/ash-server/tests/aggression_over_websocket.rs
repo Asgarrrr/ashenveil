@@ -21,7 +21,8 @@ use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange};
 use ash_sim::world::World;
 
 use connection::{Socket, send};
-use message::receive;
+use perceived_message::perceived;
+use reply::reply;
 use server::start_server;
 
 #[path = "websocket/action.rs"]
@@ -38,6 +39,10 @@ mod disposition;
 mod health;
 #[path = "websocket/message.rs"]
 mod message;
+#[path = "websocket/perceived_message.rs"]
+mod perceived_message;
+#[path = "websocket/reply.rs"]
+mod reply;
 #[path = "websocket/server.rs"]
 mod server;
 #[path = "websocket/token.rs"]
@@ -124,22 +129,6 @@ fn play(seed: u64) -> Option<Play> {
 
 fn connect(address: SocketAddr, token: ResumeToken) -> Socket {
     connection::connect(address, token, 0)
-}
-
-/// Every message of one greeting or one reply: up to the turn of the
-/// client's character, included.
-fn reply(socket: &mut Socket) -> Vec<ServerMessage> {
-    let mut messages = Vec::new();
-    loop {
-        match receive(socket) {
-            Some(message @ ServerMessage::Awaited { .. }) => {
-                messages.push(message);
-                return messages;
-            }
-            Some(message) => messages.push(message),
-            None => panic!("the server sent {messages:?}, then nothing"),
-        }
-    }
 }
 
 /// The client's side of the session and the replay that predicts it.
@@ -273,10 +262,6 @@ impl Session {
             time_to_full_hit_points: turn.time_to_full_hit_points,
         }
     }
-}
-
-fn perceived(change: PerceivedChange) -> ServerMessage {
-    ServerMessage::Perceived(change::to_wire(change))
 }
 
 #[test]
