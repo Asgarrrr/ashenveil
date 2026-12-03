@@ -13,6 +13,7 @@ use crate::action::{Action, Offer};
 use crate::controller::Choice;
 use crate::drive::{self, Drive};
 use crate::effect::Effect;
+use crate::map::Map;
 use crate::own_state::OwnState;
 use crate::perception::{ChangeKind, Disposition, PerceivedChange, Perception};
 use crate::regard::Regard;
@@ -66,31 +67,34 @@ pub(crate) fn answer_a_threat(
     let critical = own_state.critical_distance()?;
     let viewer = perception.viewer();
     // C23: a distance counts the moves from the creature's own tile.
-    let reached = perception.map().moves_from(perception.position(viewer));
-    let distance = |entity| moves_to(&reached, perception.position(entity));
-    // C25: a target the creature can attack is in the critical zone,
-    // whatever the count of moves.
-    let within = |entity, value| {
-        attack_on(perception, offers, entity).is_some()
-            || distance(entity).is_some_and(|moves| moves <= value)
-    };
+    let mut moves = Moves::new(perception.map(), perception.position(viewer));
     let kept = own_state.intention().filter(|intention| {
-        perception.perceives(intention.target) && within(intention.target, critical.exit)
+        perception.perceives(intention.target)
+            && within(
+                perception,
+                offers,
+                &mut moves,
+                intention.target,
+                critical.exit,
+            )
     });
     let intention = match kept {
         Some(intention) => intention,
         None => {
-            let threats: Vec<EntityId> = perception
-                .entities()
-                .filter(|&entity| entity != viewer)
-                .filter(|&entity| own_state.regard(perception.species(entity)) == Regard::Threat)
-                .filter(|&entity| within(entity, critical.enter))
-                .collect();
-            let nearest = threats.iter().filter_map(|&threat| distance(threat)).min();
+            let mut threats: Vec<(EntityId, Option<u32>)> = Vec::new();
+            for entity in perception.entities() {
+                if entity != viewer
+                    && own_state.regard(perception.species(entity)) == Regard::Threat
+                    && within(perception, offers, &mut moves, entity, critical.enter)
+                {
+                    threats.push((entity, moves.to(perception.position(entity))));
+                }
+            }
+            let nearest = threats.iter().filter_map(|&(_, distance)| distance).min();
             let nearest = threats
                 .iter()
-                .copied()
-                .filter(|&threat| distance(threat) == nearest);
+                .filter(|&&(_, distance)| distance == nearest)
+                .map(|&(threat, _)| threat);
             Intention {
                 drive: Drive::AnswerAThreat,
                 target: drive::pick_evenly(draws, Purpose::Target, nearest)?,
@@ -106,6 +110,57 @@ pub(crate) fn answer_a_threat(
         action,
         intention: Some(intention),
     })
+}
+
+/// C25: whether `entity` stands in the critical zone of the viewer at
+/// `value`. A target the viewer can attack is in it, whatever the count of
+/// moves.
+fn within(
+    perception: &Perception<'_>,
+    offers: &[Offer],
+    moves: &mut Moves<'_>,
+    entity: EntityId,
+    value: u32,
+) -> bool {
+    attack_on(perception, offers, entity).is_some()
+        || moves.reach_within(perception.position(entity), value)
+}
+
+/// C23: the counts of moves from one tile. The walk over the whole map
+/// waits for the first count it cannot rule out: most turns need none.
+struct Moves<'m> {
+    map: &'m Map,
+    from: TilePosition,
+    reached: Option<Vec<(TilePosition, u32)>>,
+}
+
+impl<'m> Moves<'m> {
+    fn new(map: &'m Map, from: TilePosition) -> Self {
+        Self {
+            map,
+            from,
+            reached: None,
+        }
+    }
+
+    /// The count of moves to `tile`. `None` when no move reaches it.
+    fn to(&mut self, tile: TilePosition) -> Option<u32> {
+        let (map, from) = (self.map, self.from);
+        let reached = self.reached.get_or_insert_with(|| map.moves_from(from));
+        moves_to(reached, tile)
+    }
+
+    /// Whether `value` moves or fewer reach `tile`. A move changes each
+    /// coordinate by one at most, so the larger difference of the two is a
+    /// floor on the count: past `value`, no walk is needed.
+    fn reach_within(&mut self, tile: TilePosition, value: u32) -> bool {
+        let floor = self
+            .from
+            .x
+            .abs_diff(tile.x)
+            .max(self.from.y.abs_diff(tile.y));
+        floor <= value && self.to(tile).is_some_and(|moves| moves <= value)
+    }
 }
 
 /// The count of moves to `tile` in `reached`, the result of
