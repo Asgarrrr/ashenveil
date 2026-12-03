@@ -1,0 +1,667 @@
+ 4:10  up 15 days, 10:14, 13 users, load averages: 19.99 11.27 6.40
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.02s
+     Running unittests src/lib.rs (target/debug/build/ash-core/b57351281f7cd392/out/ash_core-b57351281f7cd392)
+
+running 14 tests
+test draw::tests::each_purpose_keeps_its_explicit_code ... ok
+test draw::tests::a_handle_gives_the_draws_of_a_purpose_in_index_order_from_its_saved_count ... ok
+test draw::tests::a_draw_is_the_first_word_of_threefry_on_the_seed_code_subject_and_index ... ok
+test draw::tests::threefry2x64_20_gives_the_known_answers_of_random123 ... ok
+test entity::tests::an_issued_id_is_never_issued_again ... ok
+test draw::tests::two_purposes_two_subjects_or_two_indices_give_different_draws ... ok
+test entity::tests::the_last_id_issued_is_one_below_the_last_value_of_u32 ... ok
+test draw::tests::the_debug_form_of_a_handle_shows_no_seed ... ok
+test rng::tests::matches_the_reference_sequence ... ok
+test entity::tests::zero_speed_crashes - should panic ... ok
+test time::tests::inexact_division_by_speed_crashes - should panic ... ok
+test time::tests::time_overflow_crashes - should panic ... ok
+test tile::tests::stepping_out_of_the_coordinate_range_crashes - should panic ... ok
+test entity::tests::the_last_value_of_u32_is_never_issued - should panic ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/ash-protocol/8e32cc589e6649eb/out/ash_protocol-8e32cc589e6649eb)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/decode_any_bytes.rs (target/debug/build/ash-protocol/c4d0b70b1eca88d5/out/decode_any_bytes-c4d0b70b1eca88d5)
+
+running 15 tests
+test an_unknown_action_tag_is_refused ... ok
+test a_malformed_death_is_refused ... ok
+test a_change_the_simulation_cannot_make_is_refused ... ok
+test every_message_survives_a_round_trip ... ok
+test a_turn_cut_short_in_its_healing_numbers_is_refused ... ok
+test a_malformed_arrival_is_refused ... ok
+test malformed_hit_points_are_refused ... ok
+test a_malformed_change_of_disposition_is_refused ... ok
+test an_unknown_disposition_is_refused ... ok
+test a_truncated_or_extended_message_is_refused ... ok
+test a_malformed_change_of_condition_is_refused ... ok
+test malformed_hit_points_or_condition_are_refused ... ok
+test a_malformed_corpse_is_refused ... ok
+test mutated_messages_never_panic_the_decoders ... ok
+test random_bytes_never_panic_the_decoders ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.27s
+
+     Running unittests src/lib.rs (target/debug/build/ash-server/17796dbb99217481/out/ash_server-17796dbb99217481)
+
+running 12 tests
+test perception::tests::a_turn_goes_out_with_its_own_healing_numbers ... ok
+test perception::tests::the_turn_of_another_entity_never_reaches_this_controller ... ok
+test connection::tests::the_greeting_gives_hit_points_to_its_character_while_the_world_awaits_another ... ok
+test connection::tests::a_greeting_during_an_ellipsis_sends_the_changes_alone ... ok
+test perception::tests::a_struck_character_gets_its_hit_points_and_shows_each_condition_to_another ... ok
+test connection::tests::a_command_while_the_world_awaits_another_entity_is_refused ... ok
+test registry::tests::only_the_world_of_the_near_entry_holds_its_creatures_on_their_tiles_before_s2 ... ok
+test registry::tests::only_the_newest_connection_controls_the_character ... ok
+test registry::tests::a_quarantined_world_stays_registered_and_replays_from_its_seed_and_log ... ok
+test registry::tests::worlds_of_different_tokens_differ ... ok
+test perception::tests::the_wire_snapshot_keeps_the_corpses_in_the_order_of_the_deaths ... ok
+test perception::tests::the_wire_arrival_names_the_tile_of_the_stranger ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (target/debug/build/ash-server/1eedb91b79473dcf/out/ash_server-1eedb91b79473dcf)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/aggression_over_websocket.rs (target/debug/build/ash-server/a8b3a51c80427c18/out/aggression_over_websocket-a8b3a51c80427c18)
+
+running 2 tests
+test a_reply_holds_a_hit_by_the_creature_then_the_hit_points_of_the_character ... ok
+test the_lethal_reply_holds_the_act_of_the_neutral_creature_before_the_turn_of_the_stranger ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/attack_over_websocket.rs (target/debug/build/ash-server/4be30bb11878f810/out/attack_over_websocket-4be30bb11878f810)
+
+running 1 test
+test the_client_perceives_its_strikes_as_hits_and_misses ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.56s
+
+     Running tests/character_death_over_websocket.rs (target/debug/build/ash-server/14b4bcfa6e661ce3/out/character_death_over_websocket-14b4bcfa6e661ce3)
+
+running 3 tests
+test the_reply_to_the_lethal_command_holds_the_death_the_arrival_and_the_stranger ... ok
+test the_striker_acts_on_every_turn_the_world_awaits_it ... ok
+test a_command_for_the_dead_character_is_refused_and_every_count_resumes_through_two_deaths ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/condition_over_websocket.rs (target/debug/build/ash-server/cdd857b907950536/out/condition_over_websocket-cdd857b907950536)
+
+running 1 test
+test the_client_perceives_its_own_hit_points_and_the_condition_of_the_creature_it_hits ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/corpse_over_websocket.rs (target/debug/build/ash-server/34391732ae2e475c/out/corpse_over_websocket-34391732ae2e475c)
+
+running 1 test
+test the_snapshot_of_a_later_connection_holds_the_corpse_of_the_killed_creature ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/creature_over_websocket.rs (target/debug/build/ash-server/40a2821d5dda1ca9/out/creature_over_websocket-40a2821d5dda1ca9)
+
+running 1 test
+test the_client_perceives_the_creature_only_through_what_a_character_may_perceive ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/death_over_websocket.rs (target/debug/build/ash-server/4bd86d0eb0f72fb1/out/death_over_websocket-4bd86d0eb0f72fb1)
+
+running 1 test
+test the_client_perceives_the_death_and_never_the_dead_creature_again ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/ellipsis_over_websocket.rs (target/debug/build/ash-server/e9a17455d70af9f1/out/ellipsis_over_websocket-e9a17455d70af9f1)
+
+running 2 tests
+test the_lethal_reply_holds_the_hit_the_death_the_arrival_10_000_later_and_the_stranger ... ok
+test a_later_connection_at_each_count_receives_the_rest_through_the_arrival ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+
+     Running tests/healing_over_websocket.rs (target/debug/build/ash-server/22864e44ad4bb419/out/healing_over_websocket-22864e44ad4bb419)
+
+running 1 test
+test a_struck_client_heals_on_its_20th_wait_and_each_turn_carries_its_healing_numbers ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/hostility_over_websocket.rs (target/debug/build/ash-server/989ed1033a85a2d5/out/hostility_over_websocket-989ed1033a85a2d5)
+
+running 1 test
+test the_client_perceives_dispositions_and_strikes_the_hostile_creature_by_moving_into_it ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+
+     Running tests/own_hit_points_over_websocket.rs (target/debug/build/ash-server/98ee8a5851f59d13/out/own_hit_points_over_websocket-98ee8a5851f59d13)
+
+running 1 test
+test the_client_perceives_its_own_hit_points_and_the_condition_of_the_character_it_strikes ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/provoked_over_websocket.rs (target/debug/build/ash-server/0ce3968ba6ec70a7/out/provoked_over_websocket-0ce3968ba6ec70a7)
+
+running 1 test
+test the_change_of_disposition_reaches_the_client_and_a_later_snapshot_shows_it ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/quarantine.rs (target/debug/build/ash-server/331699003ecb4249/out/quarantine-331699003ecb4249)
+
+running 1 test
+test a_fault_quarantines_one_world_and_a_new_connection_takes_the_controller ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/walk_over_websocket.rs (target/debug/build/ash-server/1ac6efa69350d44a/out/walk_over_websocket-1ac6efa69350d44a)
+
+running 2 tests
+test a_turn_the_client_never_read_reaches_it_on_reconnect ... ok
+test a_client_walks_disconnects_and_finds_its_world_unchanged ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/web_fixtures.rs (target/debug/build/ash-server/9f52b287c176797f/out/web_fixtures-9f52b287c176797f)
+
+running 6 tests
+test the_death_fixture_is_what_the_server_sends ... ok
+test the_stranger_fixture_is_what_the_server_sends ... ok
+test the_reconnected_fixture_is_what_the_server_sends ... ok
+test the_walk_fixture_is_what_the_server_sends ... ok
+test the_bump_fixture_is_what_the_server_sends ... ok
+test the_attack_fixture_is_what_the_server_sends ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running unittests src/lib.rs (target/debug/build/ash-sim/bc485fee7e58e766/out/ash_sim-bc485fee7e58e766)
+
+running 58 tests
+test combat::tests::a_condition_is_unhurt_wounded_badly_wounded_or_dying_by_its_threshold ... ok
+test combat::tests::a_character_starts_with_10_hit_points_and_a_creature_with_6 ... ok
+test combat::tests::the_resolution_of_a_hit_across_a_threshold_returns_the_condition_change ... ok
+test action::tests::a_refused_choice_writes_no_intention ... ok
+test combat::tests::an_attack_hits_when_its_one_draw_leaves_less_than_70 ... ok
+test map::tests::a_position_above_level_0_crashes - should panic ... ok
+test map::tests::the_first_position_past_the_last_tile_crashes - should panic ... ok
+test action::tests::an_entity_out_of_its_turn_crashes - should panic ... ok
+test map::tests::a_position_east_of_the_map_crashes - should panic ... ok
+test map::tests::a_position_south_of_the_map_crashes - should panic ... ok
+test perception::tests::a_snapshot_for_an_id_the_world_never_issued_crashes_as_never_issued - should panic ... ok
+test combat::tests::a_hit_removes_3_hit_points_and_a_miss_none ... ok
+test perception::tests::the_turn_of_another_entity_is_hidden_from_this_character ... ok
+test world::tests::a_character_created_with_a_healing_time_of_100_regains_a_hit_point_on_its_2nd_wait ... ok
+test world::tests::a_creature_created_hostile_has_a_healing_time_of_100 ... ok
+test world::tests::a_creature_keeps_its_healing_numbers_through_a_change_of_disposition ... ok
+test world::tests::a_damage_writes_the_health_it_carries_and_perceives_nothing ... ok
+test world::tests::a_damage_to_an_id_the_world_never_issued_crashes_as_never_issued - should panic ... ok
+test intention::tests::a_kept_intention_keeps_the_time_it_began ... ok
+test world::tests::a_handle_that_draws_a_consumed_key_crashes - should panic ... ok
+test world::tests::a_handle_that_skips_keys_crashes - should panic ... ok
+test death::tests::the_stranger_arrives_on_no_tile_a_creature_holds ... ok
+test world::tests::a_harm_past_zero_is_remembered_and_perceived_at_the_time_of_the_strike ... ok
+test world::tests::a_hit_across_two_thresholds_changes_the_condition_to_the_one_reached ... ok
+test intention::tests::a_character_under_the_simulation_answers_no_threat ... ok
+test world::tests::a_hit_that_keeps_the_condition_of_a_character_adds_its_hit_points_alone ... ok
+test world::tests::a_lookup_of_an_id_the_world_never_issued_crashes - should panic ... ok
+test world::tests::a_neutral_creature_next_to_an_entity_is_offered_the_attack ... ok
+test world::tests::a_neutral_creature_that_the_hit_kills_changes_no_disposition ... ok
+test world::tests::a_hit_changes_the_condition_only_when_it_crosses_a_threshold ... ok
+test world::tests::a_removed_entity_is_issued_but_not_embodied_and_stays_scheduled ... ok
+test world::tests::a_removal_of_an_id_the_world_never_issued_crashes_as_never_issued - should panic ... ok
+test world::tests::a_second_harm_by_one_species_leaves_one_memory_with_the_later_time ... ok
+test world::tests::a_passed_dead_entry_acts_nothing_and_leaves_one_entry_per_embodied_entity ... ok
+test world::tests::a_struck_creature_regains_a_hit_point_on_its_4th_wait ... ok
+test intention::tests::a_creature_that_regards_its_own_species_as_a_threat_targets_another_of_it ... ok
+test world::tests::a_wait_that_reaches_the_healing_time_twice_gives_two_hit_points_as_one_change ... ok
+test world::tests::a_wait_that_reaches_the_maximum_keeps_less_than_the_healing_time ... ok
+test world::tests::an_entity_created_after_a_wait_is_due_at_the_clock_after_the_awaited_character ... ok
+test world::tests::an_entity_created_on_a_wall_crashes - should panic ... ok
+test world::tests::an_entity_created_on_another_crashes - should panic ... ok
+test world::tests::apply_installs_every_index_a_handle_consumed_for_one_purpose ... ok
+test world::tests::the_changes_of_an_id_the_world_never_issued_crash_as_never_issued - should panic ... ok
+test world::tests::the_move_of_a_creature_into_a_character_is_a_bump_whatever_its_disposition ... ok
+test world::tests::the_move_of_a_creature_into_a_hostile_creature_is_a_bump_whatever_its_disposition ... ok
+test world::tests::the_stranger_of_an_id_the_world_never_issued_crashes_as_never_issued - should panic ... ok
+test world::tests::the_turn_of_a_character_carries_the_healing_time_of_its_creation ... ok
+test world::tests::time_with_no_character_and_no_arrival_pending_crashes - should panic ... ok
+test world::tests::two_worlds_that_differ_by_one_authored_regard_differ ... ok
+test world::tests::two_worlds_that_differ_by_one_intention_differ ... ok
+test world::tests::two_worlds_that_differ_by_one_memory_of_a_harm_differ ... ok
+test world::tests::an_entity_due_at_the_arrival_before_the_death_comes_before_the_arrival ... ok
+test map::tests::a_wall_corner_lengthens_the_moves_to_a_tile ... ok
+test world::tests::the_ellipsis_lasts_10_000_whatever_the_numbers_of_the_dead_character ... ok
+test world::tests::with_no_character_embodied_a_pending_arrival_brings_the_stranger ... ok
+test map::tests::a_walk_that_stops_at_a_count_of_moves_reaches_the_tiles_up_to_it_alone ... ok
+test map::tests::the_walk_from_the_start_tile_counts_the_moves_of_the_walk_it_replaces ... ok
+test intention::tests::of_two_threats_it_can_only_attack_the_nearer_in_moves_is_its_target ... ok
+
+test result: ok. 58 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/aggression.rs (target/debug/build/ash-sim/cda57d2bd00f7b95/out/aggression-cda57d2bd00f7b95)
+
+running 10 tests
+test a_hostile_creature_strikes_on_the_diagonal_across_a_wall_corner ... ok
+test next_to_one_character_a_turn_of_the_creature_draws_the_attack_alone ... ok
+test its_target_pick_ranks_the_nearest_threats_in_creation_order ... ok
+test a_hostile_creature_next_to_the_character_strikes_on_each_of_its_turns ... ok
+test the_character_it_does_not_strike_perceives_the_condition_and_the_struck_one_its_hit_points ... ok
+test among_two_nearest_characters_the_draw_for_the_target_designates_the_one_it_strikes_and_keeps ... ok
+test a_neutral_creature_next_to_a_character_never_attacks_until_provoked ... ok
+test with_no_character_in_its_critical_zone_a_hostile_creature_next_to_a_neutral_one_roams ... ok
+test a_neutral_creature_that_a_character_provoked_kills_it_and_strikes_its_stranger ... ok
+test in_the_skeleton_world_the_creature_kills_the_character_and_strikes_the_stranger ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/attack.rs (target/debug/build/ash-sim/7dc53fd54476f494/out/attack-7dc53fd54476f494)
+
+running 8 tests
+test an_entity_of_another_controller_is_offered_the_same_attack ... ok
+test an_adjacent_entity_can_be_attacked_for_100 ... ok
+test an_attacker_of_speed_2_pays_50 ... ok
+test explicit_attacks_on_the_creature_are_perceived_hits_and_misses ... ok
+test a_refused_attack_after_the_roam_has_drawn_changes_nothing ... ok
+test the_fight_replays_identically ... ok
+test the_roam_draws_only_among_the_offers_that_are_not_attacks ... ok
+test the_roam_never_attacks_the_character_next_to_it ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/character_death.rs (target/debug/build/ash-sim/38e16156cd569246/out/character_death-38e16156cd569246)
+
+running 10 tests
+test a_character_struck_to_death_leaves_a_character_corpse_and_a_stranger_on_the_start_tile ... ok
+test with_no_other_entity_due_at_the_time_of_the_arrival_the_world_awaits_the_stranger_at_once ... ok
+test a_stranger_has_the_speed_of_a_character_whatever_the_speed_of_the_dead_or_the_striker ... ok
+test the_stranger_takes_the_tile_of_the_death_when_it_is_the_nearest_free_one ... ok
+test the_stranger_arrives_on_the_start_tile_after_the_first_character_walked_away ... ok
+test the_entities_due_at_the_time_of_the_arrival_act_before_the_stranger ... ok
+test a_stranger_dies_in_turn_and_a_second_stranger_arrives ... ok
+test the_stranger_takes_the_nearest_free_floor_tile_in_row_order ... ok
+test the_stranger_takes_the_tile_fewest_moves_away_not_the_nearest_in_a_straight_line ... ok
+test the_death_of_a_character_changes_nothing_else ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/condition.rs (target/debug/build/ash-sim/47b235fd28a99714/out/condition-47b235fd28a99714)
+
+running 4 tests
+test the_snapshot_of_a_character_holds_its_own_hit_points_and_the_condition_of_the_others ... ok
+test each_hit_on_a_character_shows_its_next_condition_to_the_other_and_its_hit_points_to_itself ... ok
+test the_lethal_hit_adds_no_condition_change ... ok
+test the_first_hit_moves_a_creature_from_unhurt_to_wounded_perceived_right_after_the_hit ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/corpse.rs (target/debug/build/ash-sim/bc89722d741722a4/out/corpse-bc89722d741722a4)
+
+running 3 tests
+test two_deaths_on_two_tiles_leave_their_corpses_in_the_order_of_the_deaths ... ok
+test two_deaths_on_one_tile_leave_two_corpses_in_the_order_of_the_deaths ... ok
+test the_killed_hostile_creature_leaves_its_corpse_where_it_died_and_a_move_onto_it_is_a_step ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.31s
+
+     Running tests/creature.rs (target/debug/build/ash-sim/96ae4b9c3c4e2a10/out/creature-96ae4b9c3c4e2a10)
+
+running 5 tests
+test at_creation_the_character_acts_first_then_the_creature ... ok
+test a_bump_leaves_the_mover_in_place_costs_the_move_and_nothing_else ... ok
+test the_creature_moves_twice_per_character_move_for_50_and_waits_for_25 ... ok
+test a_seeded_run_replays_identically_and_another_seed_differs ... ok
+test the_creature_roams_only_through_actions_the_rules_allow ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/death.rs (target/debug/build/ash-sim/c905807d99616f6c/out/death-c905807d99616f6c)
+
+running 11 tests
+test the_tile_of_the_dead_creature_is_free ... ok
+test an_entity_created_after_a_death_gets_an_id_never_issued_before ... ok
+test a_lethal_hit_made_by_a_move_kills_like_an_explicit_attack ... ok
+test a_character_survives_three_hits ... ok
+test the_run_replays_identically ... ok
+test each_kill_in_one_world_removes_the_creature_it_names_and_is_perceived ... ok
+test at_a_tie_the_entry_of_the_dead_creature_acts_nothing_and_draws_nothing ... ok
+test at_a_tie_with_a_living_creature_the_entry_of_the_dead_creature_draws_nothing ... ok
+test the_fourth_hit_on_a_character_kills_it_and_a_stranger_follows_it ... ok
+test the_world_runs_on_past_the_scheduler_entry_of_the_dead_creature ... ok
+test a_creature_dies_at_its_second_hit_and_its_death_is_perceived_right_after ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/ellipsis.rs (target/debug/build/ash-sim/53147da94bf867ff/out/ellipsis-53147da94bf867ff)
+
+running 8 tests
+test with_no_entity_due_at_the_arrival_the_stranger_takes_its_first_turn_then ... ok
+test the_tile_of_the_arrival_is_chosen_at_the_arrival_not_at_the_death ... ok
+test the_arrival_comes_before_the_living_character_due_then_and_the_stranger_after_it ... ok
+test time_stops_at_each_turn_of_the_living_character_until_its_waits_reach_the_arrival ... ok
+test a_stranger_recognizes_no_corpse_of_a_death_during_the_ellipsis ... ok
+test a_creature_wounded_before_the_death_heals_during_the_ellipsis ... ok
+test in_the_skeleton_world_the_controller_perceives_the_hit_the_death_then_the_arrival_10_000_later ... ok
+test the_skeleton_run_through_an_ellipsis_replays_identically ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+
+     Running tests/fixed_map.rs (target/debug/build/ash-sim/9939ba939526074e/out/fixed_map-9939ba939526074e)
+
+running 8 tests
+test the_skeleton_world_starts_its_entities_on_the_named_tiles ... ok
+test the_character_perceives_the_hostile_creature_at_27_2_and_the_neutral_one_at_20_9 ... ok
+test the_map_is_the_layout_of_c38_tile_for_tile ... ok
+test with_the_start_tile_held_the_stranger_arrives_on_the_nearest_free_tile_first_in_row_order ... ok
+test the_way_from_the_start_tile_to_6_2_takes_6_moves_around_the_wall_corner ... ok
+test the_map_is_30_by_20_and_the_start_tile_reaches_its_406_floor_tiles ... ok
+test the_character_walks_from_the_start_tile_to_27_2_in_26_moves ... ok
+test a_move_through_each_door_is_allowed_and_a_diagonal_past_a_door_post_is_refused ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/healing.rs (target/debug/build/ash-sim/edad6d1882407bf2/out/healing-edad6d1882407bf2)
+
+running 7 tests
+test a_move_adds_no_waiting_time_and_the_waiting_time_adds_up_across_it ... ok
+test waiting_at_full_hit_points_adds_no_waiting_time ... ok
+test a_struck_character_regains_one_hit_point_on_its_20th_wait ... ok
+test a_hit_between_waits_keeps_the_waiting_time ... ok
+test a_stranger_arrives_with_the_healing_numbers_of_a_new_character ... ok
+test a_wounded_creature_regains_its_hit_points_on_its_12th_wait ... ok
+test the_run_replays_identically ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/hostility.rs (target/debug/build/ash-sim/73c70e1ac2761ffb/out/hostility-73c70e1ac2761ffb)
+
+running 9 tests
+test a_move_into_another_character_is_a_bump ... ok
+test a_diagonal_move_past_a_wall_corner_into_the_hostile_creature_is_refused ... ok
+test the_move_of_any_character_into_the_hostile_creature_is_the_attack_on_it ... ok
+test a_move_into_the_hostile_creature_costs_the_attack_divided_by_speed ... ok
+test a_character_perceives_the_disposition_of_each_creature ... ok
+test a_diagonal_move_into_the_hostile_creature_is_the_attack_on_it ... ok
+test the_run_replays_identically ... ok
+test the_move_of_a_creature_into_the_hostile_creature_is_a_bump ... ok
+test a_move_into_the_hostile_creature_is_the_attack_on_it ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/keyed_draws.rs (target/debug/build/ash-sim/2c27200aa2afbeff/out/keyed_draws-2c27200aa2afbeff)
+
+running 5 tests
+test a_refused_move_or_attack_leaves_every_count_as_it_was ... ok
+test a_creature_created_last_changes_no_draw_of_the_earlier_entities ... ok
+test over_the_long_run_each_count_is_the_number_of_draws_of_its_purpose ... ok
+test over_5_000_time_units_of_the_skeleton_world_no_key_is_consumed_twice ... ok
+test the_long_run_replays_identically_from_its_seed_and_its_command_log ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.29s
+
+     Running tests/own_hit_points.rs (target/debug/build/ash-sim/878716e9219bf323/out/own_hit_points-878716e9219bf323)
+
+running 1 test
+test the_struck_character_perceives_its_hit_points_and_the_striker_its_condition ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/provoked.rs (target/debug/build/ash-sim/b5edd0b49630923f/out/provoked-b5edd0b49630923f)
+
+running 6 tests
+test a_missed_attack_on_the_neutral_creature_is_followed_by_its_change_of_disposition ... ok
+test an_attack_into_an_empty_direction_is_refused_and_changes_no_disposition ... ok
+test a_hit_on_the_neutral_creature_is_followed_by_its_change_of_condition_then_of_disposition ... ok
+test only_the_character_the_provoked_creature_targets_perceives_it_hostile ... ok
+test the_next_move_into_the_provoked_creature_is_an_attack_that_adds_no_change_of_disposition ... ok
+test the_run_replays_identically ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/pursuit.rs (target/debug/build/ash-sim/14d27e14aaf35e81/out/pursuit-14d27e14aaf35e81)
+
+running 13 tests
+test the_being_hostile_by_nature_turns_hostile_when_the_character_steps_from_7_moves_to_6 ... ok
+test among_several_steps_of_a_shortest_path_the_draw_for_the_step_picks_one ... ok
+test a_target_adjacent_across_a_wall_corner_is_struck ... ok
+test a_struck_neutral_creature_shows_no_change_between_the_attack_and_its_next_turn ... ok
+test a_struck_neutral_creature_turns_hostile_and_strikes_at_its_next_turn_and_neutral_when_the_character_steps_back ... ok
+test when_its_target_leaves_as_another_character_comes_next_to_it_it_turns_neutral_toward_the_first_then_hostile_toward_the_other ... ok
+test of_two_characters_the_one_that_is_not_the_target_perceives_the_creature_neutral_and_no_change ... ok
+test the_death_of_its_target_ends_the_intention_at_its_next_turn_where_it_chooses_again ... ok
+test its_steps_follow_a_shortest_path_around_a_wall ... ok
+test it_keeps_its_target_when_another_character_stands_nearer ... ok
+test a_character_at_speed_2_outruns_it_beyond_8_moves_it_turns_neutral_and_roams_at_7_it_stays_hostile ... ok
+test adjacent_it_attacks_and_a_character_that_flees_in_a_straight_line_at_speed_1_is_never_struck ... ok
+test the_run_replays_identically ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/regard.rs (target/debug/build/ash-sim/9014b7b851cd742f/out/regard-9014b7b851cd742f)
+
+running 8 tests
+test a_creature_that_a_character_strikes_regards_every_character_as_a_threat ... ok
+test a_character_struck_by_a_character_shows_no_disposition ... ok
+test a_bumped_creature_does_not_strike_back ... ok
+test the_struck_creature_remembers_the_harm_and_strikes_back_at_its_next_turn ... ok
+test a_creature_that_regards_the_species_of_another_as_a_threat_attacks_it_when_adjacent ... ok
+test with_the_default_regard_neither_creature_ever_attacks_the_other ... ok
+test a_fight_between_two_creatures_changes_no_disposition ... ok
+test a_fight_between_two_creatures_replays_identically ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/stranger.rs (target/debug/build/ash-sim/998815a94afcacce/out/stranger-998815a94afcacce)
+
+running 5 tests
+test a_stranger_perceives_its_own_hit_points_and_never_its_own_condition ... ok
+test the_arrival_follows_the_death_and_begins_the_changes_of_the_stranger ... ok
+test the_arrival_names_the_tile_of_the_stranger_not_of_the_death ... ok
+test each_stranger_of_a_chain_perceives_from_its_own_arrival_to_its_own_death ... ok
+test a_stranger_recognizes_the_corpses_of_the_deaths_after_its_arrival_alone ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/time_passes.rs (target/debug/build/ash-sim/d4329a76508b8d45/out/time_passes-d4329a76508b8d45)
+
+running 4 tests
+test same_time_tie_resolves_in_due_order ... ok
+test scripted_waits_give_the_expected_clock_and_perceived_changes ... ok
+test speed_divides_the_cost_the_awaited_character_sees ... ok
+test replaying_the_command_log_gives_the_same_stream_and_state ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/walk.rs (target/debug/build/ash-sim/2184bb21ab9ec666/out/walk-2184bb21ab9ec666)
+
+running 5 tests
+test a_diagonal_along_a_wall_corner_is_refused ... ok
+test a_move_into_a_wall_is_refused ... ok
+test the_walk_replays_identically ... ok
+test a_scripted_walk_gives_the_expected_positions_and_clock ... ok
+test a_diagonal_between_two_orthogonal_walls_is_refused ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/ash-wasm/0f4a7b8e163ae951/out/ash_wasm-0f4a7b8e163ae951)
+
+running 8 tests
+test tests::a_message_without_fields_crosses_as_its_kind ... ok
+test tests::wait_encodes_the_wait_of_its_entity ... ok
+test tests::hello_carries_the_whole_token_and_count ... ok
+test tests::each_direction_name_encodes_the_move_and_the_attack_it_names ... ok
+test tests::an_awaited_message_crosses_as_its_json ... ok
+test tests::the_snapshot_json_names_each_condition ... ok
+test tests::each_perceived_change_crosses_as_its_json ... ok
+test tests::the_web_client_steps_each_direction_by_the_same_offset ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (target/debug/build/xtask/7a410f71600fe705/out/xtask-7a410f71600fe705)
+
+running 98 tests
+test accept::tests::node_test_that_failed_does_not_count ... ok
+test accept::tests::node_test_that_passed_counts ... ok
+test accept::tests::node_test_file_without_tests_does_not_count ... ok
+test accept::tests::node_output_with_a_failure_does_not_count_its_passed_tests ... ok
+test accept::tests::node_test_todo_with_a_reason_does_not_count ... ok
+test accept::tests::node_test_skipped_with_a_reason_does_not_count ... ok
+test accept::tests::node_suite_of_skipped_tests_does_not_count ... ok
+test hook::commit_msg::tests::malformed_messages_fail ... ok
+test hook::commit_msg::tests::well_formed_messages_pass ... ok
+test hook::constitution::tests::free_paths_are_allowed ... ok
+test hook::constitution::tests::case_does_not_hide_a_protected_path ... ok
+test hook::constitution::tests::parent_components_do_not_hide_a_protected_path ... ok
+test play::client::tests::cli_of_another_version_is_refused_with_its_install_command ... ok
+test play::client::tests::cli_of_the_locked_version_is_accepted ... ok
+test play::client::tests::locked_version_is_the_one_of_the_named_package ... ok
+test play::client::tests::missing_cli_is_refused ... ok
+test hook::constitution::tests::notebook_edits_are_judged ... ok
+test hook::constitution::tests::a_bare_directory_name_is_protected ... ok
+test hook::constitution::tests::worktree_paths_are_judged_from_the_worktree_root ... ok
+test hook::constitution::tests::every_entry_of_the_list_is_blocked ... ok
+test hook::constitution::tests::every_constitution_item_of_section_8_is_blocked ... ok
+test play::files::tests::path_out_of_the_web_directory_is_refused ... ok
+test play::files::tests::page_module_and_wasm_are_served_with_their_types ... ok
+test accept::tests::missing_test_is_refused ... ok
+test accept::tests::name_of_a_web_test_and_a_cargo_test_is_refused ... ok
+test accept::tests::name_shared_by_two_packages_is_refused ... ok
+test setup::tests::a_hook_that_is_not_the_launcher_is_kept ... ok
+test setup::tests::a_hooks_directory_outside_the_repository_is_refused ... ok
+test verify::dependency_matrix::tests::crate_missing_from_the_matrix_fails ... ok
+test accept::tests::failing_web_test_is_refused ... ok
+test accept::tests::passing_web_test_is_accepted ... ok
+test verify::file_names::tests::catch_all_file_name_fails ... ok
+test verify::dependency_matrix::tests::real_workspace_matches_the_matrix ... ok
+test verify::dependency_matrix::tests::forbidden_edge_fails ... ok
+test verify::line_caps::tests::build_output_dependencies_and_nested_worktrees_are_skipped ... ok
+test verify::line_caps::tests::files_at_their_cap_pass ... ok
+test verify::line_caps::tests::missing_root_claude_md_fails ... ok
+test verify::line_caps::tests::every_other_instruction_file_is_capped_at_80 ... ok
+test verify::line_caps::tests::files_one_line_over_their_cap_fail ... ok
+test verify::line_caps::tests::nested_rule_file_over_cap_fails ... ok
+test verify::line_caps::tests::unreadable_directory_error_names_the_directory ... ok
+test verify::line_caps::tests::unreadable_file_error_names_the_file ... ok
+test verify::sections::tests::adr_without_decision_fails ... ok
+test verify::sections::tests::backticks_in_info_string_do_not_open_a_fence ... ok
+test verify::sections::tests::comment_closed_on_its_opening_line_by_short_form ... ok
+test verify::sections::tests::complete_adr_passes ... ok
+test verify::lint_inheritance::tests::real_workspace_inherits_workspace_lints ... ok
+test verify::sections::tests::four_space_indent_is_not_a_heading ... ok
+test verify::sections::tests::heading_inside_code_fence_does_not_count ... ok
+test verify::sections::tests::heading_inside_html_comment_does_not_count ... ok
+test verify::sections::tests::indented_and_closed_headings_count ... ok
+test verify::sections::tests::heading_inside_tilde_fence_does_not_count ... ok
+test verify::sections::tests::indented_comment_closer_ends_the_comment ... ok
+test verify::sections::tests::section_lists_match_template_headings_exactly ... ok
+test verify::sections::tests::nested_and_uppercase_extension_files_are_checked ... ok
+test verify::sections::tests::shorter_fence_inside_longer_fence_does_not_close_it ... ok
+test verify::sections::tests::spec_without_multiplayer_impact_fails ... ok
+test protected_path_check::tests::a_base_without_the_list_is_an_error ... ok
+test hook::pre_commit::tests::only_crates_holding_a_staged_file_are_touched ... ok
+test protected_path_check::tests::a_protected_path_fails_without_approval ... ok
+test protected_path_check::tests::a_head_that_unprotects_a_path_is_judged_by_the_base_list ... ok
+test verify::sim_purity::tests::crate_level_allow_of_disallowed_types_fails ... ok
+test verify::sim_purity::tests::crate_level_allow_of_a_banned_lint_fails ... ok
+test protected_path_check::tests::approval_passes_and_still_lists_the_protected_paths ... ok
+test protected_path_check::tests::case_does_not_hide_a_protected_path ... ok
+test protected_path_check::tests::free_paths_pass ... ok
+test verify::tests::test_repo_starts_empty_even_if_a_stale_directory_exists ... ok
+test verify::tests::claude_md_over_cap_and_adr_without_decision_both_fail ... ok
+test verify::sim_purity::tests::extern_crate_std_in_a_comment_passes ... ok
+test verify::sim_purity::tests::real_simulation_crates_are_pure ... ok
+test verify::sim_purity::tests::extern_crate_std_fails_in_any_module ... ok
+test verify::tests::real_repository_passes ... ok
+test protected_path_check::tests::a_rename_out_of_a_protected_directory_fails ... ok
+test verify::sim_purity::tests::missing_no_std_fails ... ok
+test verify::lint_inheritance::tests::crate_without_workspace_lints_fails ... ok
+test verify::sim_purity::tests::lint_dropped_from_deny_fails ... ok
+test verify::toolchain::tests::missing_cargo_plugin_fails_with_install_command ... ok
+test protected_path_check::tests::changes_are_counted_from_the_merge_base ... ok
+test verify::sim_purity::tests::wrapped_crate_level_expect_of_a_banned_lint_fails ... ok
+test accept::tests::empty_test_is_refused ... ok
+test accept::tests::failing_test_is_refused ... ok
+test accept::tests::binary_named_like_a_test_does_not_make_it_ambiguous ... ok
+test accept::tests::passing_test_is_accepted_without_running_its_neighbours ... ok
+test accept::tests::test_with_only_ignored_tests_is_refused ... ok
+test verify::toolchain::tests::test_step_reports_every_failing_target ... ok
+test verify::toolchain::tests::simulation_crates_keep_overflow_checks_in_release ... ok
+test verify::toolchain::tests::unsafe_code_is_rejected ... ok
+test verify::toolchain::tests::allow_attribute_is_rejected_even_with_a_reason ... ok
+test verify::toolchain::tests::mod_rs_file_is_rejected ... ok
+test verify::toolchain::tests::as_conversion_is_rejected ... ok
+test verify::toolchain::tests::inner_allow_attribute_without_reason_is_rejected ... ok
+test verify::toolchain::tests::float_arithmetic_is_rejected_in_simulation_crates ... ok
+test verify::toolchain::tests::std_is_rejected_in_simulation_crates_outside_tests ... ok
+test verify::toolchain::tests::integer_arithmetic_is_rejected_in_simulation_crates ... ok
+test verify::toolchain::tests::std_is_allowed_in_simulation_crate_tests ... ok
+test verify::toolchain::tests::clippy_step_passes_on_a_copy_of_the_real_workspace ... ok
+test verify::toolchain::tests::dynamic_types_are_rejected_in_simulation_crates ... ok
+test setup::tests::installed_hooks_refuse_bad_commits ... ok
+
+test result: ok. 98 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 31.60s
+
+     Running tests/constitution_hook.rs (target/debug/build/xtask/b284dbced89f62ab/out/constitution_hook-b284dbced89f62ab)
+
+running 1 test
+test protected_path_exits_2_and_free_path_exits_0 ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.65s
+
+     Running tests/protected_path_check.rs (target/debug/build/xtask/dcdb9ed7c1ca7830/out/protected_path_check-dcdb9ed7c1ca7830)
+
+running 5 tests
+test unknown_base_exits_2 ... ok
+test missing_head_exits_2 ... ok
+test protected_path_with_approval_exits_0 ... ok
+test protected_path_without_approval_exits_1 ... ok
+test free_path_exits_0 ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+
+   Doc-tests ash_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests ash_protocol
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests ash_server
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests ash_sim
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests ash_wasm
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+real 71.99
+user 68.83
+sys 32.84
+exit=0
+ 4:12  up 15 days, 10:15, 13 users, load averages: 26.66 14.55 7.98

@@ -1,0 +1,46 @@
+# memory, load average at start: { 9.74 13.62 9.01 }
+## Type sizes (bytes)
+Entity                                     120
+Parameters                                  40
+Intention                                   16
+MemoryOfAHarm                               16
+Terrain                                      1
+scheduler entry (Time, Entry)               16
+draw count (EntityId, Purpose, u64)         16
+ranked corpse (u64, Corpse)                 32
+Stranger                                    16
+PerceivedChange                             32
+Action                                       2
+Effect                                      72
+Draws                                      112
+protocol ServerMessage                      88
+protocol PerceivedChange                    32
+protocol PerceivedEntity                    32
+sim World (inline part)                    216
+sim Snapshot (inline part)                  88
+## Bytes per tile: a measured map, no creature
+side    64 tiles     4096: world      4640 B, 1.133 B/tile
+side   256 tiles    65536: world     66080 B, 1.008 B/tile
+side  1024 tiles  1048576: world   1049120 B, 1.001 B/tile
+side  2048 tiles  4194304: world   4194848 B, 1.000 B/tile
+## Bytes per entity: creatures created, no turn played
+creatures    100: +    16864 B, 168.6 B/entity (rows and scheduler entries, Vec capacity included)
+creatures   1000: +   138720 B, 138.7 B/entity (rows and scheduler entries, Vec capacity included)
+creatures  10000: +  2227680 B, 222.8 B/entity (rows and scheduler entries, Vec capacity included)
+## The production world (`World::skeleton`), played by waits
+new skeleton world: 1504 B
+after    1000 commands:     134688 B live; perceived changes 2654, command log 1000, draw counts 2
+after   10000 commands:    2133024 B live; perceived changes 32869, command log 10000, draw counts 4
+after  100000 commands:   17053216 B live; perceived changes 313541, command log 100000, draw counts 4
+## Growth with play: Roam, 1000 creatures, map 256 x 256
+after    2000 commands,    42075 creature turns:     2322432 B live, +50.3 B per creature turn; entities 1001, perceived changes 44075, draw counts 1000, corpses 0, scheduler 1001
+after    4000 commands,    84689 creature turns:     4423680 B live, +49.8 B per creature turn; entities 1001, perceived changes 88689, draw counts 1000, corpses 0, scheduler 1001
+after    6000 commands,   127335 creature turns:     8626176 B live, +66.1 B per creature turn; entities 1001, perceived changes 133335, draw counts 1000, corpses 0, scheduler 1001
+after    8000 commands,   170002 creature turns:     8626176 B live, +49.5 B per creature turn; entities 1001, perceived changes 178002, draw counts 1000, corpses 0, scheduler 1001
+after   10000 commands,   212592 creature turns:     8642560 B live, +39.7 B per creature turn; entities 1001, perceived changes 222592, draw counts 1000, corpses 0, scheduler 1001
+## Growth with play: Melee, 2000 creatures, map 256 x 256
+after     400 commands,     8894 creature turns:     1001664 B live, +73.9 B per creature turn; entities 1047, perceived changes 11603, draw counts 3930, corpses 954, scheduler 1117
+after     800 commands,    14556 creature turns:     1617216 B live, +87.5 B per creature turn; entities 712, perceived changes 18254, draw counts 4200, corpses 1289, scheduler 734
+after    1200 commands,    19134 creature turns:     1615552 B live, +66.5 B per creature turn; entities 582, perceived changes 23447, draw counts 4255, corpses 1419, scheduler 591
+after    1600 commands,    23222 creature turns:     1613184 B live, +54.7 B per creature turn; entities 507, perceived changes 28055, draw counts 4296, corpses 1494, scheduler 517
+after    2000 commands,    27063 creature turns:     1611648 B live, +46.8 B per creature turn; entities 471, perceived changes 32356, draw counts 4303, corpses 1530, scheduler 472

@@ -1,0 +1,68 @@
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Checking ash-core v0.0.0 (/Users/asgarrrr/Documents/Projects/ashenveil/.claude/worktrees/agent-a3558bc3c44caeb0c/crates/ash-core)
+   Compiling unicode-ident v1.0.27
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+    Checking cfg-if v1.0.5
+   Compiling libc v0.2.191
+    Checking itoa v1.0.19
+    Checking typenum v1.20.1
+    Checking rand_core v0.10.1
+   Compiling getrandom v0.4.3
+   Compiling thiserror v2.0.21
+    Checking const-oid v0.10.3
+   Compiling httparse v1.10.1
+    Checking bytes v1.12.2
+    Checking data-encoding v2.11.1
+    Checking log v0.4.35
+   Compiling wasm-bindgen-shared v0.2.130
+   Compiling serde_core v1.0.229
+   Compiling zmij v1.0.23
+    Checking chacha20 v0.10.2
+   Compiling rustversion v1.0.23
+    Checking ash-sim v0.0.0 (/Users/asgarrrr/Documents/Projects/ashenveil/.claude/worktrees/agent-a3558bc3c44caeb0c/crates/ash-sim)
+    Checking ash-protocol v0.0.0 (/Users/asgarrrr/Documents/Projects/ashenveil/.claude/worktrees/agent-a3558bc3c44caeb0c/crates/ash-protocol)
+   Compiling serde_json v1.0.154
+    Checking memchr v2.8.3
+   Compiling bumpalo v3.20.4
+    Checking http v1.5.0
+    Checking hybrid-array v0.4.15
+    Checking crypto-common v0.2.2
+    Checking block-buffer v0.12.1
+   Compiling syn v3.0.10
+    Checking digest v0.11.3
+   Compiling wasm-bindgen-macro-support v0.2.130
+   Compiling thiserror-impl v2.0.21
+    Checking xtask v0.0.0 (/Users/asgarrrr/Documents/Projects/ashenveil/.claude/worktrees/agent-a3558bc3c44caeb0c/xtask)
+   Compiling wasm-bindgen v0.2.130
+    Checking cpufeatures v0.3.1
+    Checking sha1 v0.11.0
+    Checking rand v0.10.4
+   Compiling wasm-bindgen-macro v0.2.130
+    Checking tungstenite v0.30.0
+    Checking ash-server v0.0.0 (/Users/asgarrrr/Documents/Projects/ashenveil/.claude/worktrees/agent-a3558bc3c44caeb0c/crates/ash-server)
+    Checking ash-wasm v0.0.0 (/Users/asgarrrr/Documents/Projects/ashenveil/.claude/worktrees/agent-a3558bc3c44caeb0c/crates/ash-wasm)
+      Timing report saved to /Users/asgarrrr/Documents/Projects/ashenveil/.claude/worktrees/agent-a3558bc3c44caeb0c/target/cargo-timings/cargo-timing-20261203T030925073Z-8f9e6be5a3fbdcb6.html
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 25.19s
+       25.26 real        14.18 user         3.67 sys
+           406650880  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+             1065696  page reclaims
+                1485  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                  23  signals received
+                 254  voluntary context switches
+               48902  involuntary context switches
+           445583795  instructions retired
+           191986590  cycles elapsed
+             6865424  peak memory footprint
+exit=0

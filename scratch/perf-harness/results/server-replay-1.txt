@@ -1,0 +1,6 @@
+# server_e2e replay, load average at start: { 8.93 12.66 9.15 }
+## Replay of the skeleton world from its command log
+   1000 commands: replay      1.61 ms median [1.54 .. 1.67], 1610 ns per command, equality check included
+  10000 commands: replay      6.91 ms median [6.91 .. 6.99], 691 ns per command, equality check included
+ 100000 commands: replay     71.53 ms median [66.79 .. 73.73], 715 ns per command, equality check included
+# load average at end: { 8.93 12.66 9.15 }

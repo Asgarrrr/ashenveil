@@ -1,0 +1,20 @@
+# server_e2e age, load average at start: { 8.61 12.54 9.13 }
+## One command as the world ages (skeleton world, the character waits)
+greeting: 2 frames, 769 bytes, snapshot 689 bytes
+after   2000 commands: latency median    27.8 us [min   16.6, p99    64.8, max    167.1] |    352632 instr/command |  23.8 allocs/command | 3.68 frames, 121.5 bytes, 2.68 perceived changes per reply
+after   4000 commands: latency median    34.4 us [min   24.7, p99    46.7, max     80.2] |    814539 instr/command |  24.0 allocs/command | 3.62 frames, 120.6 bytes, 2.62 perceived changes per reply
+after   6000 commands: latency median    46.7 us [min   38.1, p99    64.5, max    127.3] |   1273773 instr/command |  24.2 allocs/command | 3.60 frames, 120.4 bytes, 2.60 perceived changes per reply
+after   8000 commands: latency median    61.2 us [min   49.3, p99   122.7, max    334.6] |   1878145 instr/command |  27.3 allocs/command | 3.64 frames, 122.7 bytes, 2.63 perceived changes per reply
+after  10000 commands: latency median   173.3 us [min  111.4, p99   219.6, max    366.9] |   5429540 instr/command |  28.6 allocs/command | 3.64 frames, 123.8 bytes, 2.64 perceived changes per reply
+after  12000 commands: latency median   221.0 us [min  204.5, p99   259.2, max    424.6] |   7007576 instr/command |  24.1 allocs/command | 3.61 frames, 120.6 bytes, 2.61 perceived changes per reply
+after  14000 commands: latency median   239.5 us [min  224.6, p99   279.6, max    346.1] |   7468006 instr/command |  24.2 allocs/command | 3.61 frames, 120.6 bytes, 2.61 perceived changes per reply
+after  16000 commands: latency median   281.6 us [min  239.2, p99   386.7, max    544.0] |   8218894 instr/command |  25.2 allocs/command | 3.68 frames, 122.6 bytes, 2.68 perceived changes per reply
+after  18000 commands: latency median   364.7 us [min  333.2, p99   541.3, max    869.9] |  11085934 instr/command |  27.3 allocs/command | 3.62 frames, 122.9 bytes, 2.62 perceived changes per reply
+after  20000 commands: latency median   789.5 us [min  467.5, p99  1117.6, max   1349.1] |  23638217 instr/command |  31.5 allocs/command | 3.65 frames, 126.9 bytes, 2.64 perceived changes per reply
+after  22000 commands: latency median   800.1 us [min  772.6, p99  1315.2, max   3567.7] |  24519420 instr/command |  24.4 allocs/command | 3.61 frames, 120.5 bytes, 2.61 perceived changes per reply
+after  24000 commands: latency median   810.7 us [min  790.7, p99 12296.9, max  48122.9] |  25005457 instr/command |  24.2 allocs/command | 3.60 frames, 120.4 bytes, 2.60 perceived changes per reply
+after  26000 commands: latency median   828.2 us [min  778.7, p99   920.9, max   1762.3] |  25437315 instr/command |  24.2 allocs/command | 3.62 frames, 120.7 bytes, 2.62 perceived changes per reply
+after  28000 commands: latency median   839.2 us [min  800.0, p99  1004.5, max   1420.5] |  25896916 instr/command |  24.2 allocs/command | 3.60 frames, 120.5 bytes, 2.60 perceived changes per reply
+after  30000 commands: latency median   860.8 us [min  831.1, p99  1175.4, max   1584.5] |  26352305 instr/command |  24.1 allocs/command | 3.60 frames, 120.4 bytes, 2.60 perceived changes per reply
+reconnect with received = 0 after 30000 commands: 5.7 ms, 78715 frames, 1225064 bytes
+# load average at end: { 8.30 12.34 9.10 }

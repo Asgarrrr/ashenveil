@@ -1,0 +1,92 @@
+   Compiling ash-core v0.0.0 (/Users/asgarrrr/Documents/Projects/ashenveil/.claude/worktrees/agent-a3558bc3c44caeb0c/crates/ash-core)
+   Compiling unicode-ident v1.0.27
+   Compiling cfg-if v1.0.5
+   Compiling itoa v1.0.19
+   Compiling typenum v1.20.1
+   Compiling rand_core v0.10.1
+   Compiling const-oid v0.10.3
+   Compiling bytes v1.12.2
+   Compiling data-encoding v2.11.1
+   Compiling log v0.4.35
+   Compiling libc v0.2.191
+   Compiling httparse v1.10.1
+   Compiling memchr v2.8.3
+   Compiling zmij v1.0.23
+   Compiling serde_core v1.0.229
+   Compiling proc-macro2 v1.0.107
+   Compiling wasm-bindgen-shared v0.2.130
+   Compiling ash-sim v0.0.0 (/Users/asgarrrr/Documents/Projects/ashenveil/.claude/worktrees/agent-a3558bc3c44caeb0c/crates/ash-sim)
+   Compiling ash-protocol v0.0.0 (/Users/asgarrrr/Documents/Projects/ashenveil/.claude/worktrees/agent-a3558bc3c44caeb0c/crates/ash-protocol)
+   Compiling chacha20 v0.10.2
+   Compiling quote v1.0.47
+   Compiling http v1.5.0
+   Compiling syn v3.0.10
+   Compiling cpufeatures v0.3.1
+   Compiling getrandom v0.4.3
+   Compiling hybrid-array v0.4.15
+   Compiling rand v0.10.4
+   Compiling crypto-common v0.2.2
+   Compiling block-buffer v0.12.1
+   Compiling digest v0.11.3
+   Compiling sha1 v0.11.0
+   Compiling serde_json v1.0.154
+   Compiling xtask v0.0.0 (/Users/asgarrrr/Documents/Projects/ashenveil/.claude/worktrees/agent-a3558bc3c44caeb0c/xtask)
+   Compiling wasm-bindgen-macro-support v0.2.130
+   Compiling thiserror-impl v2.0.21
+   Compiling thiserror v2.0.21
+   Compiling tungstenite v0.30.0
+   Compiling ash-server v0.0.0 (/Users/asgarrrr/Documents/Projects/ashenveil/.claude/worktrees/agent-a3558bc3c44caeb0c/crates/ash-server)
+   Compiling wasm-bindgen-macro v0.2.130
+   Compiling wasm-bindgen v0.2.130
+   Compiling ash-wasm v0.0.0 (/Users/asgarrrr/Documents/Projects/ashenveil/.claude/worktrees/agent-a3558bc3c44caeb0c/crates/ash-wasm)
+      Timing report saved to /Users/asgarrrr/Documents/Projects/ashenveil/.claude/worktrees/agent-a3558bc3c44caeb0c/target/cargo-timings/cargo-timing-20261203T031018729Z-8f9e6be5a3fbdcb6.html
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.80s
+  Executable unittests src/lib.rs (target/debug/build/ash-core/b57351281f7cd392/out/ash_core-b57351281f7cd392)
+  Executable unittests src/lib.rs (target/debug/build/ash-protocol/8e32cc589e6649eb/out/ash_protocol-8e32cc589e6649eb)
+  Executable tests/decode_any_bytes.rs (target/debug/build/ash-protocol/c4d0b70b1eca88d5/out/decode_any_bytes-c4d0b70b1eca88d5)
+  Executable unittests src/lib.rs (target/debug/build/ash-server/17796dbb99217481/out/ash_server-17796dbb99217481)
+  Executable unittests src/main.rs (target/debug/build/ash-server/1eedb91b79473dcf/out/ash_server-1eedb91b79473dcf)
+  Executable tests/aggression_over_websocket.rs (target/debug/build/ash-server/a8b3a51c80427c18/out/aggression_over_websocket-a8b3a51c80427c18)
+  Executable tests/attack_over_websocket.rs (target/debug/build/ash-server/4be30bb11878f810/out/attack_over_websocket-4be30bb11878f810)
+  Executable tests/character_death_over_websocket.rs (target/debug/build/ash-server/14b4bcfa6e661ce3/out/character_death_over_websocket-14b4bcfa6e661ce3)
+  Executable tests/condition_over_websocket.rs (target/debug/build/ash-server/cdd857b907950536/out/condition_over_websocket-cdd857b907950536)
+  Executable tests/corpse_over_websocket.rs (target/debug/build/ash-server/34391732ae2e475c/out/corpse_over_websocket-34391732ae2e475c)
+  Executable tests/creature_over_websocket.rs (target/debug/build/ash-server/40a2821d5dda1ca9/out/creature_over_websocket-40a2821d5dda1ca9)
+  Executable tests/death_over_websocket.rs (target/debug/build/ash-server/4bd86d0eb0f72fb1/out/death_over_websocket-4bd86d0eb0f72fb1)
+  Executable tests/ellipsis_over_websocket.rs (target/debug/build/ash-server/e9a17455d70af9f1/out/ellipsis_over_websocket-e9a17455d70af9f1)
+  Executable tests/healing_over_websocket.rs (target/debug/build/ash-server/22864e44ad4bb419/out/healing_over_websocket-22864e44ad4bb419)
+  Executable tests/hostility_over_websocket.rs (target/debug/build/ash-server/989ed1033a85a2d5/out/hostility_over_websocket-989ed1033a85a2d5)
+  Executable tests/own_hit_points_over_websocket.rs (target/debug/build/ash-server/98ee8a5851f59d13/out/own_hit_points_over_websocket-98ee8a5851f59d13)
+  Executable tests/provoked_over_websocket.rs (target/debug/build/ash-server/0ce3968ba6ec70a7/out/provoked_over_websocket-0ce3968ba6ec70a7)
+  Executable tests/quarantine.rs (target/debug/build/ash-server/331699003ecb4249/out/quarantine-331699003ecb4249)
+  Executable tests/walk_over_websocket.rs (target/debug/build/ash-server/1ac6efa69350d44a/out/walk_over_websocket-1ac6efa69350d44a)
+  Executable tests/web_fixtures.rs (target/debug/build/ash-server/9f52b287c176797f/out/web_fixtures-9f52b287c176797f)
+  Executable unittests src/lib.rs (target/debug/build/ash-sim/bc485fee7e58e766/out/ash_sim-bc485fee7e58e766)
+  Executable tests/aggression.rs (target/debug/build/ash-sim/cda57d2bd00f7b95/out/aggression-cda57d2bd00f7b95)
+  Executable tests/attack.rs (target/debug/build/ash-sim/7dc53fd54476f494/out/attack-7dc53fd54476f494)
+  Executable tests/character_death.rs (target/debug/build/ash-sim/38e16156cd569246/out/character_death-38e16156cd569246)
+  Executable tests/condition.rs (target/debug/build/ash-sim/47b235fd28a99714/out/condition-47b235fd28a99714)
+  Executable tests/corpse.rs (target/debug/build/ash-sim/bc89722d741722a4/out/corpse-bc89722d741722a4)
+  Executable tests/creature.rs (target/debug/build/ash-sim/96ae4b9c3c4e2a10/out/creature-96ae4b9c3c4e2a10)
+  Executable tests/death.rs (target/debug/build/ash-sim/c905807d99616f6c/out/death-c905807d99616f6c)
+  Executable tests/ellipsis.rs (target/debug/build/ash-sim/53147da94bf867ff/out/ellipsis-53147da94bf867ff)
+  Executable tests/fixed_map.rs (target/debug/build/ash-sim/9939ba939526074e/out/fixed_map-9939ba939526074e)
+  Executable tests/healing.rs (target/debug/build/ash-sim/edad6d1882407bf2/out/healing-edad6d1882407bf2)
+  Executable tests/hostility.rs (target/debug/build/ash-sim/73c70e1ac2761ffb/out/hostility-73c70e1ac2761ffb)
+  Executable tests/keyed_draws.rs (target/debug/build/ash-sim/2c27200aa2afbeff/out/keyed_draws-2c27200aa2afbeff)
+  Executable tests/own_hit_points.rs (target/debug/build/ash-sim/878716e9219bf323/out/own_hit_points-878716e9219bf323)
+  Executable tests/provoked.rs (target/debug/build/ash-sim/b5edd0b49630923f/out/provoked-b5edd0b49630923f)
+  Executable tests/pursuit.rs (target/debug/build/ash-sim/14d27e14aaf35e81/out/pursuit-14d27e14aaf35e81)
+  Executable tests/regard.rs (target/debug/build/ash-sim/9014b7b851cd742f/out/regard-9014b7b851cd742f)
+  Executable tests/stranger.rs (target/debug/build/ash-sim/998815a94afcacce/out/stranger-998815a94afcacce)
+  Executable tests/time_passes.rs (target/debug/build/ash-sim/d4329a76508b8d45/out/time_passes-d4329a76508b8d45)
+  Executable tests/walk.rs (target/debug/build/ash-sim/2184bb21ab9ec666/out/walk-2184bb21ab9ec666)
+  Executable unittests src/lib.rs (target/debug/build/ash-wasm/0f4a7b8e163ae951/out/ash_wasm-0f4a7b8e163ae951)
+  Executable unittests src/main.rs (target/debug/build/xtask/7a410f71600fe705/out/xtask-7a410f71600fe705)
+  Executable tests/constitution_hook.rs (target/debug/build/xtask/b284dbced89f62ab/out/constitution_hook-b284dbced89f62ab)
+  Executable tests/protected_path_check.rs (target/debug/build/xtask/dcdb9ed7c1ca7830/out/protected_path_check-dcdb9ed7c1ca7830)
+real 5.83
+user 28.87
+sys 9.18
+exit=0
+ 4:10  up 15 days, 10:13, 13 users, load averages: 15.06 9.74 5.72

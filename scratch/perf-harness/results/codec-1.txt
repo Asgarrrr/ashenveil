@@ -1,0 +1,10 @@
+# codec, load average at start: { 6.91 10.26 8.76 }
+# medians of 201 runs (11 above 100 kB); allocations of the last run
+perceived change: stepped                    | wire        16 B | JSON        122 B | encode      0.04 us (     2 allocs) | decode      0.00 us (     0 allocs) | bytes to JSON      0.29 us (      8 allocs)
+perceived change: hit                        | wire        19 B | JSON        105 B | encode      0.08 us (     3 allocs) | decode      0.00 us (     0 allocs) | bytes to JSON      0.25 us (      7 allocs)
+awaited, 9 offers                            | wire       130 B | JSON        636 B | encode      0.21 us (     6 allocs) | decode      0.08 us (     3 allocs) | bytes to JSON      1.25 us (     34 allocs)
+snapshot: skeleton map 30x20, 3 entities     | wire       682 B | JSON       5148 B | encode      0.42 us (     8 allocs) | decode      0.58 us (     9 allocs) | bytes to JSON     10.42 us (    629 allocs)
+snapshot: 64x64 tiles, 100 entities          | wire      6021 B | JSON      44329 B | encode      2.04 us (    11 allocs) | decode      3.04 us (    16 allocs) | bytes to JSON     86.92 us (   4617 allocs)
+snapshot: 256x256 tiles, 1000 entities       | wire     84561 B | JSON     637453 B | encode     22.29 us (    15 allocs) | decode     39.92 us (    23 allocs) | bytes to JSON   1301.67 us (  70564 allocs)
+snapshot: 256x256 tiles, 10000 entities      | wire    255561 B | JSON    1757017 B | encode     64.54 us (    16 allocs) | decode     77.54 us (    27 allocs) | bytes to JSON   2685.00 us ( 115569 allocs)
+snapshot: 1024x1024 tiles, 10000 entities    | wire   1238601 B | JSON    9476896 B | encode    318.04 us (    19 allocs) | decode    578.42 us (    31 allocs) | bytes to JSON  20221.71 us (1098612 allocs)

@@ -1,0 +1,28 @@
+# sim_scaling entities, load average at start: { 10.36 14.15 9.03 }
+Roam   base/command: 1177 instr, 39 ns, 1.0 allocs, 399 bytes
+Roam   creatures=      10 | turns  15460 live>=    10 | instr/turn        10683 | ns/turn median         511 [        509 ..         532] | allocs/turn     3.8 | bytes/turn        860
+Roam   base/command: 1174 instr, 38 ns, 1.0 allocs, 399 bytes
+Roam   creatures=      30 | turns  15371 live>=    30 | instr/turn        16217 | ns/turn median         753 [        749 ..         775] | allocs/turn     3.8 | bytes/turn        695
+Roam   base/command: 1174 instr, 38 ns, 1.0 allocs, 399 bytes
+Roam   creatures=     100 | turns  15476 live>=   100 | instr/turn        56470 | ns/turn median        2946 [       2933 ..        2951] | allocs/turn     3.8 | bytes/turn        794
+Roam   base/command: 1189 instr, 52 ns, 1.0 allocs, 399 bytes
+Roam   creatures=     300 | turns  15304 live>=   300 | instr/turn       333755 | ns/turn median       16474 [      16265 ..       16891] | allocs/turn     3.8 | bytes/turn        813
+Roam   base/command: 1175 instr, 39 ns, 1.0 allocs, 399 bytes
+Roam   creatures=    1000 | turns  15409 live>=  1000 | instr/turn      3194094 | ns/turn median      135680 [     135444 ..      138184] | allocs/turn     3.8 | bytes/turn        803
+Roam   base/command: 1174 instr, 39 ns, 1.0 allocs, 399 bytes
+Roam   creatures=    3000 | turns   3020 live>=  3000 | instr/turn     27523634 | ns/turn median     1768634 [    1767582 ..     1781144] | allocs/turn     3.7 | bytes/turn        761
+Roam   base/command: 1174 instr, 39 ns, 1.0 allocs, 399 bytes
+Roam   creatures=   10000 | turns   1071 live>= 10000 | instr/turn    301728299 | ns/turn median    26462821 [   26146203 ..    34435008] | allocs/turn     3.7 | bytes/turn        885
+fit Roam by creatures: instr/turn ~ x^1.54, ns/turn ~ x^1.61 (all points); upper half: instr ~ x^1.94
+Melee  base/command: 1174 instr, 38 ns, 1.0 allocs, 399 bytes
+Melee  creatures=      10 | turns   1592 live>=     3 | instr/turn        33597 | ns/turn median        1692 [       1315 ..        2437] | allocs/turn     9.9 | bytes/turn      14926
+Melee  base/command: 1174 instr, 38 ns, 1.0 allocs, 399 bytes
+Melee  creatures=      30 | turns   1564 live>=     6 | instr/turn        48492 | ns/turn median        2448 [       2168 ..        2921] | allocs/turn    13.4 | bytes/turn      24617
+Melee  base/command: 1174 instr, 39 ns, 1.0 allocs, 399 bytes
+Melee  creatures=     100 | turns   1539 live>=    66 | instr/turn       114261 | ns/turn median        5923 [       5765 ..        6101] | allocs/turn    19.6 | bytes/turn      38084
+Melee  base/command: 1174 instr, 39 ns, 1.0 allocs, 399 bytes
+Melee  creatures=     300 | turns   1616 live>=   274 | instr/turn       642792 | ns/turn median       33339 [      31538 ..       38023] | allocs/turn    23.8 | bytes/turn      50641
+Melee  base/command: 1174 instr, 38 ns, 1.0 allocs, 399 bytes
+Melee  creatures=    1000 | turns   5098 live>=   946 | instr/turn      6329730 | ns/turn median      301629 [     293732 ..      316577] | allocs/turn    24.5 | bytes/turn      51929
+Melee  base/command: 1174 instr, 39 ns, 1.0 allocs, 399 bytes
+Melee  creatures=    3000 | turns   9080 live>=  2853 | instr/turn     54717308 | ns/turn median     3873096 [    3695274 ..     4046513] | allocs/turn    25.2 | bytes/turn      54320

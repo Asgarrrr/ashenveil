@@ -1,0 +1,25 @@
+# Throwaway measurement harness of docs/plans/0009-performance-analysis.md.
+# Outside the workspace on purpose: it needs `unsafe` (a counting global
+# allocator, the instruction counter of macOS) that the workspace forbids,
+# and it must never become a dependency of the game.
+[package]
+name = "ash-perf-harness"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+ash-core = { path = "../../crates/ash-core" }
+ash-sim = { path = "../../crates/ash-sim" }
+ash-protocol = { path = "../../crates/ash-protocol" }
+ash-server = { path = "../../crates/ash-server" }
+ash-wasm = { path = "../../crates/ash-wasm" }
+tungstenite = "0.30"
+
+# The release profile of the root manifest: profiles are read from the
+# workspace root only, so a separate workspace must restate it.
+[profile.release]
+overflow-checks = true
+debug = "line-tables-only"

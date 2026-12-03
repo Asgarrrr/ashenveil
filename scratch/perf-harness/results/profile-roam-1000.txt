@@ -1,0 +1,178 @@
+Analysis of sampling sim_scaling (pid 56324) every 1 millisecond
+Process:         sim_scaling [56324]
+Path:            /Users/USER/Documents/*/sim_scaling
+Load Address:    0x1048ac000
+Identifier:      sim_scaling
+Version:         0
+Code Type:       ARM64
+Platform:        macOS
+Parent Process:  zsh [56323]
+Target Type:     live task
+
+Date/Time:       2026-12-03 04:17:45.134 +0100
+Launch Time:     2026-12-03 04:17:39.092 +0100
+OS Version:      macOS 26.5 (25F71)
+Report Version:  7
+Analysis Tool:   /usr/bin/sample
+
+Physical footprint:         2288K
+Physical footprint (peak):  2288K
+Idle exit:                  untracked
+----
+
+Call graph:
+    6182 Thread_72417541   DispatchQueue_1: com.apple.main-thread  (serial)
+      6182 start  (in dyld) + 6992  [0x188d7fe00]
+        6182 main  (in sim_scaling) + 52  [0x1048ae880]
+          6182 _RNvNtCsi4LIHK2nfKK_3std2rt19lang_start_internal  (in sim_scaling) + 952  [0x1048d6164]
+            6182 _RNCINvNtCsi4LIHK2nfKK_3std2rt10lang_startuE0Cs6JoMKeWRqhb_11sim_scaling  (in sim_scaling) + 16  [0x1048acb50]
+              6182 _RINvNtNtCsi4LIHK2nfKK_3std3sys9backtrace28___rust_begin_short_backtraceFEuuECs6JoMKeWRqhb_11sim_scaling  (in sim_scaling) + 12  [0x1048acb38]  backtrace.rs:166
+                6171 _RNvCs6JoMKeWRqhb_11sim_scaling4main  (in sim_scaling) + 1788  [0x1048ade74]  sim_scaling.rs:232
+                + 6171 _RNvNtCsecN6FlIlXcF_16ash_perf_harness11world_setup4wait  (in sim_scaling) + 32  [0x1048afdd0]
+                +   5768 _RNvMNtCs9tf1VZbX1ED_7ash_sim5worldNtB2_5World6submit  (in sim_scaling) + 1508  [0x1048b6ee0]
+                +   ! 5768 _RNvNtCs9tf1VZbX1ED_7ash_sim9intention15answer_a_threat  (in sim_scaling) + 512,524,...  [0x1048b3000,0x1048b300c,...]
+                +   266 _RNvMNtCs9tf1VZbX1ED_7ash_sim5worldNtB2_5World6submit  (in sim_scaling) + 1472  [0x1048b6ebc]
+                +   ! 258 _RNvMNtCs9tf1VZbX1ED_7ash_sim5worldNtB2_5World9offers_of  (in sim_scaling) + 180  [0x1048b74ac]
+                +   ! : 243 _RNvXNtNtCs6eGy9mWPo3p_5alloc3vec21spec_from_iter_nestedINtB4_3VecNtNtCs9tf1VZbX1ED_7ash_sim6action5OfferEINtB2_18SpecFromIterNestedB11_INtNtNtNtCsjSAAZcmtVt9_4core4iter8adapters3map3MapINtNtB2e_6filter6FilterINtNtB2e_5chain5ChainIB3l_INtNtNtB2g_7sources4once4OnceNtB13_6ActionEINtNtNtB2i_5array4iter8IntoIterB4d_Kj8_EEB4r_ENCNvB13_7offered0ENCNvMNtB15_5worldNtB5y_5World9offers_of0EE9from_iterB15_  (in sim_scaling) + 180  [0x1048b43f8]
+                +   ! : | 169 _RNvXs0_NtNtNtCsjSAAZcmtVt9_4core4iter8adapters3mapINtB5_3MapINtNtB7_6filter6FilterINtNtB7_5chain5ChainIB1j_INtNtNtB9_7sources4once4OnceNtNtCs9tf1VZbX1ED_7ash_sim6action6ActionEINtNtNtBb_5array4iter8IntoIterB29_Kj8_EEB2O_ENCNvB2b_7offered0ENCNvMNtB2d_5worldNtB3U_5World9offers_of0ENtNtNtB9_6traits8iterator8Iterator4nextB2d_  (in sim_scaling) + 384  [0x1048b4618]
+                +   ! : | + 168 _RNvXs1_NtNtNtCsjSAAZcmtVt9_4core3ops8function5implsQNCNvNtCs9tf1VZbX1ED_7ash_sim6action7offered0INtB7_5FnMutTRNtBS_6ActionEE8call_mutBU_  (in sim_scaling) + 252,72,...  [0x1048b85f8,0x1048b8544,...]
+                +   ! : | + 1 _RNvXs1_NtNtNtCsjSAAZcmtVt9_4core3ops8function5implsQNCNvNtCs9tf1VZbX1ED_7ash_sim6action7offered0INtB7_5FnMutTRNtBS_6ActionEE8call_mutBU_  (in sim_scaling) + 212  [0x1048b85d0]
+                +   ! : | +   1 _RNvMNtCs85jqp4QoR75_8ash_core4tileNtB2_12TilePosition4step  (in sim_scaling) + 32  [0x1048b8b20]
+                +   ! : | 59 _RNvXs0_NtNtNtCsjSAAZcmtVt9_4core4iter8adapters3mapINtB5_3MapINtNtB7_6filter6FilterINtNtB7_5chain5ChainIB1j_INtNtNtB9_7sources4once4OnceNtNtCs9tf1VZbX1ED_7ash_sim6action6ActionEINtNtNtBb_5array4iter8IntoIterB29_Kj8_EEB2O_ENCNvB2b_7offered0ENCNvMNtB2d_5worldNtB3U_5World9offers_of0ENtNtNtB9_6traits8iterator8Iterator4nextB2d_  (in sim_scaling) + 276  [0x1048b45ac]
+                +   ! : | + 52 _RNvXs1_NtNtNtCsjSAAZcmtVt9_4core3ops8function5implsQQNCNvNtCs9tf1VZbX1ED_7ash_sim6action7offered0INtB7_5FnMutTRNtBT_6ActionEE8call_mutBV_  (in sim_scaling) + 76,0,...  [0x1048b86b4,0x1048b8668,...]
+                +   ! : | + 7 _RNvXs1_NtNtNtCsjSAAZcmtVt9_4core3ops8function5implsQQNCNvNtCs9tf1VZbX1ED_7ash_sim6action7offered0INtB7_5FnMutTRNtBT_6ActionEE8call_mutBV_  (in sim_scaling) + 196  [0x1048b872c]
+                +   ! : | +   7 _RNvMNtCs9tf1VZbX1ED_7ash_sim3mapNtB2_3Map11allows_move  (in sim_scaling) + 56  [0x1048b2268]
+                +   ! : | +     7 _RNvMNtCs85jqp4QoR75_8ash_core4tileNtB2_12TilePosition4step  (in sim_scaling) + 104,32,...  [0x1048b8b68,0x1048b8b20,...]
+                +   ! : | 14 _RNvXs0_NtNtNtCsjSAAZcmtVt9_4core4iter8adapters3mapINtB5_3MapINtNtB7_6filter6FilterINtNtB7_5chain5ChainIB1j_INtNtNtB9_7sources4once4OnceNtNtCs9tf1VZbX1ED_7ash_sim6action6ActionEINtNtNtBb_5array4iter8IntoIterB29_Kj8_EEB2O_ENCNvB2b_7offered0ENCNvMNtB2d_5worldNtB3U_5World9offers_of0ENtNtNtB9_6traits8iterator8Iterator4nextB2d_  (in sim_scaling) + 288  [0x1048b45b8]
+                +   ! : | 1 _RNvXs1_NtNtNtCsjSAAZcmtVt9_4core3ops8function5implsQNCNvNtCs9tf1VZbX1ED_7ash_sim6action7offered0INtB7_5FnMutTRNtBS_6ActionEE8call_mutBU_  (in sim_scaling) + 312  [0x1048b8634]
+                +   ! : 7 _RNvXNtNtCs6eGy9mWPo3p_5alloc3vec21spec_from_iter_nestedINtB4_3VecNtNtCs9tf1VZbX1ED_7ash_sim6action5OfferEINtB2_18SpecFromIterNestedB11_INtNtNtNtCsjSAAZcmtVt9_4core4iter8adapters3map3MapINtNtB2e_6filter6FilterINtNtB2e_5chain5ChainIB3l_INtNtNtB2g_7sources4once4OnceNtB13_6ActionEINtNtNtB2i_5array4iter8IntoIterB4d_Kj8_EEB4r_ENCNvB13_7offered0ENCNvMNtB15_5worldNtB5y_5World9offers_of0EE9from_iterB15_  (in sim_scaling) + 44  [0x1048b4370]
+                +   ! : | 7 _RNvXs0_NtNtNtCsjSAAZcmtVt9_4core4iter8adapters3mapINtB5_3MapINtNtB7_6filter6FilterINtNtB7_5chain5ChainIB1j_INtNtNtB9_7sources4once4OnceNtNtCs9tf1VZbX1ED_7ash_sim6action6ActionEINtNtNtBb_5array4iter8IntoIterB29_Kj8_EEB2O_ENCNvB2b_7offered0ENCNvMNtB2d_5worldNtB3U_5World9offers_of0ENtNtNtB9_6traits8iterator8Iterator4nextB2d_  (in sim_scaling) + 132  [0x1048b451c]
+                +   ! : |   7 _RNvXs1_NtNtNtCsjSAAZcmtVt9_4core3ops8function5implsQQQNCNvNtCs9tf1VZbX1ED_7ash_sim6action7offered0INtB7_5FnMutTRNtBU_6ActionEE8call_mutBW_  (in sim_scaling) + 80,92,...  [0x1048b8828,0x1048b8834,...]
+                +   ! : 5 _RNvXNtNtCs6eGy9mWPo3p_5alloc3vec21spec_from_iter_nestedINtB4_3VecNtNtCs9tf1VZbX1ED_7ash_sim6action5OfferEINtB2_18SpecFromIterNestedB11_INtNtNtNtCsjSAAZcmtVt9_4core4iter8adapters3map3MapINtNtB2e_6filter6FilterINtNtB2e_5chain5ChainIB3l_INtNtNtB2g_7sources4once4OnceNtB13_6ActionEINtNtNtB2i_5array4iter8IntoIterB4d_Kj8_EEB4r_ENCNvB13_7offered0ENCNvMNtB15_5worldNtB5y_5World9offers_of0EE9from_iterB15_  (in sim_scaling) + 228  [0x1048b4428]
+                +   ! : | 5 _RINvNvMs5_NtCs6eGy9mWPo3p_5alloc7raw_vecINtB8_11RawVecInnerpE7reserve21do_reserve_and_handleNtNtBa_5alloc6GlobalECs9tf1VZbX1ED_7ash_sim  (in sim_scaling) + 108  [0x1048f4838]
+                +   ! : |   5 _RNvMs8_NtCs6eGy9mWPo3p_5alloc7raw_vecNtB5_11RawVecInner11finish_growCs9tf1VZbX1ED_7ash_sim  (in sim_scaling) + 92  [0x1048f4bdc]
+                +   ! : |     2 _realloc  (in libsystem_malloc.dylib) + 452  [0x188f6ae90]
+                +   ! : |     + 2 _malloc_zone_realloc  (in libsystem_malloc.dylib) + 148  [0x188f6a674]
+                +   ! : |     +   2 xzm_realloc  (in libsystem_malloc.dylib) + 876  [0x188f5ae60]
+                +   ! : |     +     2 _xzm_free  (in libsystem_malloc.dylib) + 1048  [0x188f5b484]
+                +   ! : |     +       2 mach_absolute_time  (in libsystem_kernel.dylib) + 108  [0x1890fa10c]
+                +   ! : |     1 DYLD-STUB$$realloc  (in sim_scaling) + 0  [0x1048f9bc8]
+                +   ! : |     1 _realloc  (in libsystem_malloc.dylib) + 252  [0x188f6adc8]
+                +   ! : |     + 1 xzm_malloc_zone_size  (in libsystem_malloc.dylib) + 272  [0x188f655b4]
+                +   ! : |     1 realloc  (in libsystem_malloc.dylib) + 0  [0x188f32888]
+                +   ! : 2 _RNvXNtNtCs6eGy9mWPo3p_5alloc3vec21spec_from_iter_nestedINtB4_3VecNtNtCs9tf1VZbX1ED_7ash_sim6action5OfferEINtB2_18SpecFromIterNestedB11_INtNtNtNtCsjSAAZcmtVt9_4core4iter8adapters3map3MapINtNtB2e_6filter6FilterINtNtB2e_5chain5ChainIB3l_INtNtNtB2g_7sources4once4OnceNtB13_6ActionEINtNtNtB2i_5array4iter8IntoIterB4d_Kj8_EEB4r_ENCNvB13_7offered0ENCNvMNtB15_5worldNtB5y_5World9offers_of0EE9from_iterB15_  (in sim_scaling) + 72  [0x1048b438c]
+                +   ! : | 1 <deduplicated_symbol>  (in libsystem_malloc.dylib) + 112  [0x188f5a144]
+                +   ! : | 1 _RNvCs5WqGp7zLRnA_7___rustc12___rust_alloc  (in sim_scaling) + 52  [0x1048aee68]
+                +   ! : 1 _RNvXNtNtCs6eGy9mWPo3p_5alloc3vec21spec_from_iter_nestedINtB4_3VecNtNtCs9tf1VZbX1ED_7ash_sim6action5OfferEINtB2_18SpecFromIterNestedB11_INtNtNtNtCsjSAAZcmtVt9_4core4iter8adapters3map3MapINtNtB2e_6filter6FilterINtNtB2e_5chain5ChainIB3l_INtNtNtB2g_7sources4once4OnceNtB13_6ActionEINtNtNtB2i_5array4iter8IntoIterB4d_Kj8_EEB4r_ENCNvB13_7offered0ENCNvMNtB15_5worldNtB5y_5World9offers_of0EE9from_iterB15_  (in sim_scaling) + 204  [0x1048b4410]
+                +   ! 8 _RNvMNtCs9tf1VZbX1ED_7ash_sim5worldNtB2_5World9offers_of  (in sim_scaling) + 52,64  [0x1048b742c,0x1048b7438]
+                +   50 _RNvMNtCs9tf1VZbX1ED_7ash_sim5worldNtB2_5World6submit  (in sim_scaling) + 1668  [0x1048b6f80]
+                +   ! 28 _RNvNtCs9tf1VZbX1ED_7ash_sim6action7resolve  (in sim_scaling) + 1292,136,...  [0x1048b808c,0x1048b7c08,...]
+                +   ! 10 _RNvNtCs9tf1VZbX1ED_7ash_sim6action7resolve  (in sim_scaling) + 432  [0x1048b7d30]
+                +   ! : 10 _RNvNtCs9tf1VZbX1ED_7ash_sim9intention7written  (in sim_scaling) + 80,48,...  [0x1048b3c1c,0x1048b3bfc,...]
+                +   ! 9 _RNvNtCs9tf1VZbX1ED_7ash_sim6action7resolve  (in sim_scaling) + 408  [0x1048b7d18]
+                +   ! : 9 _RNvNtCs9tf1VZbX1ED_7ash_sim6combat12move_attacks  (in sim_scaling) + 172,68,...  [0x1048b4c4c,0x1048b4be4,...]
+                +   ! 1 _RNvNtCs9tf1VZbX1ED_7ash_sim6action7resolve  (in sim_scaling) + 520  [0x1048b7d88]
+                +   ! : 1 _RNvNtCs9tf1VZbX1ED_7ash_sim9intention7written  (in sim_scaling) + 80  [0x1048b3c1c]
+                +   ! 1 _RNvNtCs9tf1VZbX1ED_7ash_sim6action7resolve  (in sim_scaling) + 828  [0x1048b7ebc]
+                +   ! : 1 _RNvMs_NtCs85jqp4QoR75_8ash_core4timeNtB4_10ActionCost10divided_by  (in sim_scaling) + 0  [0x1048b8e8c]
+                +   ! 1 _RNvNtCs9tf1VZbX1ED_7ash_sim6action7resolve  (in sim_scaling) + 1448  [0x1048b8128]
+                +   !   1 _RNvMs7_NtCs6eGy9mWPo3p_5alloc7raw_vecINtB5_6RawVecNtNtCs9tf1VZbX1ED_7ash_sim6effect6EffectE8grow_oneBQ_  (in sim_scaling) + 60  [0x1048f4af4]
+                +   !     1 _RNvMs8_NtCs6eGy9mWPo3p_5alloc7raw_vecNtB5_11RawVecInner11finish_growCs9tf1VZbX1ED_7ash_sim  (in sim_scaling) + 100  [0x1048f4be4]
+                +   48 _RNvMNtCs9tf1VZbX1ED_7ash_sim5worldNtB2_5World6submit  (in sim_scaling) + 1224,1400,...  [0x1048b6dc4,0x1048b6e74,...]
+                +   30 _RNvMNtCs9tf1VZbX1ED_7ash_sim5worldNtB2_5World6submit  (in sim_scaling) + 1784  [0x1048b6ff4]
+                +   ! 21 _RNvMNtCs9tf1VZbX1ED_7ash_sim5worldNtB2_5World5apply  (in sim_scaling) + 256,1808,...  [0x1048b5e1c,0x1048b642c,...]
+                +   ! 8 _RNvMNtCs9tf1VZbX1ED_7ash_sim5worldNtB2_5World5apply  (in sim_scaling) + 1428  [0x1048b62b0]
+                +   ! : 8 _platform_memmove  (in libsystem_platform.dylib) + 624  [0x1891475d0]
+                +   ! 1 _RNvMNtCs9tf1VZbX1ED_7ash_sim5worldNtB2_5World5apply  (in sim_scaling) + 1648  [0x1048b638c]
+                +   !   1 _xzm_free  (in libsystem_malloc.dylib) + 1048  [0x188f5b484]
+                +   !     1 mach_absolute_time  (in libsystem_kernel.dylib) + 108  [0x1890fa10c]
+                +   7 _RNvMNtCs9tf1VZbX1ED_7ash_sim5worldNtB2_5World6submit  (in sim_scaling) + 1608  [0x1048b6f44]
+                +   ! 2 _xzm_free  (in libsystem_malloc.dylib) + 352,716  [0x188f5b1cc,0x188f5b338]
+                +   ! 2 xzm_malloc_zone_try_free_default  (in libsystem_malloc.dylib) + 0  [0x188f66108]
+                +   ! 1 _RNvCs5WqGp7zLRnA_7___rustc14___rust_dealloc  (in sim_scaling) + 0  [0x1048aeeec]
+                +   ! 1 _xzm_free  (in libsystem_malloc.dylib) + 352  [0x188f5b1cc]
+                +   ! : 1 _platform_memset  (in libsystem_platform.dylib) + 160  [0x189147130]
+                +   ! 1 _xzm_free  (in libsystem_malloc.dylib) + 1048  [0x188f5b484]
+                +   !   1 mach_absolute_time  (in libsystem_kernel.dylib) + 108  [0x1890fa10c]
+                +   1 _RNvMNtCs9tf1VZbX1ED_7ash_sim5worldNtB2_5World6submit  (in sim_scaling) + 544  [0x1048b6b1c]
+                +   ! 1 _RNvMNtCs9tf1VZbX1ED_7ash_sim5worldNtB2_5World5apply  (in sim_scaling) + 1648  [0x1048b638c]
+                +   !   1 _xzm_free  (in libsystem_malloc.dylib) + 352  [0x188f5b1cc]
+                +   !     1 _platform_memset  (in libsystem_platform.dylib) + 140  [0x18914711c]
+                +   1 _RNvMNtCs9tf1VZbX1ED_7ash_sim5worldNtB2_5World6submit  (in sim_scaling) + 1556  [0x1048b6f10]
+                +     1 _RNvMNtCs9tf1VZbX1ED_7ash_sim5driveNtB2_5Drive6chosen  (in sim_scaling) + 116  [0x1048b49d8]
+                +       1 _RNvMs_NtCs85jqp4QoR75_8ash_core4drawNtB4_5Draws4next  (in sim_scaling) + 188  [0x1048b8d78]
+                11 _RNvCs6JoMKeWRqhb_11sim_scaling4main  (in sim_scaling) + 1776  [0x1048ade68]  sim_scaling.rs:223
+                  8 _RNvNtCsecN6FlIlXcF_16ash_perf_harness11world_setup5build  (in sim_scaling) + 1288  [0x1048b0388]
+                  ! 6 _RNvMNtCs9tf1VZbX1ED_7ash_sim5worldNtB2_5World17create_entity_due  (in sim_scaling) + 168,180  [0x1048b5bfc,0x1048b5c08]
+                  ! 2 _RNvMNtCs9tf1VZbX1ED_7ash_sim5worldNtB2_5World17create_entity_due  (in sim_scaling) + 356  [0x1048b5cb8]
+                  !   2 _RNvMNtCs9tf1VZbX1ED_7ash_sim5worldNtB2_5World6embody  (in sim_scaling) + 200  [0x1048b6848]
+                  !     2 _platform_memmove  (in libsystem_platform.dylib) + 624  [0x1891475d0]
+                  3 _RNvNtCsecN6FlIlXcF_16ash_perf_harness11world_setup5build  (in sim_scaling) + 84  [0x1048afed4]
+                    3 _RNvMNtCs9tf1VZbX1ED_7ash_sim5worldNtB2_5World8measured  (in sim_scaling) + 60  [0x1048b72f4]
+                      3 _RNvMNtCs9tf1VZbX1ED_7ash_sim3mapNtB2_3Map8measured  (in sim_scaling) + 672,732,...  [0x1048b2cf0,0x1048b2d2c,...]
+
+Total number in stack (recursive counted multiple, when >=5):
+
+Sort by top of stack, same collapsed (when >= 5):
+        _RNvNtCs9tf1VZbX1ED_7ash_sim9intention15answer_a_threat  (in sim_scaling)        5768
+        _RNvXs1_NtNtNtCsjSAAZcmtVt9_4core3ops8function5implsQNCNvNtCs9tf1VZbX1ED_7ash_sim6action7offered0INtB7_5FnMutTRNtBS_6ActionEE8call_mutBU_  (in sim_scaling)        169
+        _RNvXs1_NtNtNtCsjSAAZcmtVt9_4core3ops8function5implsQQNCNvNtCs9tf1VZbX1ED_7ash_sim6action7offered0INtB7_5FnMutTRNtBT_6ActionEE8call_mutBV_  (in sim_scaling)        52
+        _RNvMNtCs9tf1VZbX1ED_7ash_sim5worldNtB2_5World6submit  (in sim_scaling)        48
+        _RNvNtCs9tf1VZbX1ED_7ash_sim6action7resolve  (in sim_scaling)        28
+        _RNvMNtCs9tf1VZbX1ED_7ash_sim5worldNtB2_5World5apply  (in sim_scaling)        21
+        _RNvXs0_NtNtNtCsjSAAZcmtVt9_4core4iter8adapters3mapINtB5_3MapINtNtB7_6filter6FilterINtNtB7_5chain5ChainIB1j_INtNtNtB9_7sources4once4OnceNtNtCs9tf1VZbX1ED_7ash_sim6action6ActionEINtNtNtBb_5array4iter8IntoIterB29_Kj8_EEB2O_ENCNvB2b_7offered0ENCNvMNtB2d_5worldNtB3U_5World9offers_of0ENtNtNtB9_6traits8iterator8Iterator4nextB2d_  (in sim_scaling)        14
+        _RNvNtCs9tf1VZbX1ED_7ash_sim9intention7written  (in sim_scaling)        11
+        _platform_memmove  (in libsystem_platform.dylib)        10
+        _RNvNtCs9tf1VZbX1ED_7ash_sim6combat12move_attacks  (in sim_scaling)        9
+        _RNvMNtCs85jqp4QoR75_8ash_core4tileNtB2_12TilePosition4step  (in sim_scaling)        8
+        _RNvMNtCs9tf1VZbX1ED_7ash_sim5worldNtB2_5World9offers_of  (in sim_scaling)        8
+        _RNvXs1_NtNtNtCsjSAAZcmtVt9_4core3ops8function5implsQQQNCNvNtCs9tf1VZbX1ED_7ash_sim6action7offered0INtB7_5FnMutTRNtBU_6ActionEE8call_mutBW_  (in sim_scaling)        7
+        _RNvMNtCs9tf1VZbX1ED_7ash_sim5worldNtB2_5World17create_entity_due  (in sim_scaling)        6
+
+Binary Images:
+       0x1048ac000 -        0x10490d9bb +sim_scaling (0) <837B6A8E-8A9B-3587-AF36-755E979B2C99> /Users/*/Documents/*/sim_scaling
+       0x188cd8000 -        0x188d2ab4b  libobjc.A.dylib (951.7) <FF1D8AE4-ABEF-35F1-A30A-1183B9CB414F> /usr/lib/libobjc.A.dylib
+       0x188d2b000 -        0x188d5fd07  libdyld.dylib (1378) <B147D877-D0C2-388F-B38D-D3132E39905F> /usr/lib/system/libdyld.dylib
+       0x188d60000 -        0x188e06217  dyld (1.0.0 - 1378) <A237EF81-B68B-37BA-A165-92C965529534> /usr/lib/dyld
+       0x188e07000 -        0x188e0a228  libsystem_blocks.dylib (96) <CC947089-488D-316B-A9C7-46DEC0F73145> /usr/lib/system/libsystem_blocks.dylib
+       0x188e0b000 -        0x188e5f55f  libxpc.dylib (3102.120.13) <C40FCAE8-7A17-3D82-87CB-3DA4802ADEF1> /usr/lib/system/libxpc.dylib
+       0x188e60000 -        0x188e809ff  libsystem_trace.dylib (1861.120.4) <D0FABAB3-5AE7-3F10-8C62-60CBF5D70850> /usr/lib/system/libsystem_trace.dylib
+       0x188e81000 -        0x188f2f5f7  libcorecrypto.dylib (1922.121.1) <A01A158D-6FE7-3B1C-A2C4-6BCB90D7314A> /usr/lib/system/libcorecrypto.dylib
+       0x188f30000 -        0x188f801d7  libsystem_malloc.dylib (812.100.31) <5FAE4807-4D2B-3A95-A63A-DD96D3DA11B4> /usr/lib/system/libsystem_malloc.dylib
+       0x188f81000 -        0x188fc823f  libdispatch.dylib (1542.100.32) <F071EFE4-299F-3089-ACC4-0025B8FFB52A> /usr/lib/system/libdispatch.dylib
+       0x188fc9000 -        0x188fcbffb  libsystem_featureflags.dylib (103) <71FCFFBD-85F8-3365-AFE0-BECEA4369122> /usr/lib/system/libsystem_featureflags.dylib
+       0x188fcc000 -        0x18904cd9f  libsystem_c.dylib (1752.120.2) <694B7881-1BF3-3D0F-8F19-B50AE4E8EF8A> /usr/lib/system/libsystem_c.dylib
+       0x18904d000 -        0x1890ddae7  libc++.1.dylib (2100.43) <5013C0F8-84A9-3B56-9FEB-C353816A750F> /usr/lib/libc++.1.dylib
+       0x1890de000 -        0x1890f875f  libc++abi.dylib (2100.43) <E482D257-E5A0-3816-BD97-7B39342958DA> /usr/lib/libc++abi.dylib
+       0x1890f9000 -        0x1891362af  libsystem_kernel.dylib (12377.121.6) <CC1CF985-BC65-3725-809F-4C1E36B8F4BA> /usr/lib/system/libsystem_kernel.dylib
+       0x189137000 -        0x189143b3b  libsystem_pthread.dylib (539.100.4) <4F33683C-18C8-39A1-800B-2E3BD43BCC13> /usr/lib/system/libsystem_pthread.dylib
+       0x189144000 -        0x18914c963  libsystem_platform.dylib (375.120.2) <160FD864-8D15-36FC-9E97-9725388CFAFE> /usr/lib/system/libsystem_platform.dylib
+       0x18914d000 -        0x18917c6eb  libsystem_info.dylib (600) <3D62F2D9-F516-31BF-83C7-E203D872300B> /usr/lib/system/libsystem_info.dylib
+       0x18d114000 -        0x18d11de5f  libsystem_darwin.dylib (1752.120.2) <8858F025-745A-388E-9544-080781CC9A69> /usr/lib/system/libsystem_darwin.dylib
+       0x18d57f000 -        0x18d5911b6  libsystem_notify.dylib (348.120.4) <64D76451-1E0C-369B-A631-54DA3140E083> /usr/lib/system/libsystem_notify.dylib
+       0x18f84c000 -        0x18f866f7b  libsystem_networkextension.dylib (2226.120.19) <3A1DAD41-F14F-3595-B9BB-058A84308BE7> /usr/lib/system/libsystem_networkextension.dylib
+       0x18f8e9000 -        0x18f900fdf  libsystem_asl.dylib (406) <F40838DF-2F15-3F62-970F-DEE25706BF1B> /usr/lib/system/libsystem_asl.dylib
+       0x1914a7000 -        0x1914af387  libsystem_symptoms.dylib (2169.120.7) <F5029F5C-1BF3-31C7-892E-BC8606AC829E> /usr/lib/system/libsystem_symptoms.dylib
+       0x19574b000 -        0x195783257  libsystem_containermanager.dylib (725.120.2) <518BE44D-AA31-31E6-B44B-A37AD5E47040> /usr/lib/system/libsystem_containermanager.dylib
+       0x196b5c000 -        0x196b605d7  libsystem_configuration.dylib (1405.120.5) <0F7BBC1C-3D50-3E59-A31F-E4672A80BCEB> /usr/lib/system/libsystem_configuration.dylib
+       0x196b61000 -        0x196b678cf  libsystem_sandbox.dylib (2680.120.12) <EC3A75EA-44C0-3A0B-9BF7-71C117B0A9C6> /usr/lib/system/libsystem_sandbox.dylib
+       0x1981bb000 -        0x1981be1fb  libquarantine.dylib (196.120.2) <5849009B-ACA3-3796-94C4-BBDF8D300EBA> /usr/lib/system/libquarantine.dylib
+       0x19895a000 -        0x198960d03  libsystem_coreservices.dylib (191.4.5) <9576143B-C303-35A3-BA63-1FD06EDA2BB1> /usr/lib/system/libsystem_coreservices.dylib
+       0x198ee5000 -        0x198f22a77  libsystem_m.dylib (3312.100.1) <A7E0863C-101A-31A0-922B-ED9B02626151> /usr/lib/system/libsystem_m.dylib
+       0x198f24000 -        0x198f27527  libmacho.dylib (1378) <755441B4-C034-3E3A-8E3C-F424FBB28261> /usr/lib/system/libmacho.dylib
+       0x198f41000 -        0x198f4e3a7  libcommonCrypto.dylib (600035) <CE357BB1-2D49-37CC-9FFE-D093936B1475> /usr/lib/system/libcommonCrypto.dylib
+       0x198f4f000 -        0x198f58ca3  libunwind.dylib (2100.2) <FC8F0C4E-6FB0-3E27-ABEF-B0FA720CD5E4> /usr/lib/system/libunwind.dylib
+       0x198f61000 -        0x198f6b7ff  libcopyfile.dylib (240) <8ACFAC7A-88E9-3EF4-853F-A9140FF110E5> /usr/lib/system/libcopyfile.dylib
+       0x198f6c000 -        0x198f6f987  libcompiler_rt.dylib (103.3) <AA79151F-C19D-3C7C-92F8-B10F04D82C1C> /usr/lib/system/libcompiler_rt.dylib
+       0x198f70000 -        0x198f7478b  libsystem_collections.dylib (1752.120.2) <72DB5BE7-EF78-37D0-8AAD-53E37CFE4287> /usr/lib/system/libsystem_collections.dylib
+       0x198f75000 -        0x198f784cf  libsystem_secinit.dylib (168.100.7) <E525C566-CDA4-3D99-B12B-1615FD54A1F3> /usr/lib/system/libsystem_secinit.dylib
+       0x198f79000 -        0x198f7bbf7  libremovefile.dylib (85.100.6) <635E661D-80A7-340D-A165-3F7D318FDFC9> /usr/lib/system/libremovefile.dylib
+       0x198f7c000 -        0x198f7cf27  libkeymgr.dylib (31) <8C08891A-DF1C-3DCC-AB64-4742FD6BE9BA> /usr/lib/system/libkeymgr.dylib
+       0x198f7d000 -        0x198f85e37  libsystem_dnssd.dylib (2881.120.11) <6F45DF3F-233B-3BC3-BA8C-B43E7DA884BF> /usr/lib/system/libsystem_dnssd.dylib
+       0x198f86000 -        0x198f8b09b  libcache.dylib (95) <189B576E-6176-3F82-8FA4-5914B0BEAEE7> /usr/lib/system/libcache.dylib
+       0x198f8c000 -        0x198f8dce3  libSystem.B.dylib (1356) <D65E4112-C151-3FF8-BEB7-4841436012D6> /usr/lib/libSystem.B.dylib
+       0x28c1c3000 -        0x28c1ca349  libRosetta.dylib (367.9) <8651ED4F-6506-3788-B56B-32EE414A85CA> /usr/lib/libRosetta.dylib
+       0x28dde0000 -        0x28dde3a4b  libsystem_darwindirectory.dylib (122) <CF277A2C-C818-3F16-8B3F-3C7B39FCD164> /usr/lib/system/libsystem_darwindirectory.dylib
+       0x28dde4000 -        0x28dded5d3  libsystem_eligibility.dylib (319.121.1) <DDAC0531-0262-3DDC-8EC8-80EB9438847A> /usr/lib/system/libsystem_eligibility.dylib
+       0x28ddee000 -        0x28ddf588b  libsystem_sanitizers.dylib (26.1) <44C4234F-8B2D-38D3-A774-B4B3C75AF3A7> /usr/lib/system/libsystem_sanitizers.dylib
+       0x28ddf6000 -        0x28ddf6bb7  libsystem_trial.dylib (474.2.18.2) <68C583BA-AFF5-3916-86AE-6E38BFEF98D6> /usr/lib/system/libsystem_trial.dylib
