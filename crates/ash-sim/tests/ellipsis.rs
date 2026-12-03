@@ -311,9 +311,9 @@ fn in_the_skeleton_world_the_controller_perceives_the_hit_the_death_then_the_arr
     );
 
     // D19: the world ran meanwhile. Only the creatures changed, each
-    // acting when due through the whole ellipsis: from the cost of a move
-    // after the death at the latest, to its last turn before the arrival,
-    // never more than the cost of a move apart, at its speed (R6).
+    // acting when due through the ellipsis: from the cost of a move after
+    // the death at the latest, never more than the cost of a move apart, at
+    // its speed (R6).
     let inside = |entity| -> Vec<u64> {
         world
             .perceived_changes()
@@ -338,11 +338,10 @@ fn in_the_skeleton_world_the_controller_perceives_the_hit_the_death_then_the_arr
     // creature at speed 2.
     let speeds = [(hostile, Speed::new(1)), (neutral, Speed::new(2))];
     for (entity, speed) in speeds {
-        let (first, last, longest) = span(entity);
+        let (first, _, longest) = span(entity);
         let most = Action::Move(Direction::North).cost(speed).units();
         assert!(
             first.is_some_and(|first| first <= died + most)
-                && last.is_some_and(|last| last + most >= arrival)
                 && longest.is_some_and(|longest| longest <= most),
             "{entity:?}: {:?}",
             span(entity)
@@ -350,7 +349,8 @@ fn in_the_skeleton_world_the_controller_perceives_the_hit_the_death_then_the_arr
     }
     // R6: across the whole ellipsis, from its last act at the death at the
     // latest, each act of a creature follows the one before it by the cost
-    // of that one.
+    // of that one. Its last act before the arrival leaves it due at the
+    // arrival or later, so it lost no turn before the arrival.
     for (entity, speed) in speeds {
         let acts: Vec<(u64, Outcome)> = world
             .perceived_changes()
@@ -369,6 +369,16 @@ fn in_the_skeleton_world_the_controller_perceives_the_hit_the_death_then_the_arr
             let [(time, outcome), (next, _)] = [pair[0], pair[1]];
             assert_eq!(next - time, cost_of(outcome, speed), "{entity:?}: {pair:?}");
         }
+        let &(last, outcome) = acts
+            .iter()
+            .rev()
+            .find(|&&(time, _)| time < arrival)
+            .expect("an act before the arrival");
+        assert!(
+            last + cost_of(outcome, speed) >= arrival,
+            "{entity:?}: {:?}",
+            (last, outcome)
+        );
     }
     let others: Vec<PerceivedChange> = world
         .perceived_changes()

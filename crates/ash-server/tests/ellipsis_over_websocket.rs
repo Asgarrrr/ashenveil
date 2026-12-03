@@ -309,9 +309,8 @@ fn the_lethal_reply_holds_the_hit_the_death_the_arrival_10_000_later_and_the_str
         ]
     );
     // D19: the world ran meanwhile. Each creature acted when due through
-    // the whole ellipsis: from the cost of a move after the death at the
-    // latest, to its last turn before the arrival, never more than the cost
-    // of a move apart, at its speed (R6).
+    // the ellipsis: from the cost of a move after the death at the latest,
+    // never more than the cost of a move apart, at its speed (R6).
     let span = |entity| {
         let times: Vec<u64> = session
             .world
@@ -331,20 +330,20 @@ fn the_lethal_reply_holds_the_hit_the_death_the_arrival_10_000_later_and_the_str
         (times.first().copied(), times.last().copied(), longest)
     };
     for (entity, speed) in [session.hostile, session.neutral] {
-        let (first_act, last_act, longest) = span(entity);
+        let (first_act, _, longest) = span(entity);
         let most = SimAction::Move(Direction::North).cost(speed).units();
         assert!(
             first_act.is_some_and(|time| time <= died + most)
-                && last_act.is_some_and(|time| time + most >= died + ELLIPSIS)
                 && longest.is_some_and(|gap| gap <= most),
             "{entity:?}: {:?}",
             span(entity)
         );
     }
     // R6: from its last act at the death at the latest, each act of a
-    // creature follows the one before it by the cost of that one. The
-    // hostile creature struck at the death, so its first act after it comes
-    // the cost of an attack later.
+    // creature follows the one before it by the cost of that one. Its last
+    // act before the arrival leaves it due at the arrival or later, so it
+    // lost no turn before the arrival. The hostile creature struck at the
+    // death, so its first act after it comes the cost of an attack later.
     let acts = |entity| -> Vec<(u64, Outcome)> {
         session
             .world
@@ -367,6 +366,16 @@ fn the_lethal_reply_holds_the_hit_the_death_the_arrival_10_000_later_and_the_str
             let [(time, outcome), (next, _)] = [pair[0], pair[1]];
             assert_eq!(next - time, cost_of(outcome, speed), "{entity:?}: {pair:?}");
         }
+        let &(last, outcome) = acts
+            .iter()
+            .rev()
+            .find(|&&(time, _)| time < died + ELLIPSIS)
+            .expect("an act before the arrival");
+        assert!(
+            last + cost_of(outcome, speed) >= died + ELLIPSIS,
+            "{entity:?}: {:?}",
+            (last, outcome)
+        );
     }
     let (hostile, speed) = session.hostile;
     let after_the_death = acts(hostile)
