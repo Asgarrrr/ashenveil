@@ -13,7 +13,7 @@ use crate::effect::Effect;
 use crate::map;
 use crate::perception::{ChangeKind, PerceivedChange};
 use crate::species::{Parameters, Species};
-use crate::world::World;
+use crate::world::Store;
 
 /// What a death leaves on the tile where the entity died (D2). Not an
 /// entity: it has no id of its own, no scheduler entry and no controller.
@@ -39,8 +39,8 @@ pub enum Died {
 /// character perceives its death at the time of the lethal hit (A11). A
 /// dead character then opens an ellipsis: its stranger's arrival is
 /// pending to its end (D9, D17).
-pub(crate) fn effects(world: &World, entity: EntityId) -> Vec<Effect> {
-    let died = match world.species(entity) {
+pub(crate) fn effects(store: &Store, entity: EntityId) -> Vec<Effect> {
+    let died = match store.species(entity) {
         Species::Character => Died::Character,
         Species::BeingHostileByNature | Species::NeutralCreature => Died::Creature,
     };
@@ -48,17 +48,17 @@ pub(crate) fn effects(world: &World, entity: EntityId) -> Vec<Effect> {
         Effect::Remove { entity },
         Effect::LeaveCorpse(Corpse {
             entity,
-            position: world.position(entity),
+            position: store.position(entity),
             died,
         }),
         Effect::Perceive(PerceivedChange {
-            time: world.clock(),
+            time: store.clock(),
             entity,
             kind: ChangeKind::Death,
         }),
     ];
     if died == Died::Character {
-        let Some(due) = world.clock().units().checked_add(ellipsis()) else {
+        let Some(due) = store.clock().units().checked_add(ellipsis()) else {
             ash_core::invariant!("the ellipsis after {entity:?} ends past the last time")
         };
         effects.push(Effect::ScheduleArrival {
@@ -92,15 +92,15 @@ fn stranger() -> Parameters {
 /// the end of the ellipsis. The arrival leaves the scheduler, and the
 /// stranger is created on the tile D8 gives on the world as it is now, due
 /// now, after every entity still due now.
-pub(crate) fn arrival(world: &World, dead: EntityId) -> Vec<Effect> {
+pub(crate) fn arrival(store: &Store, dead: EntityId) -> Vec<Effect> {
     let parameters = stranger();
     alloc::vec![
         Effect::Unschedule,
         Effect::CreateStranger {
             dead,
-            time: world.clock(),
+            time: store.clock(),
             parameters,
-            position: arrival_tile(world, dead),
+            position: arrival_tile(store, dead),
         },
     ]
 }
@@ -109,9 +109,9 @@ pub(crate) fn arrival(world: &World, dead: EntityId) -> Vec<Effect> {
 /// first character started, or, when an entity holds it, the free floor
 /// tile the fewest moves away, the moves ignoring every entity. Among
 /// equals, the first in row order: from the north, each row from the west.
-fn arrival_tile(world: &World, dead: EntityId) -> TilePosition {
-    let free = |tile| world.occupant(tile).is_none();
-    let nearest = world
+fn arrival_tile(store: &Store, dead: EntityId) -> TilePosition {
+    let free = |tile| store.occupant(tile).is_none();
+    let nearest = store
         .map()
         .moves_from(map::CHARACTER_START)
         .into_iter()

@@ -1,7 +1,6 @@
 //! One simulated world: its clock, entities, schedule and history.
 
 use alloc::vec::Vec;
-use core::num::NonZeroU64;
 
 use ash_core::draw::Purpose;
 use ash_core::entity::{EntityId, EntityIds, Speed};
@@ -11,11 +10,10 @@ use ash_core::time::Time;
 use crate::action::{self, Action, Offer, Refused};
 use crate::combat::Health;
 use crate::controller::{self, Choice, Controller};
-use crate::death::{self, Corpse};
+use crate::death;
 use crate::effect::{Effect, Effects};
 use crate::healing;
 use crate::map::{CHARACTER_START, HOSTILE_START, Map, NEUTRAL_START};
-use crate::own_state::OwnState;
 use crate::perception::{
     self, ChangeKind, PerceivedChange, PerceivedCorpse, PerceivedEntity, PerceivedHealth,
     Perception, Snapshot, Turn,
@@ -26,7 +24,8 @@ use crate::species::{Parameters, Species};
 mod draws;
 pub(crate) use draws::Draws;
 mod store;
-use store::{Entity, Lookup, Store, Stranger};
+pub(crate) use store::Store;
+use store::{Entity, Lookup, Stranger};
 
 /// R17: how many changes one world held at one moment, as that world
 /// issued it (`World::change_count`). The changes after it are those that
@@ -44,7 +43,7 @@ pub struct ChangeCount(usize);
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Seed(u64);
 
-/// No value: a rule holds `&World` and can print it, and every derived
+/// No value: code that holds `&World` can print it, and every derived
 /// `Debug` that holds a world prints this (ADR 0006, clause 5).
 impl core::fmt::Debug for Seed {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -219,7 +218,9 @@ impl World {
         position: TilePosition,
         controller: Controller,
     ) -> EntityId {
-        if self.map().terrain(position) != Terrain::Floor || self.occupant(position).is_some() {
+        if self.store().map().terrain(position) != Terrain::Floor
+            || self.store().occupant(position).is_some()
+        {
             ash_core::invariant!("no entity can be created on {position:?}");
         }
         self.apply(Effects {
@@ -231,7 +232,7 @@ impl World {
             draws: None,
         });
         // F2: `apply` issued the id of the entity it created here.
-        match self.occupant(position) {
+        match self.store().occupant(position) {
             Some(id) => id,
             None => ash_core::invariant!("no entity was created on {position:?}"),
         }
@@ -262,11 +263,11 @@ impl World {
     /// The offers of `entity`: the actions the rules allow it, with their
     /// costs (R9, R14).
     fn offers_of(&self, entity: EntityId) -> Vec<Offer> {
-        let perception = Perception::whole_map(self, entity);
+        let perception = Perception::whole_map(self.store(), entity);
         action::offered(&perception, entity)
             .map(|action| Offer {
                 action,
-                cost: action::becomes(self, &perception, entity, action).1,
+                cost: action::becomes(self.store(), &perception, entity, action).1,
             })
             .collect()
     }
@@ -278,13 +279,14 @@ impl World {
     pub fn snapshot(&self, character: EntityId) -> Snapshot {
         // Read first: a `character` that is not embodied crashes here (F3),
         // instead of leaving a snapshot with no hit points.
-        let Health { current, max } = self.health(character);
-        let perception = Perception::whole_map(self, character);
+        let Health { current, max } = self.store().health(character);
+        let perception = Perception::whole_map(self.store(), character);
         Snapshot {
             time: self.clock(),
-            width: self.terrain_width(),
-            terrain: self.terrain().to_vec(),
+            width: self.store().terrain_width(),
+            terrain: self.store().terrain().to_vec(),
             entities: self
+                .store()
                 .entities()
                 .map(|entity| PerceivedEntity {
                     entity,
@@ -309,8 +311,9 @@ impl World {
     /// recognizes every corpse. Read from saved state, never from the
     /// perceived changes (F6).
     fn perceived_corpses(&self, character: EntityId) -> Vec<PerceivedCorpse> {
-        let first_recognized = self.first_recognized_corpse(character);
-        self.corpses()
+        let first_recognized = self.store().first_recognized_corpse(character);
+        self.store()
+            .corpses()
             .into_iter()
             .zip(0_u64..)
             .map(|(corpse, rank)| PerceivedCorpse {
@@ -329,38 +332,10 @@ impl World {
     pub fn turn(&self, character: EntityId) -> Option<Turn> {
         (self.awaited() == character).then(|| Turn {
             offers: self.offers(),
-            healing_time: self.healing_time(character).get(),
-            waiting_time: self.waiting_time(character),
-            time_to_full_hit_points: healing::time_to_full_hit_points(self, character),
+            healing_time: self.store().healing_time(character).get(),
+            waiting_time: self.store().waiting_time(character),
+            time_to_full_hit_points: healing::time_to_full_hit_points(self.store(), character),
         })
-    }
-
-    /// The map, which every character perceives whole (R16).
-    pub(crate) fn map(&self) -> &Map {
-        self.store().map()
-    }
-
-    /// The number of tiles in each row of the terrain.
-    pub(crate) fn terrain_width(&self) -> u32 {
-        self.store().terrain_width()
-    }
-
-    /// Every tile of level 0, row by row from the north, each row from the
-    /// west. Under whole-map perception (R16), every character perceives it.
-    pub(crate) fn terrain(&self) -> &[Terrain] {
-        self.store().terrain()
-    }
-
-    /// Every embodied entity, in creation order. Under whole-map perception
-    /// (R16), every character perceives each of them.
-    pub(crate) fn entities(&self) -> impl Iterator<Item = EntityId> + '_ {
-        self.store().entities()
-    }
-
-    /// Every corpse, in the order of the deaths (D2). Under whole-map
-    /// perception (R16), every character perceives each of them (D4).
-    pub(crate) fn corpses(&self) -> Vec<Corpse> {
-        self.store().corpses()
     }
 
     /// Where `entity`, which is embodied, stands. Under whole-map perception
@@ -393,8 +368,8 @@ impl World {
             intention: None,
         };
         self.take_turn(actor, |world, draws| {
-            let perception = Perception::whole_map(world, actor);
-            action::resolve(world, &perception, actor, choice, draws)
+            let perception = Perception::whole_map(world.store(), actor);
+            action::resolve(world.store(), &perception, actor, choice, draws)
         })?;
         // Controller input, not world state (F6): replay evidence only.
         self.command_log.push(action);
@@ -470,13 +445,6 @@ impl World {
             .copied()
     }
 
-    /// D4, D11: the rank of the first corpse `character` recognizes, as
-    /// recorded at its arrival. `None` for a character that no death
-    /// created: it recognizes every corpse.
-    pub(crate) fn first_recognized_corpse(&self, character: EntityId) -> Option<u64> {
-        self.store().first_recognized_corpse(character)
-    }
-
     /// The count of draws `subject` consumed for `purpose`, its next index:
     /// test and replay evidence (ADR 0006, clause 3).
     pub fn draw_count(&self, subject: EntityId, purpose: Purpose) -> u64 {
@@ -484,8 +452,8 @@ impl World {
     }
 
     /// The draw handle of `subject`, from its saved counts (ADR 0006,
-    /// clause 5). Private: a rule holds the world, and a second handle of
-    /// its own subject would let it read a draw before it consumes it.
+    /// clause 5). Private: a second handle of a subject, held outside the
+    /// world, would let its holder read a draw before it consumes it.
     fn draws_of(&self, subject: EntityId) -> Draws {
         Draws::new(self.seed.0, subject, |purpose| {
             self.draw_count(subject, purpose)
@@ -517,9 +485,9 @@ impl World {
             ash_core::invariant!("no character is embodied and no arrival is pending");
         }
         loop {
-            let effects = match self.head().1 {
+            let effects = match self.store().head().1 {
                 Entry::Arrival { dead } => Effects {
-                    in_order: death::arrival(self, dead),
+                    in_order: death::arrival(self.store(), dead),
                     draws: None,
                 },
                 Entry::Turn(entity) => match self.lookup(entity) {
@@ -535,14 +503,14 @@ impl World {
                         // One handle for the turn: the choice and the
                         // resolution draw from the same counts.
                         let turn = self.take_turn(entity, |world, draws| {
-                            let perception = Perception::whole_map(world, entity);
+                            let perception = Perception::whole_map(world.store(), entity);
                             let choice = controller::choose(
                                 &perception,
-                                &world.own_state(entity),
+                                &world.store().own_state(entity),
                                 draws,
                                 &world.offers_of(entity),
                             );
-                            action::resolve(world, &perception, entity, choice, draws)
+                            action::resolve(world.store(), &perception, entity, choice, draws)
                         });
                         if turn.is_err() {
                             ash_core::invariant!(
@@ -744,52 +712,6 @@ impl World {
     fn embody(&mut self, entity: Entity, due: Time) {
         self.store.scheduler.schedule(Entry::Turn(entity.id), due);
         self.store.entities.push(entity);
-    }
-
-    /// The scheduler's next entry, with its due time: the turn being
-    /// played, or an arrival that comes now.
-    pub(crate) fn head(&self) -> (Time, Entry) {
-        self.store().head()
-    }
-
-    /// The entity standing at `position`, if any.
-    pub(crate) fn occupant(&self, position: TilePosition) -> Option<EntityId> {
-        self.store().occupant(position)
-    }
-
-    pub(crate) fn speed(&self, entity: EntityId) -> Speed {
-        self.store().speed(entity)
-    }
-
-    /// The species of `entity` (C2).
-    pub(crate) fn species(&self, entity: EntityId) -> Species {
-        self.store().species(entity)
-    }
-
-    /// The own state of `entity`, the third input of its controller (ADR
-    /// 0007). A controller reads only the own state of its entity; the
-    /// whole-map perception reads that of another entity to derive its
-    /// disposition (C5).
-    pub(crate) fn own_state(&self, entity: EntityId) -> OwnState<'_> {
-        self.store().own_state(entity)
-    }
-
-    /// The hit points of `entity` (A7). Only its own controller may learn
-    /// them (R18).
-    pub(crate) fn health(&self, entity: EntityId) -> Health {
-        self.store().health(entity)
-    }
-
-    /// The healing time of `entity` (H2). Only its own controller may learn
-    /// it (H7).
-    pub(crate) fn healing_time(&self, entity: EntityId) -> NonZeroU64 {
-        self.store().healing_time(entity)
-    }
-
-    /// The waiting time of `entity` (H4). Only its own controller may learn
-    /// it (H7).
-    pub(crate) fn waiting_time(&self, entity: EntityId) -> u64 {
-        self.store().waiting_time(entity)
     }
 
     /// F3: the total lookup. An id this world never issued crashes through

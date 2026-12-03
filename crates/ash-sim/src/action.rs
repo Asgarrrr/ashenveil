@@ -14,7 +14,7 @@ use crate::healing;
 use crate::intention;
 use crate::perception::{ChangeKind, Outcome, PerceivedChange, Perception};
 use crate::scheduler::Entry;
-use crate::world::{Draws, World};
+use crate::world::{Draws, Store};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
@@ -84,7 +84,7 @@ pub(crate) fn offered<'p>(
 /// becomes, with the cost the world charges for it. The offers and
 /// `resolve` both read it, so an offer shows the cost its entity pays.
 pub(crate) fn becomes(
-    world: &World,
+    store: &Store,
     perception: &Perception<'_>,
     actor: EntityId,
     submitted: Action,
@@ -92,24 +92,24 @@ pub(crate) fn becomes(
     // A1: a character's move into a creature it perceives as hostile is the
     // attack on it, with the attack's outcome and cost (A5).
     let action = match submitted {
-        Action::Move(direction) if combat::move_attacks(world, perception, actor, direction) => {
+        Action::Move(direction) if combat::move_attacks(store, perception, actor, direction) => {
             Action::Attack(direction)
         }
         other => other,
     };
-    (action, action.cost(world.speed(actor)))
+    (action, action.cost(store.speed(actor)))
 }
 
 /// F4: what the choice of `actor` changes, or `Refused` when `allowed`
 /// says no to its action. Pure: the refusal reads only `perception`, the
-/// outcome reads the true `world` and cannot fail. The write of the choice
+/// outcome reads the true `store` and cannot fail. The write of the choice
 /// comes first, with the changes of disposition it causes, then the effects
 /// of the action (ADR 0007, clause 3, C6). Every draw comes from `draws`,
 /// the handle of `actor`. The world keeps the handle, so the counts it
 /// consumed reach `apply` whatever the rule returns (issue #98). A refusal
 /// writes nothing and draws nothing (ADR 0006, clause 6).
 pub(crate) fn resolve(
-    world: &World,
+    store: &Store,
     perception: &Perception<'_>,
     actor: EntityId,
     choice: Choice,
@@ -117,21 +117,21 @@ pub(crate) fn resolve(
 ) -> Result<Vec<Effect>, Refused> {
     let Choice { action, intention } = choice;
     // R2, R8: `EndTurn` ends the turn of the scheduler's next entity.
-    if world.head().1 != Entry::Turn(actor) {
+    if store.head().1 != Entry::Turn(actor) {
         ash_core::invariant!("{actor:?} acts out of its turn");
     }
     if !allowed(perception, actor, action) {
         return Err(Refused);
     }
-    let (action, cost) = becomes(world, perception, actor, action);
-    let mut in_order = intention::written(world, actor, intention);
+    let (action, cost) = becomes(store, perception, actor, action);
+    let mut in_order = intention::written(store, actor, intention);
     let outcome = match action {
         Action::Wait => Outcome::Waited,
         Action::Move(direction) => {
-            let to = world.position(actor).step(direction);
+            let to = store.position(actor).step(direction);
             // R13, A2: a move into any other occupied tile is a bump. The
             // mover stays and pays the move; nothing else changes.
-            match world.occupant(to) {
+            match store.occupant(to) {
                 Some(occupant) => Outcome::Bumped(occupant),
                 None => {
                     in_order.push(Effect::Place {
@@ -142,23 +142,23 @@ pub(crate) fn resolve(
                 }
             }
         }
-        Action::Attack(direction) => combat::attack(world, actor, direction, draws),
+        Action::Attack(direction) => combat::attack(store, actor, direction, draws),
     };
     // R7: the effect happens now; the cost delays the actor's next turn.
     in_order.push(Effect::Perceive(PerceivedChange {
-        time: world.clock(),
+        time: store.clock(),
         entity: actor,
         kind: ChangeKind::Act(outcome),
     }));
     // A11: what an attack does to its target is perceived after the hit or
     // the miss.
-    in_order.extend(combat::struck(world, actor, outcome));
+    in_order.extend(combat::struck(store, actor, outcome));
     // H1, H6: only a wait heals, and what it heals is perceived after it.
     if action == Action::Wait {
-        in_order.extend(healing::waited(world, actor, cost));
+        in_order.extend(healing::waited(store, actor, cost));
     }
     in_order.push(Effect::EndTurn {
-        due: world.clock().after(cost),
+        due: store.clock().after(cost),
     });
     Ok(in_order)
 }

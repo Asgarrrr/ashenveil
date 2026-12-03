@@ -5,6 +5,7 @@ use super::*;
 use crate::action::{self, Action};
 use crate::controller::Choice;
 use crate::controller::Controller;
+use crate::world::World;
 
 /// A7. The numbers are the design's: a changed one must fail here.
 #[test]
@@ -20,13 +21,16 @@ fn a_character_starts_with_10_hit_points_and_a_creature_with_6() {
     );
 
     assert_eq!(
-        world.health(character),
+        world.store().health(character),
         Health {
             current: 10,
             max: 10
         }
     );
-    assert_eq!(world.health(creature), Health { current: 6, max: 6 });
+    assert_eq!(
+        world.store().health(creature),
+        Health { current: 6, max: 6 }
+    );
 }
 
 /// A6: the first strike of the character hits on a seed whose first
@@ -54,7 +58,7 @@ fn a_hit_removes_3_hit_points_and_a_miss_none() {
         assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
 
         assert_eq!(
-            world.health(target),
+            world.store().health(target),
             Health { current, max },
             "seed {seed}, {species:?}"
         );
@@ -123,10 +127,10 @@ fn the_resolution_of_a_hit_across_a_threshold_returns_the_condition_change() {
         TilePosition { x: 2, y: 1, z: 0 },
         Controller::Simulation,
     );
-    let perception = Perception::whole_map(&world, attacker);
+    let perception = Perception::whole_map(world.store(), attacker);
 
     let Ok(effects) = action::resolve(
-        &world,
+        world.store(),
         &perception,
         attacker,
         Choice {
@@ -183,7 +187,7 @@ fn an_attack_hits_when_its_one_draw_leaves_less_than_70() {
         let mut draws = Draws::of_unit_test(seed, attacker);
 
         assert_eq!(
-            attack(&world, attacker, Direction::East, &mut draws),
+            attack(world.store(), attacker, Direction::East, &mut draws),
             outcome,
             "remainder {remainder}"
         );
@@ -225,5 +229,5 @@ fn an_attack_past_a_wall_corner_crashes() {
     );
     let mut draws = Draws::of_unit_test(0, attacker);
 
-    let _ = attack(&world, attacker, Direction::NorthEast, &mut draws);
+    let _ = attack(world.store(), attacker, Direction::NorthEast, &mut draws);
 }

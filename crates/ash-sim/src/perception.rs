@@ -11,7 +11,7 @@ use crate::combat::Condition;
 use crate::death::Died;
 use crate::map::Map;
 use crate::species::Species;
-use crate::world::World;
+use crate::world::Store;
 
 /// One change to `entity`, stamped with the time it happened (R17, A11).
 /// Never an entity's speed, cost or next turn, and hit points only for the
@@ -98,14 +98,14 @@ pub(crate) fn perceives(character: EntityId, change: &PerceivedChange) -> bool {
 /// (C15), the disposition of every creature toward the viewer (A4, C5) and
 /// the condition of every entity (A10).
 pub(crate) struct Perception<'w> {
-    world: &'w World,
+    store: &'w Store,
     viewer: EntityId,
 }
 
 impl<'w> Perception<'w> {
-    /// R16: `viewer` perceives the whole of `world`.
-    pub(crate) fn whole_map(world: &'w World, viewer: EntityId) -> Self {
-        Self { world, viewer }
+    /// R16: `viewer` perceives the whole of `store` (ADR 0008, clause 3).
+    pub(crate) fn whole_map(store: &'w Store, viewer: EntityId) -> Self {
+        Self { store, viewer }
     }
 
     /// The entity that perceives (C5).
@@ -115,38 +115,38 @@ impl<'w> Perception<'w> {
 
     /// The time of the turn being played (R1).
     pub(crate) fn time(&self) -> Time {
-        self.world.clock()
+        self.store.clock()
     }
 
     /// Every embodied entity, in creation order (R16).
     pub(crate) fn entities(&self) -> impl Iterator<Item = EntityId> + 'w {
-        self.world.entities()
+        self.store.entities()
     }
 
     /// Whether the viewer perceives `entity`: under whole-map perception
     /// (R16), whether it is embodied. A dead entity is not (C31).
     pub(crate) fn perceives(&self, entity: EntityId) -> bool {
-        self.world.is_embodied(entity)
+        self.store.is_embodied(entity)
     }
 
     /// The map, every tile of it (R16).
     pub(crate) fn map(&self) -> &'w Map {
-        self.world.map()
+        self.store.map()
     }
 
     /// Where `entity` stands (R16).
     pub(crate) fn position(&self, entity: EntityId) -> TilePosition {
-        self.world.position(entity)
+        self.store.position(entity)
     }
 
     /// The entity standing at `position`, if any (R16).
     pub(crate) fn occupant(&self, position: TilePosition) -> Option<EntityId> {
-        self.world.occupant(position)
+        self.store.occupant(position)
     }
 
     /// The species of `entity` (C15, R16).
     pub(crate) fn species(&self, entity: EntityId) -> Species {
-        self.world.species(entity)
+        self.store.species(entity)
     }
 
     /// The disposition of `entity` toward the viewer when it is a creature
@@ -156,7 +156,7 @@ impl<'w> Perception<'w> {
         if self.species(entity) == Species::Character {
             return None;
         }
-        let intention = self.world.own_state(entity).intention();
+        let intention = self.store.own_state(entity).intention();
         Some(
             if intention.is_some_and(|intention| intention.target == self.viewer) {
                 Disposition::Hostile
@@ -169,7 +169,7 @@ impl<'w> Perception<'w> {
     /// The condition of `entity` (A10, R16): a kind, never its hit points
     /// (R18).
     pub(crate) fn condition(&self, entity: EntityId) -> Condition {
-        self.world.health(entity).condition()
+        self.store.health(entity).condition()
     }
 }
 

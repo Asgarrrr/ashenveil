@@ -161,11 +161,11 @@ fn a_rule_cannot_build_a_draw_handle() {
     let repo = scratch_workspace();
     repo.append(
         "crates/ash-sim/src/combat.rs",
-        "pub(crate) fn forged(world: &World, draws: &Draws) -> [Draws; 5] {\n    \
+        "pub(crate) fn forged(store: &Store, draws: &Draws) -> [Draws; 5] {\n    \
              let subject = draws.subject();\n    \
              [\n        \
                  Draws::new(0, subject, |_| 0),\n        \
-                 world.draws_of(subject),\n        \
+                 store.draws_of(subject),\n        \
                  <Draws as Clone>::clone(draws),\n        \
                  <Draws as Default>::default(),\n        \
                  Draws::of_unit_test(0, subject),\n    \
@@ -176,7 +176,7 @@ fn a_rule_cannot_build_a_draw_handle() {
     assert!(!success, "{stderr}");
     for refused in [
         "associated function `new` is private",
-        "method `draws_of` is private",
+        "no method named `draws_of` found",
         "Clone` is not satisfied",
         "Default` is not satisfied",
         "named `of_unit_test` found",
@@ -205,6 +205,92 @@ fn the_readers_of_the_server_are_methods_of_the_world() {
         "cannot find function `turn` in module `perception`",
     ] {
         assert!(stderr.contains(missing), "{missing} not reported: {stderr}");
+    }
+}
+
+/// Spec 0006, S2b (ADR 0008, clause 3): a rule and a perception take the
+/// store, so each call that hands them the world fails to compile. The
+/// probe sits in `world.rs`, the one module that may still name the world.
+#[test]
+fn a_rule_receives_the_store_and_no_world() {
+    let repo = scratch_workspace();
+    repo.append(
+        "crates/ash-sim/src/world.rs",
+        "pub fn probe(world: &World, actor: EntityId) {\n    \
+             let perception = crate::perception::Perception::whole_map(world, actor);\n    \
+             let choice = crate::controller::Choice {\n        \
+                 action: crate::action::Action::Wait,\n        \
+                 intention: None,\n    \
+             };\n    \
+             let mut draws = world.draws_of(actor);\n    \
+             let _ = crate::action::resolve(world, &perception, actor, choice, &mut draws);\n    \
+             let _ = crate::death::arrival(world, actor);\n    \
+             let _ = crate::healing::time_to_full_hit_points(world, actor);\n}\n",
+    );
+    let (success, stderr) = clippy(&repo);
+    assert!(!success, "{stderr}");
+    let refused = stderr.matches("expected `&Store`, found `&World`").count();
+    assert_eq!(refused, 4, "{stderr}");
+}
+
+/// ADR 0008, clause 3: every rule the crate can call takes the store, not
+/// only the entry points above. `action::becomes`, which `World::offers_of`
+/// calls, could take the world back while `resolve` inlined its body.
+#[test]
+fn every_rule_the_crate_can_call_receives_the_store() {
+    let repo = scratch_workspace();
+    repo.append(
+        "crates/ash-sim/src/world.rs",
+        "pub fn probe(world: &World, actor: EntityId) {\n    \
+             let perception = crate::perception::Perception::whole_map(world.store(), actor);\n    \
+             let mut draws = world.draws_of(actor);\n    \
+             let east = ash_core::tile::Direction::East;\n    \
+             let health = world.store().health(actor);\n    \
+             let wait = crate::action::Action::Wait;\n    \
+             let cost = wait.cost(world.store().speed(actor));\n    \
+             let waited = crate::perception::Outcome::Waited;\n    \
+             let _ = crate::action::becomes(world, &perception, actor, wait);\n    \
+             let _ = crate::combat::move_attacks(world, &perception, actor, east);\n    \
+             let _ = crate::combat::attack(world, actor, east, &mut draws);\n    \
+             let _ = crate::combat::struck(world, actor, waited);\n    \
+             let _ = crate::combat::perceived_health(world, actor, health, health);\n    \
+             let _ = crate::death::effects(world, actor);\n    \
+             let _ = crate::healing::waited(world, actor, cost);\n    \
+             let _ = crate::intention::written(world, actor, None);\n}\n",
+    );
+    let (success, stderr) = clippy(&repo);
+    assert!(!success, "{stderr}");
+    let refused = stderr.matches("expected `&Store`, found `&World`").count();
+    assert_eq!(refused, 8, "{stderr}");
+}
+
+/// ADR 0008, clause 4: a copy of the store gives a rule no world to run
+/// ahead, no seed, no command log, no perceived change and no draw handle.
+#[test]
+fn a_rule_cannot_run_a_copy_of_the_world_ahead() {
+    let repo = scratch_workspace();
+    repo.append(
+        "crates/ash-sim/src/combat.rs",
+        "pub(crate) fn ahead(store: &crate::world::Store) {\n    \
+             let copy = store.clone();\n    \
+             let _ = copy.submit(crate::action::Action::Wait);\n    \
+             let _ = copy.seed;\n    \
+             let _ = copy.command_log();\n    \
+             let _ = copy.perceived_changes();\n    \
+             let _ = copy.draws_of(EntityId::new(0));\n    \
+             let _: crate::world::World = copy;\n}\n",
+    );
+    let (success, stderr) = clippy(&repo);
+    assert!(!success, "{stderr}");
+    for refused in [
+        "no method named `submit` found",
+        "no field `seed` on type",
+        "no method named `command_log` found",
+        "no method named `perceived_changes` found",
+        "no method named `draws_of` found",
+        "expected `World`, found `Store`",
+    ] {
+        assert!(stderr.contains(refused), "{refused} not refused: {stderr}");
     }
 }
 

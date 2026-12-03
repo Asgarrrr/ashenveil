@@ -4,6 +4,7 @@ use super::*;
 use crate::action::Action;
 use crate::controller::Controller;
 use crate::map::Map;
+use crate::world::World;
 
 /// C4: an intention keeps the time of the turn it formed while it lasts.
 /// The being hostile by nature, created at 50, forms its intention toward
@@ -44,7 +45,7 @@ fn a_kept_intention_keeps_the_time_it_began() {
 
     assert_eq!(acts(&world), 2);
     assert_eq!(
-        world.own_state(creature).intention(),
+        world.store().own_state(creature).intention(),
         Some(Intention {
             drive: Drive::AnswerAThreat,
             target: character,
@@ -78,7 +79,7 @@ fn a_creature_that_regards_its_own_species_as_a_threat_targets_another_of_it() {
         let (world, creature, other) = next_to_a_neutral_creature(seed, Species::NeutralCreature);
 
         assert_eq!(
-            world.own_state(creature).intention(),
+            world.store().own_state(creature).intention(),
             Some(Intention {
                 drive: Drive::AnswerAThreat,
                 target: other,
@@ -98,7 +99,11 @@ fn a_character_under_the_simulation_answers_no_threat() {
     for seed in 0..16 {
         let (world, character, _) = next_to_a_neutral_creature(seed, Species::Character);
 
-        assert_eq!(world.own_state(character).intention(), None, "seed {seed}");
+        assert_eq!(
+            world.store().own_state(character).intention(),
+            None,
+            "seed {seed}"
+        );
         assert_eq!(
             Purpose::ALL.map(|purpose| world.draw_count(character, purpose)),
             [0, 1, 0, 0],
@@ -136,7 +141,11 @@ fn threats_across_a_wall_corner_stand_outside_a_critical_zone_of_1() {
         world.create_entity(neutral, at(7, 3), Controller::Simulation);
         assert_eq!(world.submit(Action::Wait), Ok(()));
 
-        assert_eq!(world.own_state(creature).intention(), None, "seed {seed}");
+        assert_eq!(
+            world.store().own_state(creature).intention(),
+            None,
+            "seed {seed}"
+        );
         // It took one turn, and roamed.
         assert_eq!(
             (

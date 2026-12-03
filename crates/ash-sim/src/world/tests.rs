@@ -1,3 +1,5 @@
+use core::num::NonZeroU64;
+
 use ash_core::tile::Direction;
 
 use ash_core::draw;
@@ -5,6 +7,7 @@ use ash_core::draw;
 use super::*;
 use crate::combat::Condition;
 use crate::controller::Choice;
+use crate::death::Corpse;
 use crate::drive::Drive;
 use crate::healing;
 use crate::intention::Intention;
@@ -148,8 +151,8 @@ fn a_refusal_whose_rule_drew_crashes() {
     });
 }
 
-/// Issue #99, ADR 0006, clause 5: no rule holds the seed. A rule holds
-/// `&World` and can print it, then compute its next draws from the seed and
+/// Issue #99, ADR 0006, clause 5: no rule holds the seed. Code that holds
+/// `&World` can print it, then compute its next draws from the seed and
 /// `draw_count`. So the debug form of a world, and of the setup that holds
 /// it, shows no seed, in any notation. A search for each notation misses
 /// some, such as binary or the bytes, so two worlds that differ only by
@@ -273,7 +276,7 @@ fn a_removed_entity_is_issued_but_not_embodied_and_stays_scheduled() {
     assert!(matches!(world.lookup(removed), Lookup::NotEmbodied));
     assert!(matches!(world.lookup(character), Lookup::Embodied(_)));
     // The others stay in creation order.
-    let embodied: Vec<EntityId> = world.entities().collect();
+    let embodied: Vec<EntityId> = world.store().entities().collect();
     assert_eq!(embodied, [character, second, third]);
     // The entry outlives the embodiment: `advance` drops it later.
     assert_eq!(world.store().scheduler, scheduled);
@@ -456,7 +459,10 @@ fn a_hit_across_two_thresholds_changes_the_condition_to_the_one_reached() {
         }],
         draws: None,
     });
-    let target = world.occupant(east).expect("the target stands east");
+    let target = world
+        .store()
+        .occupant(east)
+        .expect("the target stands east");
 
     assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
 
@@ -519,7 +525,7 @@ fn a_neutral_creature_that_the_hit_kills_changes_no_disposition() {
         ]
     );
     // D6: a dead creature has no stranger.
-    let embodied: Vec<EntityId> = world.entities().collect();
+    let embodied: Vec<EntityId> = world.store().entities().collect();
     assert_eq!(embodied, [attacker]);
     assert_eq!(world.awaited(), attacker);
 }
@@ -546,7 +552,7 @@ fn a_damage_writes_the_health_it_carries_and_perceives_nothing() {
         draws: None,
     });
 
-    assert_eq!(world.health(creature), health);
+    assert_eq!(world.store().health(creature), health);
     assert_eq!(world.perceived_changes, []);
 }
 
@@ -666,8 +672,8 @@ fn every_offer_costs_the_time_its_submission_charges() {
         let mut world = setup.start();
         for turn in 0..PRICED_TURNS {
             let actor = world.awaited();
-            let species = world.species(actor);
-            let perception = Perception::whole_map(&world, actor);
+            let species = world.store().species(actor);
+            let perception = Perception::whole_map(world.store(), actor);
             let offers = world.offers();
             for offer in &offers {
                 let choice = Choice {
@@ -677,7 +683,8 @@ fn every_offer_costs_the_time_its_submission_charges() {
                 // A handle of its own per offer, never installed: the
                 // preview consumes no draw of the world.
                 let mut draws = world.draws_of(actor);
-                let Ok(effects) = action::resolve(&world, &perception, actor, choice, &mut draws)
+                let Ok(effects) =
+                    action::resolve(world.store(), &perception, actor, choice, &mut draws)
                 else {
                     panic!("seed {seed}: {species:?} is refused its offer {offer:?}");
                 };
@@ -724,13 +731,13 @@ fn assert_bump(mut world: World, mover: EntityId, direction: Direction, target: 
         }],
         draws: None,
     });
-    assert_eq!(world.head(), (Time::ZERO, Entry::Turn(mover)));
-    let controller = world.species(mover);
+    assert_eq!(world.store().head(), (Time::ZERO, Entry::Turn(mover)));
+    let controller = world.store().species(mover);
 
-    let perception = Perception::whole_map(&world, mover);
+    let perception = Perception::whole_map(world.store(), mover);
     let mut draws = world.draws_of(mover);
     let Ok(effects) = action::resolve(
-        &world,
+        world.store(),
         &perception,
         mover,
         Choice {
@@ -818,7 +825,10 @@ fn create(
         }],
         draws: None,
     });
-    let entity = world.occupant(position).expect("the entity stands there");
+    let entity = world
+        .store()
+        .occupant(position)
+        .expect("the entity stands there");
     world.apply(Effects {
         in_order: alloc::vec![Effect::Damage { entity, health }],
         draws: None,
@@ -845,8 +855,8 @@ fn wait_of(world: &mut World, character: EntityId) -> Vec<PerceivedChange> {
 /// `entity` waits once, at its speed, its controller aside: the effects
 /// of the wait alone, applied (H3 to H5).
 fn heal_by_waiting(world: &mut World, entity: EntityId) {
-    let cost = Action::Wait.cost(world.speed(entity));
-    let effects = healing::waited(world, entity, cost);
+    let cost = Action::Wait.cost(world.store().speed(entity));
+    let effects = healing::waited(world.store(), entity, cost);
     world.apply(Effects {
         in_order: effects,
         draws: None,
@@ -892,19 +902,22 @@ fn a_creature_keeps_its_healing_numbers_through_a_change_of_disposition() {
         draws: None,
     });
     assert_eq!(
-        Perception::whole_map(&world, character).disposition(creature),
+        Perception::whole_map(world.store(), character).disposition(creature),
         Some(Disposition::Hostile)
     );
-    assert_eq!(world.healing_time(creature).get(), 1000);
-    assert_eq!(world.waiting_time(creature), 500);
+    assert_eq!(world.store().healing_time(creature).get(), 1000);
+    assert_eq!(world.store().waiting_time(creature), 500);
 
     for count in 21..40 {
         heal_by_waiting(&mut world, creature);
-        assert_eq!(world.health(creature), wounded, "wait {count}");
+        assert_eq!(world.store().health(creature), wounded, "wait {count}");
     }
     heal_by_waiting(&mut world, creature);
-    assert_eq!(world.health(creature), Health { current: 6, max: 6 });
-    assert_eq!(world.waiting_time(creature), 0);
+    assert_eq!(
+        world.store().health(creature),
+        Health { current: 6, max: 6 }
+    );
+    assert_eq!(world.store().waiting_time(creature), 0);
 }
 
 /// C10, C11: past zero, at 50, the character strikes the neutral creature
@@ -929,6 +942,7 @@ fn a_harm_past_zero_is_remembered_and_perceived_at_the_time_of_the_strike() {
 
     assert_eq!(
         world
+            .store()
             .own_state(creature)
             .memory_of_a_harm(Species::Character),
         Some(MemoryOfAHarm {
@@ -1041,7 +1055,7 @@ fn a_creature_created_hostile_has_a_healing_time_of_100() {
         east,
         Controller::Simulation,
     );
-    assert_eq!(world.healing_time(creature).get(), 100);
+    assert_eq!(world.store().healing_time(creature).get(), 100);
 }
 
 /// H2, H4: a neutral creature, created with the healing time of a
@@ -1066,11 +1080,14 @@ fn a_struck_creature_regains_a_hit_point_on_its_4th_wait() {
     });
     for count in 1..4 {
         heal_by_waiting(&mut world, creature);
-        assert_eq!(world.health(creature), wounded, "wait {count}");
+        assert_eq!(world.store().health(creature), wounded, "wait {count}");
     }
     heal_by_waiting(&mut world, creature);
-    assert_eq!(world.health(creature), Health { current: 6, max: 6 });
-    assert_eq!(world.waiting_time(creature), 0);
+    assert_eq!(
+        world.store().health(creature),
+        Health { current: 6, max: 6 }
+    );
+    assert_eq!(world.store().waiting_time(creature), 0);
 }
 
 /// H2, H7, H10: the turn of a character carries the healing time of its
@@ -1160,7 +1177,7 @@ fn a_character_created_with_a_healing_time_of_100_regains_a_hit_point_on_its_2nd
     let waited = ChangeKind::Act(Outcome::Waited);
 
     assert_eq!(wait_of(&mut world, character), [change(0, waited)]);
-    assert_eq!(world.waiting_time(character), 50);
+    assert_eq!(world.store().waiting_time(character), 50);
     assert_eq!(
         wait_of(&mut world, character),
         [
@@ -1175,10 +1192,10 @@ fn a_character_created_with_a_healing_time_of_100_regains_a_hit_point_on_its_2nd
             change(50, ChangeKind::Condition(Condition::Unhurt)),
         ]
     );
-    assert_eq!(world.waiting_time(character), 0);
+    assert_eq!(world.store().waiting_time(character), 0);
     // H5: at the maximum, the waiting time does not move.
     assert_eq!(wait_of(&mut world, character), [change(100, waited)]);
-    assert_eq!(world.waiting_time(character), 0);
+    assert_eq!(world.store().waiting_time(character), 0);
 }
 
 /// H4: a wait that reaches a healing time of 20 twice gives two hit
@@ -1217,7 +1234,7 @@ fn a_wait_that_reaches_the_healing_time_twice_gives_two_hit_points_as_one_change
             },
         ]
     );
-    assert_eq!(world.waiting_time(character), 10);
+    assert_eq!(world.store().waiting_time(character), 10);
 }
 
 /// H4, H5: a wait of 50 reaches a healing time of 20 twice, but only one
@@ -1256,9 +1273,12 @@ fn a_wait_that_reaches_the_maximum_keeps_less_than_the_healing_time() {
             change(ChangeKind::Condition(Condition::Unhurt)),
         ]
     );
-    assert_eq!(world.waiting_time(character), 10);
+    assert_eq!(world.store().waiting_time(character), 10);
     // H10: at the maximum, whatever the waiting time keeps.
-    assert_eq!(healing::time_to_full_hit_points(&world, character), 0);
+    assert_eq!(
+        healing::time_to_full_hit_points(world.store(), character),
+        0
+    );
 }
 
 /// The character `victim` at 1 hit point of 10, east of the awaited
@@ -1423,7 +1443,7 @@ fn the_changes_after_a_count_read_none_of_the_earlier_changes() {
     wait_until(&mut world, arrived_and_awaited);
     let stranger = world.awaited();
     world.apply(Effects {
-        in_order: death::effects(&world, stranger),
+        in_order: death::effects(world.store(), stranger),
         draws: None,
     });
 
