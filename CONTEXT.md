@@ -36,8 +36,9 @@ Seeded from the product decisions in `docs/plans/0000-methodology.md`.
 | Resume token | Identifies one controller of one world across connections. | |
 | Identity | The permanent, never-reused id of an entity. It outlives the entity's embodiment (ADR 0001). | |
 | Embodiment | The presence of an entity in a store, with its components. | |
-| Store | The world's tables that hold embodied entities and their components. Its layout is never observable. | |
-| Effect | One change a rule returns. Only `apply` writes effects to the store. | |
+| Store | The saved state of a world, without its seed, and the fields derivable from it. It holds the embodied entities with their components, and every other saved field. Today, one store per world. A rule reads it; only `apply` writes it. Its layout is never observable. | |
+| Effect | One change a rule returns. Only `apply` writes effects: to the store and to the perceived changes. | |
+| Rule | A function that returns effects, or a refusal. It reads the store and holds no world. An action rule also reads the perception of its actor and draws through the handle the world lends it (ADR 0008). | |
 | Total lookup | A lookup by id that returns "embodied here" or "issued but not embodied here", never a bare absence. | |
 | Combat | The system of attacks between entities. | |
 | Attack | An action that strikes an adjacent entity: it hits or it misses. A character's move into a tile held by a creature it perceives as hostile is an attack on that creature. | |
