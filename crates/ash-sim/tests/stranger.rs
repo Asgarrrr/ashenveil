@@ -331,13 +331,13 @@ fn each_stranger_of_a_chain_perceives_from_its_own_arrival_to_its_own_death() {
 #[test]
 fn the_changes_of_a_character_after_a_count_end_its_own_and_read_only_the_later_ones() {
     let start = || {
-        let mut world = World::new(0, Speed::new(1));
+        let mut world = Setup::new(0, Speed::new(1));
         let victim = world.create_entity(
             Species::Character.parameters(),
             at(2, 1),
             Controller::Player,
         );
-        (world, victim)
+        (world.start(), victim)
     };
     let (mut world, victim) = start();
     let striker = world.awaited();
