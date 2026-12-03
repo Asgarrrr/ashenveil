@@ -17,7 +17,6 @@ use ash_protocol::message::{
     PerceivedChange, PerceivedCorpse, PerceivedEntity, PerceivedHealth, ResumeToken, ServerMessage,
     Snapshot,
 };
-use ash_sim::action::Action as SimAction;
 use ash_sim::perception::{
     ChangeKind as SimKind, Outcome as SimOutcome, PerceivedHealth as SimHealth,
 };
@@ -28,6 +27,7 @@ use connection::{Socket, send};
 use message::receive;
 use perceived_changes::changes_since;
 use server::start_server;
+use strike_or_chase::strike_or_chase;
 use turn::receive_turn;
 
 #[path = "websocket/action.rs"]
@@ -36,6 +36,8 @@ mod action;
 mod awaited;
 #[path = "websocket/change.rs"]
 mod change;
+#[path = "websocket/chase.rs"]
+mod chase;
 #[path = "websocket/connection.rs"]
 mod connection;
 #[path = "websocket/message.rs"]
@@ -44,6 +46,8 @@ mod message;
 mod perceived_changes;
 #[path = "websocket/server.rs"]
 mod server;
+#[path = "websocket/strike_or_chase.rs"]
+mod strike_or_chase;
 #[path = "websocket/token.rs"]
 mod token;
 #[path = "websocket/turn.rs"]
@@ -88,38 +92,6 @@ fn token() -> ResumeToken {
 fn connect(address: SocketAddr, token: ResumeToken, received: usize) -> Socket {
     let received = u64::try_from(received).expect("a small count");
     connection::connect(address, token, received)
-}
-
-/// The attack `world` offers toward `target`, if any; otherwise the offered
-/// move that brings `from` closest to `target`. A wait when no move is
-/// offered.
-fn strike_or_chase(world: &World, from: TilePosition, target: TilePosition) -> SimAction {
-    let distance = |position: TilePosition| {
-        position
-            .x
-            .abs_diff(target.x)
-            .max(position.y.abs_diff(target.y))
-    };
-    let toward = |direction| from.step(direction) == target;
-    let actions: Vec<SimAction> = world
-        .offers()
-        .into_iter()
-        .map(|offer| offer.action)
-        .collect();
-    actions
-        .iter()
-        .copied()
-        .find(|action| matches!(action, SimAction::Attack(direction) if toward(*direction)))
-        .unwrap_or_else(|| {
-            actions
-                .iter()
-                .filter_map(|action| match action {
-                    SimAction::Move(direction) => Some(*direction),
-                    SimAction::Wait | SimAction::Attack(_) => None,
-                })
-                .min_by_key(|&direction| distance(from.step(direction)))
-                .map_or(SimAction::Wait, SimAction::Move)
-        })
 }
 
 /// A9: the hit points of `character` on `replay`, as its own snapshot shows

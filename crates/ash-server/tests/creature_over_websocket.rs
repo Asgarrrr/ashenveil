@@ -15,11 +15,11 @@ use ash_protocol::message::{
     Action, ChangeKind, ClientMessage, Disposition, Outcome, PerceivedChange, PerceivedEntity,
     PerceivedHealth, ResumeToken, ServerMessage, Snapshot,
 };
-use ash_sim::action::Action as SimAction;
 use ash_sim::perception::{ChangeKind as SimKind, Outcome as SimOutcome};
 use ash_sim::world::World;
 
 use change_parts::change_parts;
+use chase::chase;
 use connection::{Socket, send};
 use message::receive;
 use server::start_server;
@@ -31,6 +31,8 @@ mod action;
 mod change;
 #[path = "websocket/change_parts.rs"]
 mod change_parts;
+#[path = "websocket/chase.rs"]
+mod chase;
 #[path = "websocket/connection.rs"]
 mod connection;
 #[path = "websocket/disposition.rs"]
@@ -60,9 +62,9 @@ fn token() -> ResumeToken {
 }
 
 /// The play of the test on the skeleton world of `seed`, the chase: the
-/// character takes the offered action that brings it closest to the
-/// neutral creature. Returns the commands up to the bump that the token
-/// asks for; `None` on a world where the play fails.
+/// character takes `chase` of the neutral creature, a move onto its tile
+/// once adjacent, which bumps. Returns the commands up to the bump that
+/// the token asks for; `None` on a world where the play fails.
 fn play(seed: u64) -> Option<Vec<Action>> {
     let mut world = World::skeleton(seed);
     let character = world.awaited();
@@ -106,26 +108,6 @@ fn changes_since(world: &World, seen: usize) -> Vec<PerceivedChange> {
         .copied()
         .map(change::to_wire)
         .collect()
-}
-
-/// The action `world` offers that brings `from` closest to `target`: a move
-/// onto it once adjacent, which bumps.
-fn chase(world: &World, from: TilePosition, target: TilePosition) -> SimAction {
-    let distance = |position: TilePosition| {
-        position
-            .x
-            .abs_diff(target.x)
-            .max(position.y.abs_diff(target.y))
-    };
-    world
-        .offers()
-        .into_iter()
-        .map(|offer| offer.action)
-        .min_by_key(|action| match action {
-            SimAction::Move(direction) => distance(from.step(*direction)),
-            SimAction::Wait | SimAction::Attack(_) => distance(from),
-        })
-        .unwrap_or(SimAction::Wait)
 }
 
 /// The turn `message` is. It must be the character's, at the character's

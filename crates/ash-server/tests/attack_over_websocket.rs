@@ -9,11 +9,10 @@
 use std::net::SocketAddr;
 
 use ash_core::entity::EntityId;
-use ash_core::tile::{Direction, TilePosition};
+use ash_core::tile::Direction;
 use ash_protocol::message::{
     Action, ClientMessage, Offer, Outcome, PerceivedChange, ResumeToken, ServerMessage,
 };
-use ash_sim::action::Action as SimAction;
 use ash_sim::perception::{ChangeKind as SimKind, Outcome as SimOutcome};
 use ash_sim::world::World;
 
@@ -23,6 +22,7 @@ use message::receive;
 use perceived_changes::changes_since;
 use server::start_server;
 use standing::standing;
+use strike_or_chase::strike_or_chase;
 use turn::receive_turn;
 
 #[path = "websocket/action.rs"]
@@ -31,6 +31,8 @@ mod action;
 mod change;
 #[path = "websocket/change_parts.rs"]
 mod change_parts;
+#[path = "websocket/chase.rs"]
+mod chase;
 #[path = "websocket/connection.rs"]
 mod connection;
 #[path = "websocket/message.rs"]
@@ -41,6 +43,8 @@ mod perceived_changes;
 mod server;
 #[path = "websocket/standing.rs"]
 mod standing;
+#[path = "websocket/strike_or_chase.rs"]
+mod strike_or_chase;
 #[path = "websocket/token.rs"]
 mod token;
 #[path = "websocket/turn.rs"]
@@ -100,35 +104,6 @@ fn connect(address: SocketAddr, token: ResumeToken) -> Socket {
     connection::connect(address, token, 0)
 }
 
-/// The attack `world` offers toward `target`, if any; otherwise the offered
-/// move that brings `from` closest to `target`.
-fn strike_or_chase(world: &World, from: TilePosition, target: TilePosition) -> SimAction {
-    let distance = |position: TilePosition| {
-        position
-            .x
-            .abs_diff(target.x)
-            .max(position.y.abs_diff(target.y))
-    };
-    let actions: Vec<SimAction> = world
-        .offers()
-        .into_iter()
-        .map(|offer| offer.action)
-        .collect();
-    actions
-        .iter()
-        .copied()
-        .find(
-            |action| matches!(action, SimAction::Attack(direction) if from.step(*direction) == target),
-        )
-        .or_else(|| {
-            actions.iter().copied().min_by_key(|action| match action {
-                SimAction::Move(direction) => distance(from.step(*direction)),
-                SimAction::Wait | SimAction::Attack(_) => distance(from),
-            })
-        })
-        .unwrap_or(SimAction::Wait)
-}
-
 /// A12: everything an offer says. The pattern names every field, so odds
 /// beside the cost fail to compile here.
 fn offer_parts(offer: &Offer) -> (Action, u64) {
@@ -163,6 +138,8 @@ fn the_client_perceives_its_strikes_as_hits_and_misses() {
     assert_eq!(receive(&mut socket), Some(ServerMessage::Refused));
 
     let mut received: Vec<PerceivedChange> = Vec::new();
+    // The outcomes of the character's own acts in the replies to its attacks.
+    let mut struck_by_attacks: Vec<Outcome> = Vec::new();
     for action in commands {
         // R9, R14: the turn is the character's, offering what the
         // simulation offers, an attack for 100 next to the creature (A5).
@@ -198,6 +175,15 @@ fn the_client_perceives_its_strikes_as_hits_and_misses() {
         // R17: the changes since the command carry their outcomes.
         let (changes, then) = receive_turn(&mut socket);
         assert_eq!(changes, changes_since(&replay, character, seen));
+        if matches!(action, Action::Attack(_)) {
+            struck_by_attacks.extend(
+                changes
+                    .iter()
+                    .map(change_parts)
+                    .filter(|&(entity, _)| entity == character)
+                    .filter_map(|(_, outcome)| outcome),
+            );
+        }
         received.extend(changes);
         next = then;
     }
@@ -221,5 +207,12 @@ fn the_client_perceives_its_strikes_as_hits_and_misses() {
             .iter()
             .all(|&strike| strike == Outcome::Hit(creature) || strike == Outcome::Missed(creature)),
         "{strikes:?}"
+    );
+    // A3: the character strikes on purpose. Its attacks alone show the
+    // client a hit and a miss, not its moves into the creature (A1).
+    assert!(
+        struck_by_attacks.contains(&Outcome::Hit(creature))
+            && struck_by_attacks.contains(&Outcome::Missed(creature)),
+        "{struck_by_attacks:?}"
     );
 }

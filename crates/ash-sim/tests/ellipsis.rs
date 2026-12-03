@@ -33,6 +33,8 @@ use ash_sim::world::{Setup, World};
 mod act;
 #[path = "perception/change.rs"]
 mod change;
+#[path = "chase/chase.rs"]
+mod chase;
 #[path = "perception/deaths.rs"]
 mod deaths;
 #[path = "chase/move_toward.rs"]
