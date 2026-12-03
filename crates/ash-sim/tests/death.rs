@@ -707,9 +707,10 @@ fn the_tile_of_the_dead_creature_is_free() {
 #[test]
 fn an_entity_created_after_a_death_gets_an_id_never_issued_before() {
     let [seed] = ambush_seeds();
-    // F2: the dead creature is the last entity created, then not the last.
-    // A count of the entities would give the id of the dead creature, then
-    // the id of the third character.
+    // F2: the entity created after the death is the stranger of the first
+    // character (D6), which the second kills after the creature. A count of
+    // the entities at its arrival would give the id of the second
+    // character, then, with the third, the id of the dead creature.
     for with_third in [false, true] {
         let (mut world, cast) = ambush(seed, Action::Attack(Direction::West), with_third);
         let living: Vec<EntityId> = [cast.first, cast.second]
@@ -718,43 +719,60 @@ fn an_entity_created_after_a_death_gets_an_id_never_issued_before() {
             .collect();
         assert_eq!(embodied(&world), living);
 
-        // The newcomer stands where the creature died.
-        let neutral = Species::NeutralCreature.parameters();
-        let newcomer = world.create_entity(neutral, at(2, 1), Controller::Simulation);
-        let another = world.create_entity(neutral, at(6, 1), Controller::Simulation);
+        // The second character steps onto the tile of the dead creature,
+        // then strikes the first until it dies; the others wait.
+        let mut turns = 0;
+        while world.stranger_of(cast.first).is_none() {
+            assert!(
+                turns < HUNT_TURNS,
+                "third {with_third}: no stranger after {HUNT_TURNS} turns"
+            );
+            turns += 1;
+            let action = match world.awaited() {
+                second if second == cast.second && world.is_embodied(cast.first) => {
+                    if world.position(second) == at(2, 1) {
+                        Action::Attack(Direction::West)
+                    } else {
+                        Action::Move(Direction::West)
+                    }
+                }
+                _ => Action::Wait,
+            };
+            assert_eq!(world.submit(action), Ok(()), "{action:?}");
+        }
+        let stranger = world.stranger_of(cast.first).expect("the stranger arrived");
 
         let mut issued = living.clone();
-        issued.extend([cast.creature, newcomer, another]);
+        issued.extend([cast.creature, stranger]);
         for (index, id) in issued.iter().enumerate() {
             assert!(
                 !issued[..index].contains(id),
                 "third {with_third}: {id:?} is issued twice in {issued:?}"
             );
         }
-        let mut perceived = living;
-        perceived.extend([newcomer, another]);
+        let mut perceived: Vec<EntityId> = [cast.second].into_iter().chain(cast.third).collect();
+        perceived.push(stranger);
         assert_eq!(embodied(&world), perceived);
-        assert_eq!(standing(&world, newcomer), Some(at(2, 1)));
+        // D8: it stands where the first character started and died.
+        assert_eq!(standing(&world, stranger), Some(at(1, 1)));
 
-        // The newcomers take their turns: the world runs past the entry of
-        // the dead creature, to them.
-        let mut turns = 0;
-        while world.clock().units() < 200 {
+        // The stranger takes its turns: the world runs past the entry of
+        // the dead creature, to it.
+        while world.awaited() != stranger {
             assert!(
                 turns < HUNT_TURNS,
-                "the clock is below 200 after {HUNT_TURNS} turns"
+                "third {with_third}: {stranger:?} never awaited"
             );
             turns += 1;
             assert_eq!(world.submit(Action::Wait), Ok(()));
         }
-        for creature in [newcomer, another] {
-            assert!(
-                world.perceived_changes().iter().any(|change| {
-                    change.entity == creature && matches!(change.kind, ChangeKind::Act(_))
-                }),
-                "third {with_third}: {creature:?} never acts"
-            );
-        }
+        assert_eq!(world.submit(Action::Wait), Ok(()));
+        assert!(
+            world.perceived_changes().iter().any(|change| {
+                change.entity == stranger && matches!(change.kind, ChangeKind::Act(_))
+            }),
+            "third {with_third}: {stranger:?} never acts"
+        );
         // The dead creature is named by the two hits, the change of
         // condition after the first (A10) and the death, then never again.
         assert!(

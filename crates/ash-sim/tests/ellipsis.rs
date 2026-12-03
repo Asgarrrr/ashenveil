@@ -468,6 +468,12 @@ struct Duel {
 const DIED: u64 = 300;
 
 fn duel() -> Duel {
+    duel_with(|_| ()).0
+}
+
+/// The duel, on a world where `extras` creates more entities after the
+/// striker, before the first turn.
+fn duel_with<T>(extras: impl Fn(&mut World) -> T) -> (Duel, T) {
     let cast = |seed| {
         let mut world = World::new(seed, Speed::new(1));
         let victim = world.awaited();
@@ -476,10 +482,11 @@ fn duel() -> Duel {
             at(2, 1),
             Controller::Player,
         );
-        (world, victim, striker)
+        let extra = extras(&mut world);
+        (world, victim, striker, extra)
     };
-    let (_, _, striker) = cast(0);
-    let (mut world, victim, striker) = cast(seed_where(|seed| {
+    let (_, _, striker, _) = cast(0);
+    let (mut world, victim, striker, extra) = cast(seed_where(|seed| {
         (0..4).all(|index| strikes(seed, striker, index))
     }));
     play(
@@ -494,11 +501,14 @@ fn duel() -> Duel {
         |world| !world.is_embodied(victim),
     );
     assert_eq!(death_time(&world, victim), DIED);
-    Duel {
-        world,
-        victim,
-        striker,
-    }
+    (
+        Duel {
+            world,
+            victim,
+            striker,
+        },
+        extra,
+    )
 }
 
 #[test]
@@ -619,28 +629,22 @@ fn the_tile_of_the_arrival_is_chosen_at_the_arrival_not_at_the_death() {
 
 #[test]
 fn a_stranger_recognizes_no_corpse_of_a_death_during_the_ellipsis() {
-    let Duel {
-        mut world,
-        victim,
-        striker,
-    } = duel();
-    // Two neutral creatures, created after the death, at speed 1. The
+    // Two neutral creatures at speed 1, which live through the death. The
     // striker hunts the first during the ellipsis, the second after the
     // arrival.
-    let early = world.create_entity(
-        Species::NeutralCreature
-            .parameters()
-            .with_speed(Speed::new(1)),
-        at(7, 1),
-        Controller::Simulation,
-    );
-    let late = world.create_entity(
-        Species::NeutralCreature
-            .parameters()
-            .with_speed(Speed::new(1)),
-        at(7, 4),
-        Controller::Simulation,
-    );
+    let neutral = Species::NeutralCreature
+        .parameters()
+        .with_speed(Speed::new(1));
+    let (
+        Duel {
+            mut world,
+            victim,
+            striker,
+        },
+        [early, late],
+    ) = duel_with(|world| {
+        [at(7, 1), at(7, 4)].map(|tile| world.create_entity(neutral, tile, Controller::Simulation))
+    });
     let hunter = |target| {
         move |world: &World| {
             if world.awaited() == striker {
