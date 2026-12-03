@@ -19,6 +19,7 @@ use crate::perception::{
     Perception, Snapshot, Turn,
 };
 use crate::scheduler::{Entry, Scheduler};
+use crate::sense;
 use crate::species::{Parameters, Species};
 
 mod draws;
@@ -263,7 +264,7 @@ impl World {
     /// The offers of `entity`: the actions the rules allow it, with their
     /// costs (R9, R14).
     fn offers_of(&self, entity: EntityId) -> Vec<Offer> {
-        let perception = Perception::whole_map(self.store(), entity);
+        let perception = Perception::of(self.store(), entity);
         action::offered(&perception, entity)
             .map(|action| Offer {
                 action,
@@ -272,21 +273,21 @@ impl World {
             .collect()
     }
 
-    /// R16: the whole map, every entity and every corpse as `character`
-    /// perceives them, stamped with the clock. Hit points for `character`
+    /// R16: the whole map, every entity it senses and every corpse as
+    /// `character` perceives them, stamped with the clock. A character
+    /// senses every entity (C17). Hit points for `character`
     /// alone (A9); a position, a disposition and a condition for the
     /// others: no speed, cost, next turn or hit points (R18).
     pub fn snapshot(&self, character: EntityId) -> Snapshot {
         // Read first: a `character` that is not embodied crashes here (F3),
         // instead of leaving a snapshot with no hit points.
         let Health { current, max } = self.store().health(character);
-        let perception = Perception::whole_map(self.store(), character);
+        let perception = Perception::of(self.store(), character);
         Snapshot {
             time: self.clock(),
             width: self.store().terrain_width(),
             terrain: self.store().terrain().to_vec(),
-            entities: self
-                .store()
+            entities: perception
                 .entities()
                 .map(|entity| PerceivedEntity {
                     entity,
@@ -368,7 +369,7 @@ impl World {
             intention: None,
         };
         self.take_turn(actor, |world, draws| {
-            let perception = Perception::whole_map(world.store(), actor);
+            let perception = Perception::of(world.store(), actor);
             action::resolve(world.store(), &perception, actor, choice, draws)
         })?;
         // Controller input, not world state (F6): replay evidence only.
@@ -448,8 +449,8 @@ impl World {
     /// C14: whether the straight line between `from` and `to`, two tiles of
     /// the map, crosses no wall, at any reach. The same in both directions.
     /// Test evidence of the sight of a creature.
-    pub fn in_sight(&self, _from: TilePosition, _to: TilePosition) -> bool {
-        true
+    pub fn in_sight(&self, from: TilePosition, to: TilePosition) -> bool {
+        sense::in_sight(self.store().map(), from, to)
     }
 
     /// The count of draws `subject` consumed for `purpose`, its next index:
@@ -510,7 +511,7 @@ impl World {
                         // One handle for the turn: the choice and the
                         // resolution draw from the same counts.
                         let turn = self.take_turn(entity, |world, draws| {
-                            let perception = Perception::whole_map(world.store(), entity);
+                            let perception = Perception::of(world.store(), entity);
                             let choice = controller::choose(
                                 &perception,
                                 &world.store().own_state(entity),
@@ -600,6 +601,7 @@ impl World {
                 Effect::Intend { entity, intention } => {
                     self.entity_mut(entity).intention = intention;
                 }
+                Effect::Believe { entity, belief } => self.entity_mut(entity).belief = belief,
                 Effect::Remove { entity } => {
                     let row = self.store.row(entity);
                     self.store.entities.remove(row);
@@ -633,6 +635,7 @@ impl World {
                             waiting_time: 0,
                             memories: Vec::new(),
                             intention: None,
+                            belief: None,
                         },
                         now,
                     );
@@ -654,6 +657,7 @@ impl World {
                             waiting_time: 0,
                             memories: Vec::new(),
                             intention: None,
+                            belief: None,
                         },
                         time,
                     );

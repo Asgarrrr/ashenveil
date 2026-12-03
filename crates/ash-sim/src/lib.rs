@@ -12,6 +12,7 @@
 extern crate alloc;
 
 pub mod action;
+mod belief;
 pub mod combat;
 pub mod controller;
 pub mod death;
@@ -24,5 +25,6 @@ mod own_state;
 pub mod perception;
 pub mod regard;
 pub mod scheduler;
+mod sense;
 pub mod species;
 pub mod world;

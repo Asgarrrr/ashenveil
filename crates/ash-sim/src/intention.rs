@@ -49,14 +49,12 @@ impl Distance {
     }
 }
 
-/// C25 to C28, C31, C32: the turn of the drive that answers a threat. The
-/// intention ends when its target died or passed the exit value of the
-/// critical distance; the creature then chooses again, by the enter value.
-/// A sensed threat at the enter value or less sets an intention to attack
-/// the nearest; among equals a draw for the purpose target picks. With its
-/// intention, the creature attacks its target when it can, or takes one
-/// step along a shortest path to it. `None` with no intention: the drive is
-/// not active. An entity with no critical distance never forms one (C37).
+/// C18 to C20, C25 to C28, C31, C32: the turn of the drive that answers a
+/// threat. A held intention ends as `pursued` says; the creature then
+/// chooses again, by the enter value. A sensed threat at the enter value or
+/// less sets an intention to attack the nearest; among equals a draw for
+/// the purpose target picks. `None` with no intention: the drive is not
+/// active. An entity with no critical distance never forms one (C37).
 pub(crate) fn answer_a_threat(
     perception: &Perception<'_>,
     own_state: &OwnState<'_>,
@@ -64,16 +62,20 @@ pub(crate) fn answer_a_threat(
     offers: &[Offer],
 ) -> Option<Choice> {
     let critical = own_state.critical_distance()?;
-    let kept = own_state
-        .intention()
-        .filter(|intention| perception.perceives(intention.target))
-        .and_then(|intention| {
-            let action = act_on(perception, draws, offers, intention.target, critical.exit)?;
-            Some(Choice {
-                action,
-                intention: Some(intention),
-            })
-        });
+    let kept = own_state.intention().and_then(|intention| {
+        let action = pursued(
+            perception,
+            own_state,
+            draws,
+            offers,
+            intention,
+            critical.exit,
+        )?;
+        Some(Choice {
+            action,
+            intention: Some(intention),
+        })
+    });
     if kept.is_some() {
         return kept;
     }
@@ -92,6 +94,39 @@ pub(crate) fn answer_a_threat(
             began: perception.time(),
         }),
     })
+}
+
+/// C18 to C20, C23, C31: the act of the viewer on its held `intention`, or
+/// `None` when the intention ends. It ends when the target died within its
+/// senses, or when its belief is older than its patience: a target that
+/// died or left out of its senses is lost that way. A sensed target is
+/// pursued in the critical zone at `exit`. Out of its senses, the viewer
+/// takes one step to the believed tile while that tile stands in the zone;
+/// on that tile it searches, as the roam chooses. A pursuit never reads
+/// the true position of a target the viewer does not sense.
+fn pursued(
+    perception: &Perception<'_>,
+    own_state: &OwnState<'_>,
+    draws: &mut Draws,
+    offers: &[Offer],
+    intention: Intention,
+    exit: u32,
+) -> Option<Action> {
+    let viewer = perception.viewer();
+    let (Some(belief), Some(patience)) = (own_state.belief(), own_state.patience()) else {
+        ash_core::invariant!("{viewer:?} holds an intention with no belief or no patience")
+    };
+    if belief.target_died || belief.is_older_than(patience, perception.time()) {
+        return None;
+    }
+    let target = intention.target;
+    if perception.perceives(target) {
+        return act_on(perception, draws, offers, target, exit);
+    }
+    if perception.position(viewer) == belief.tile {
+        return Some(drive::roam(draws, offers));
+    }
+    step_toward(perception, draws, offers, belief.tile, exit)
 }
 
 /// C25, C27: the sensed threat nearest to the viewer in its critical zone
@@ -151,23 +186,13 @@ fn attack_on(perception: &Perception<'_>, offers: &[Offer], target: EntityId) ->
     })
 }
 
-/// C23, C25: the act of the viewer on `target` while it stands in the
-/// critical zone at `value`: the offered attack on it, or one offered move
-/// along a shortest path to it, entities ignored. A draw for the purpose
-/// step picks among several moves. `None` when `target` stands outside the
-/// zone: nothing is drawn. A target the viewer can attack is adjacent, one
-/// move away (A3). An intention forms only toward a target at 1 move or
-/// more within the enter value, so `value` is at least 1 and the attack
-/// needs no walk.
-///
-/// Moves are symmetric (R11), so the moves counted from the target's tile
-/// are those to it. One walk, which stops at `value` moves, gives the count
-/// of the viewer and of every tile next to it that is one move nearer: a
-/// turn of pursuit walks the tiles within `value` moves of the target, not
-/// the map. With no attack offered the count of the viewer is at least 1,
-/// and the first move of a shortest path is always offered, a bump
-/// included. So a turn in the zone with no step crashes through
-/// `invariant!`.
+/// C23, C25: the act of the viewer on `target`, which it senses, while it
+/// stands in the critical zone at `value`: the offered attack on it, or
+/// `step_toward` its tile. `None` when `target` stands outside the zone:
+/// nothing is drawn. A target the viewer can attack is adjacent, one move
+/// away (A3). An intention forms only toward a target at 1 move or more
+/// within the enter value, so `value` is at least 1 and the attack needs no
+/// walk.
 fn act_on(
     perception: &Perception<'_>,
     draws: &mut Draws,
@@ -178,11 +203,37 @@ fn act_on(
     if let Some(attack) = attack_on(perception, offers, target) {
         return Some(attack);
     }
+    step_toward(
+        perception,
+        draws,
+        offers,
+        perception.position(target),
+        value,
+    )
+}
+
+/// C23, C25: one offered move of the viewer along a shortest path to
+/// `tile`, entities ignored, while `tile` stands at `value` moves or fewer.
+/// A draw for the purpose step picks among several moves. `None` when
+/// `tile` stands farther: nothing is drawn.
+///
+/// Moves are symmetric (R11), so the moves counted from `tile` are those to
+/// it. One walk, which stops at `value` moves, gives the count of the
+/// viewer and of every tile next to it that is one move nearer: a turn of
+/// pursuit walks the tiles within `value` moves of `tile`, not the map. The
+/// viewer never stands on `tile`, and the first move of a shortest path is
+/// always offered, a bump included. So a turn in the zone with no step
+/// crashes through `invariant!`.
+fn step_toward(
+    perception: &Perception<'_>,
+    draws: &mut Draws,
+    offers: &[Offer],
+    tile: TilePosition,
+    value: u32,
+) -> Option<Action> {
     let viewer = perception.viewer();
     let from = perception.position(viewer);
-    let toward = perception
-        .map()
-        .moves_within(perception.position(target), value);
+    let toward = perception.map().moves_within(tile, value);
     let closer = moves_to(&toward, from)?.checked_sub(1);
     let steps = offers.iter().map(|offer| offer.action).filter(|&action| {
         matches!(action, Action::Move(direction)
@@ -190,7 +241,7 @@ fn act_on(
     });
     match drive::pick_evenly(draws, Purpose::Step, steps) {
         Some(step) => Some(step),
-        None => ash_core::invariant!("{viewer:?} has no step toward {target:?}"),
+        None => ash_core::invariant!("{viewer:?} has no step toward {tile:?}"),
     }
 }
 

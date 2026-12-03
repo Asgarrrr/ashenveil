@@ -1,6 +1,7 @@
 //! The own state of an entity: what it knows of itself, and the parameters
 //! that apply to it (C39, ADR 0007).
 
+use crate::belief::Belief;
 use crate::drive::Drive;
 use crate::intention::{Distance, Intention};
 use crate::regard::{self, MemoryOfAHarm, Regard};
@@ -13,20 +14,23 @@ pub(crate) struct OwnState<'e> {
     parameters: &'e Parameters,
     memories: &'e [MemoryOfAHarm],
     intention: Option<Intention>,
+    belief: Option<Belief>,
 }
 
 impl<'e> OwnState<'e> {
     /// The view of the entity with `parameters`, which holds `memories` and
-    /// `intention`.
+    /// `intention` and `belief`.
     pub(crate) fn new(
         parameters: &'e Parameters,
         memories: &'e [MemoryOfAHarm],
         intention: Option<Intention>,
+        belief: Option<Belief>,
     ) -> Self {
         Self {
             parameters,
             memories,
             intention,
+            belief,
         }
     }
 
@@ -53,6 +57,17 @@ impl<'e> OwnState<'e> {
     /// C4: the intention the entity holds, written by its last choice.
     pub(crate) fn intention(&self) -> Option<Intention> {
         self.intention
+    }
+
+    /// C18: the belief about the target of its intention, written by the
+    /// rules (C39).
+    pub(crate) fn belief(&self) -> Option<Belief> {
+        self.belief
+    }
+
+    /// C20: its patience. `None` for a character (C37).
+    pub(crate) fn patience(&self) -> Option<u64> {
+        self.parameters.patience
     }
 
     /// C11: the memory of a harm by `species`, when the entity holds one.

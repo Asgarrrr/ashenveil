@@ -673,7 +673,7 @@ fn every_offer_costs_the_time_its_submission_charges() {
         for turn in 0..PRICED_TURNS {
             let actor = world.awaited();
             let species = world.store().species(actor);
-            let perception = Perception::whole_map(world.store(), actor);
+            let perception = Perception::of(world.store(), actor);
             let offers = world.offers();
             for offer in &offers {
                 let choice = Choice {
@@ -734,7 +734,7 @@ fn assert_bump(mut world: World, mover: EntityId, direction: Direction, target: 
     assert_eq!(world.store().head(), (Time::ZERO, Entry::Turn(mover)));
     let controller = world.store().species(mover);
 
-    let perception = Perception::whole_map(world.store(), mover);
+    let perception = Perception::of(world.store(), mover);
     let mut draws = world.draws_of(mover);
     let Ok(effects) = action::resolve(
         world.store(),
@@ -832,7 +832,7 @@ fn the_move_of_a_creature_into_a_creature_hostile_toward_it_is_a_bump() {
             draws: None,
         });
         assert_eq!(
-            Perception::whole_map(world.store(), mover).disposition(target),
+            Perception::of(world.store(), mover).disposition(target),
             Some(Disposition::Hostile),
             "{species:?}"
         );
@@ -935,7 +935,7 @@ fn a_creature_keeps_its_healing_numbers_through_a_change_of_disposition() {
         draws: None,
     });
     assert_eq!(
-        Perception::whole_map(world.store(), character).disposition(creature),
+        Perception::of(world.store(), character).disposition(creature),
         Some(Disposition::Hostile)
     );
     assert_eq!(world.store().healing_time(creature).get(), 1000);

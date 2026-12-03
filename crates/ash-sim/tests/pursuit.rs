@@ -200,33 +200,34 @@ fn the_being_hostile_by_nature_turns_hostile_when_the_character_steps_from_7_mov
 
 #[test]
 fn its_steps_follow_a_shortest_path_around_a_wall() {
-    // The wall at x 8 stands between the creature in the hall and the
-    // character in the old room, 2 tiles apart. The shortest way passes the
-    // door at (8, 4): 6 moves, so 5 steps reach (7, 3), next to the
-    // character.
+    // The creature in the hall at (9, 5) sees the character in the old room
+    // at (7, 3), 2 tiles away, through the door at (8, 4) (C14, spec 0005,
+    // S5). The walls at (8, 3), (8, 5) and (7, 5) bar the diagonals: the
+    // shortest way passes (9, 4), the door and (7, 4), 4 moves, so 3 steps
+    // reach (7, 4), next to the character.
     for seed in ANY_SEEDS {
         let (mut world, character, creature) = one_character(
             seed,
-            (at(7, 2), Speed::new(1)),
+            (at(7, 3), Speed::new(1)),
             Species::BeingHostileByNature,
-            at(9, 2),
+            at(9, 5),
         );
 
         play(
             &mut world,
             |_, _| Action::Wait,
-            |world| outcomes_of(world, creature).len() >= 6,
+            |world| outcomes_of(world, creature).len() >= 4,
         );
 
         let outcomes = outcomes_of(&world, creature);
         assert!(
-            outcomes[..5]
+            outcomes[..3]
                 .iter()
                 .all(|outcome| matches!(outcome, Outcome::Stepped(_))),
             "seed {seed}: {outcomes:?}"
         );
-        assert!(attacks(outcomes[5], character), "seed {seed}: {outcomes:?}");
-        assert_eq!(world.position(creature), at(7, 3), "seed {seed}");
+        assert!(attacks(outcomes[3], character), "seed {seed}: {outcomes:?}");
+        assert_eq!(world.position(creature), at(7, 4), "seed {seed}");
     }
 }
 
@@ -281,6 +282,21 @@ fn adjacent_it_attacks_and_a_character_that_flees_in_a_straight_line_at_speed_1_
     }
 }
 
+/// The world of `outrun`: the watcher, a character at speed 2 on (10, 6),
+/// and a being hostile by nature on (9, 6). The creature sees farther than
+/// its species, 20 tiles, so the character stays in its sight beyond its
+/// exit value of 8 moves (C2, C14, spec 0005, S5).
+fn outrun_world(seed: u64) -> (World, EntityId, EntityId) {
+    let mut world = Setup::new(seed, Speed::new(1));
+    let fast = Species::Character.parameters().with_speed(Speed::new(2));
+    let character = world.create_entity(fast, at(10, 6), Controller::Player);
+    let far_sighted = Species::BeingHostileByNature
+        .parameters()
+        .with_sight_reach(20);
+    let creature = world.create_entity(far_sighted, at(9, 6), Controller::Simulation);
+    (world.start(), character, creature)
+}
+
 /// The run of `seed` in which a character at speed 2 flees east along row
 /// 6 from a being hostile by nature at speed 1, until the creature's turn
 /// at 800.
@@ -290,12 +306,7 @@ fn adjacent_it_attacks_and_a_character_that_flees_in_a_straight_line_at_speed_1_
 /// moves, and the creature one, since the last turn. So the creature
 /// chooses at 7 moves at 600, at 8 at 700 and at 9 at 800.
 fn outrun(seed: u64) -> (World, EntityId, EntityId) {
-    let (mut world, character, creature) = one_character(
-        seed,
-        (at(10, 6), Speed::new(2)),
-        Species::BeingHostileByNature,
-        at(9, 6),
-    );
+    let (mut world, character, creature) = outrun_world(seed);
     play(&mut world, flees_east(character), |world| {
         outcomes_of(world, creature).len() >= 9
     });
@@ -659,12 +670,7 @@ fn the_run_replays_identically() {
             "seed {seed}"
         );
 
-        let (mut replay, ..) = one_character(
-            seed,
-            (at(10, 6), Speed::new(2)),
-            Species::BeingHostileByNature,
-            at(9, 6),
-        );
+        let (mut replay, ..) = outrun_world(seed);
         for &action in world.command_log() {
             assert_eq!(replay.submit(action), Ok(()), "seed {seed}: {action:?}");
         }

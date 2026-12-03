@@ -10,6 +10,7 @@ use ash_core::entity::{EntityId, EntityIds, Speed};
 use ash_core::tile::{Terrain, TilePosition};
 use ash_core::time::Time;
 
+use crate::belief::Belief;
 use crate::combat::Health;
 use crate::controller::Controller;
 use crate::death::Corpse;
@@ -18,6 +19,7 @@ use crate::map::Map;
 use crate::own_state::OwnState;
 use crate::regard::MemoryOfAHarm;
 use crate::scheduler::{Entry, Scheduler};
+use crate::sense::Sight;
 use crate::species::{Parameters, Species};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,6 +38,9 @@ pub(super) struct Entity {
     pub(super) memories: Vec<MemoryOfAHarm>,
     /// C4, F6: what it is set on, written by its choice alone (C39).
     pub(super) intention: Option<Intention>,
+    /// C18, F6: where it holds the target of its intention to be, written
+    /// by the rules alone (C39).
+    pub(super) belief: Option<Belief>,
 }
 
 /// D6, F6: the stranger of a dead character, as the world records it at
@@ -200,6 +205,11 @@ impl Store {
         self.entity(entity).parameters.speed
     }
 
+    /// What the sight of `entity` reaches (C14, C17).
+    pub(crate) fn sight(&self, entity: EntityId) -> Sight {
+        self.entity(entity).parameters.sight
+    }
+
     /// The species of `entity` (C2).
     pub(crate) fn species(&self, entity: EntityId) -> Species {
         self.entity(entity).parameters.species
@@ -211,7 +221,12 @@ impl Store {
     /// disposition (C5).
     pub(crate) fn own_state(&self, entity: EntityId) -> OwnState<'_> {
         let entity = self.entity(entity);
-        OwnState::new(&entity.parameters, &entity.memories, entity.intention)
+        OwnState::new(
+            &entity.parameters,
+            &entity.memories,
+            entity.intention,
+            entity.belief,
+        )
     }
 
     /// The hit points of `entity` (A7). Only its own controller may learn

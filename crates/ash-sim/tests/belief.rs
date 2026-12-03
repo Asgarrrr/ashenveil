@@ -83,6 +83,16 @@ fn wait_for_turns(world: &mut World, creature: EntityId, turns: usize) {
     );
 }
 
+/// The time of each act of `entity`, in order.
+fn act_times(world: &World, entity: EntityId) -> Vec<u64> {
+    world
+        .perceived_changes()
+        .iter()
+        .filter(|change| change.entity == entity && matches!(change.kind, ChangeKind::Act(_)))
+        .map(|change| change.time.units())
+        .collect()
+}
+
 /// The changes of disposition `character` perceived, in order.
 fn dispositions_perceived(world: &World, character: EntityId) -> Vec<PerceivedChange> {
     world
@@ -190,9 +200,9 @@ fn the_creature_walks_to_the_tile_where_it_last_saw_the_character_not_to_where_i
 fn on_that_tile_it_searches_keeps_its_intention_stays_hostile_and_turns_neutral_and_roams_when_its_belief_passes_600()
  {
     // C19, C20: the belief dates from zero. At 600 it is 600 old: the
-    // creature searches as the roam chooses, and stays hostile. At 700 it
-    // is older than the patience of 600: the intention ends, and the
-    // creature roams (C32).
+    // creature searches as the roam chooses, and stays hostile. At its next
+    // turn, at 650 after a wait or at 700 after a move, it is older than the
+    // patience of 600: the intention ends, and the creature roams (C32).
     for seed in ANY_SEEDS {
         let (world, character, creature) = rounded(seed, 7);
         assert_eq!(
@@ -207,11 +217,13 @@ fn on_that_tile_it_searches_keeps_its_intention_stays_hostile_and_turns_neutral_
         );
 
         let (world, character, creature) = rounded(seed, 8);
+        let times = act_times(&world, creature);
+        assert_eq!(times[6], 600, "seed {seed}");
         assert_eq!(
             dispositions_perceived(&world, character),
             [
                 turned(0, creature, character, Disposition::Hostile),
-                turned(700, creature, character, Disposition::Neutral),
+                turned(times[7], creature, character, Disposition::Neutral),
             ],
             "seed {seed}"
         );
@@ -365,8 +377,8 @@ fn a_creature_whose_target_dies_out_of_its_senses_keeps_its_intention_until_its_
     // strikes at speed 2. The creature walks on to (28, 14), where it
     // arrives at its turn at 500. At 600 it senses the killer 3 moves away,
     // and the tile of the corpse between them. Its belief is 600 old: it
-    // keeps its intention, so it is neutral to the killer. At 700 the
-    // intention ends, and it targets the killer.
+    // keeps its intention, so it is neutral to the killer. At its next turn
+    // the intention ends, and it targets the killer.
     let setup = |seed| {
         let mut world = Setup::new(seed, Speed::new(1));
         let character = Species::Character.parameters();
@@ -421,9 +433,11 @@ fn a_creature_whose_target_dies_out_of_its_senses_keeps_its_intention_until_its_
     play(&mut world, act, |world| {
         outcomes_of(world, creature).len() >= 8
     });
+    let times = act_times(&world, creature);
+    assert_eq!(times[6], 600, "seed {seed}");
     assert_eq!(
         dispositions_perceived(&world, killer),
-        [turned(700, creature, killer, Disposition::Hostile)],
+        [turned(times[7], creature, killer, Disposition::Hostile)],
         "seed {seed}"
     );
 }
