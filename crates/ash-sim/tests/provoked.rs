@@ -107,8 +107,9 @@ fn to_hunter(world: &mut World, hunter: EntityId) {
     panic!("the hunter had no turn in {MOST_TURNS} turns");
 }
 
-/// The changes of the action whose change is at `seen`: that change, then
-/// every change up to the next act (A11).
+/// The change at `seen`, then every change up to the next act (A11). When
+/// the next entity due is a creature, that includes its change of
+/// disposition at its turn (C6).
 fn changes_of_the_action(world: &World, seen: usize) -> Vec<PerceivedChange> {
     let changes = &world.perceived_changes()[seen..];
     let rest = changes[1..]
@@ -136,7 +137,9 @@ fn changes_of_disposition(world: &World) -> Vec<PerceivedChange> {
         .collect()
 }
 
-/// The hunter strikes the creature south once: the changes of that strike.
+/// The hunter submits `action` once: the changes of that action, then every
+/// change up to the next act, which includes the creature's change of
+/// disposition at its turn when it falls due next (C6).
 fn strike(world: &mut World, hunter: EntityId, action: Action) -> Vec<PerceivedChange> {
     to_hunter(world, hunter);
     let seen = world.perceived_changes().len();
@@ -157,9 +160,10 @@ fn a_missed_attack_on_the_neutral_creature_is_followed_by_its_change_of_disposit
 
     let changes = strike(&mut world, hunter, Action::Attack(Direction::South));
 
-    // A11: the miss. C6, C7: the change of disposition comes at the
-    // creature's turn, due right after the attack and at the same time,
-    // before its act.
+    // A11: the miss, then the change of disposition. The creature is due
+    // right after the attack and at the same time, so this list cannot tell
+    // the attack from the creature's turn: C7 is proved in
+    // `pursuit.rs::a_struck_neutral_creature_shows_no_change_between_the_attack_and_its_next_turn`.
     assert_eq!(
         changes,
         [
@@ -194,9 +198,10 @@ fn a_hit_on_the_neutral_creature_is_followed_by_its_change_of_condition_then_of_
     let changes = strike(&mut world, hunter, Action::Attack(Direction::South));
 
     // A11: the hit, then what the hit does to the creature. 3 of 6 hit
-    // points is below full (A6, A10). C6, C7: the change of disposition
-    // comes at the creature's turn, due right after the attack and at the
-    // same time, before its act.
+    // points is below full (A6, A10). Then the change of disposition. The
+    // creature is due right after the attack and at the same time, so this
+    // list cannot tell the attack from the creature's turn: C7 is proved in
+    // `pursuit.rs::a_struck_neutral_creature_shows_no_change_between_the_attack_and_its_next_turn`.
     assert_eq!(
         changes,
         [
