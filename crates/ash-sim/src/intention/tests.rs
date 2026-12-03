@@ -3,6 +3,7 @@ use ash_core::entity::Speed;
 use super::*;
 use crate::action::Action;
 use crate::controller::Controller;
+use crate::map::Map;
 
 /// C4: an intention keeps the time of the turn it formed while it lasts.
 /// The being hostile by nature, created at 50, forms its intention toward
@@ -101,6 +102,49 @@ fn a_character_under_the_simulation_answers_no_threat() {
         assert_eq!(
             Purpose::ALL.map(|purpose| world.draw_count(character, purpose)),
             [0, 1, 0, 0],
+            "seed {seed}"
+        );
+    }
+}
+
+/// C27: of two threats in the critical zone by an attack alone, the nearer
+/// in moves is the target, and no draw for the purpose target picks. The
+/// walls at (5, 2) and (6, 3) stand around the neutral creature at (6, 2).
+/// It can attack the threat at (7, 3), 2 moves away, and the threat at
+/// (5, 3), 6 moves away. No move joins either tile to its own, and both
+/// stand past the enter value 1 of its critical distance.
+#[test]
+fn of_two_threats_it_can_only_attack_the_nearer_in_moves_is_its_target() {
+    let at = |x, y| TilePosition { x, y, z: 0 };
+    let moves = |to| {
+        let walk = Map::skeleton().moves_from(at(6, 2));
+        walk.into_iter().find(|&(tile, _)| tile == to)
+    };
+    assert_eq!(moves(at(7, 3)), Some((at(7, 3), 2)));
+    assert_eq!(moves(at(5, 3)), Some((at(5, 3), 6)));
+
+    for seed in 0..16 {
+        let mut world = World::new(seed, Speed::new(1));
+        let neutral = Species::NeutralCreature.parameters();
+        let wary = neutral.with_regard(Species::NeutralCreature, Regard::Threat);
+        let creature = world.create_entity(wary, at(6, 2), Controller::Simulation);
+        // The further threat comes first in the order of creation.
+        world.create_entity(neutral, at(5, 3), Controller::Simulation);
+        let nearer = world.create_entity(neutral, at(7, 3), Controller::Simulation);
+        assert_eq!(world.submit(Action::Wait), Ok(()));
+
+        assert_eq!(
+            world.own_state(creature).intention(),
+            Some(Intention {
+                drive: Drive::AnswerAThreat,
+                target: nearer,
+                began: Time::ZERO,
+            }),
+            "seed {seed}"
+        );
+        assert_eq!(
+            world.draw_count(creature, Purpose::Target),
+            0,
             "seed {seed}"
         );
     }

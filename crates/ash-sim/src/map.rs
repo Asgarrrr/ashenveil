@@ -105,28 +105,30 @@ impl Map {
     /// first, at zero moves; no other order is promised. The time is linear
     /// in the tiles of the map.
     pub(crate) fn moves_from(&self, from: TilePosition) -> Vec<(TilePosition, u32)> {
+        self.moves_within(from, u32::MAX)
+    }
+
+    /// The tiles of `moves_from` that `most` moves or fewer reach, with the
+    /// same counts. The walk stops there: it visits no tile further away.
+    pub(crate) fn moves_within(&self, from: TilePosition, most: u32) -> Vec<(TilePosition, u32)> {
         let mut seen = alloc::vec![false; self.terrain.len()];
         seen[self.index(from)] = true;
         let mut reached = alloc::vec![(from, 0)];
         // The tiles first reached at the last count of moves.
         let mut frontier = alloc::vec![from];
-        let mut moves: u32 = 0;
-        while !frontier.is_empty() {
-            let Some(next) = moves.checked_add(1) else {
-                ash_core::invariant!("the map holds more tiles than a count of moves")
-            };
-            moves = next;
+        for moves in 1..=most {
+            if frontier.is_empty() {
+                break;
+            }
             let mut next_frontier = Vec::new();
             for tile in frontier {
                 for direction in Direction::ALL {
                     let to = tile.step(direction);
-                    if self.allows_move(tile, direction) {
-                        let seen = &mut seen[self.index(to)];
-                        if !*seen {
-                            *seen = true;
-                            reached.push((to, moves));
-                            next_frontier.push(to);
-                        }
+                    let seen = &mut seen[self.index(to)];
+                    if !*seen && self.allows_move(tile, direction) {
+                        *seen = true;
+                        reached.push((to, moves));
+                        next_frontier.push(to);
                     }
                 }
             }

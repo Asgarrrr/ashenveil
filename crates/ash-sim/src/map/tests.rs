@@ -32,18 +32,42 @@ fn quadratic_moves_from(map: &Map, from: TilePosition) -> Vec<(TilePosition, u32
     reached
 }
 
+/// A walk in row order: a walk promises the place of its first tile alone.
+fn sorted(mut walk: Vec<(TilePosition, u32)>) -> Vec<(TilePosition, u32)> {
+    walk.sort_by_key(|&(tile, _)| (tile.y, tile.x));
+    walk
+}
+
 #[test]
 fn the_walk_from_the_start_tile_counts_the_moves_of_the_walk_it_replaces() {
     let map = Map::skeleton();
     let start = TilePosition { x: 1, y: 1, z: 0 };
-    let sorted = |mut walk: Vec<(TilePosition, u32)>| {
-        walk.sort_by_key(|&(tile, _)| (tile.y, tile.x));
-        walk
-    };
 
     let walk = map.moves_from(start);
     assert_eq!(walk.first(), Some(&(start, 0)));
     assert_eq!(sorted(walk), sorted(quadratic_moves_from(&map, start)));
+}
+
+/// A walk that stops at a count of moves reaches every tile of the whole
+/// walk up to that count, with the same counts, and no tile past it. The
+/// furthest tile is 51 moves from the start tile.
+#[test]
+fn a_walk_that_stops_at_a_count_of_moves_reaches_the_tiles_up_to_it_alone() {
+    let map = Map::skeleton();
+    let start = TilePosition { x: 1, y: 1, z: 0 };
+    let whole = map.moves_from(start);
+    assert_eq!(whole.iter().map(|&(_, moves)| moves).max(), Some(51));
+
+    for most in [0, 1, 6, 8, 50, 51, 52] {
+        let up_to: Vec<(TilePosition, u32)> = whole
+            .iter()
+            .copied()
+            .filter(|&(_, moves)| moves <= most)
+            .collect();
+        let walk = map.moves_within(start, most);
+        assert_eq!(walk.first(), Some(&(start, 0)), "{most} moves");
+        assert_eq!(sorted(walk), sorted(up_to), "{most} moves");
+    }
 }
 
 /// R11 lengthens the way to (6, 2): the diagonal from (5, 1) cuts the

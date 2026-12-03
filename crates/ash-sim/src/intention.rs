@@ -13,7 +13,6 @@ use crate::action::{Action, Offer};
 use crate::controller::Choice;
 use crate::drive::{self, Drive};
 use crate::effect::Effect;
-use crate::map::Map;
 use crate::own_state::OwnState;
 use crate::perception::{ChangeKind, Disposition, PerceivedChange, Perception};
 use crate::regard::Regard;
@@ -65,106 +64,89 @@ pub(crate) fn answer_a_threat(
     offers: &[Offer],
 ) -> Option<Choice> {
     let critical = own_state.critical_distance()?;
-    let viewer = perception.viewer();
-    // C23: a distance counts the moves from the creature's own tile.
-    let mut moves = Moves::new(perception.map(), perception.position(viewer));
-    let kept = own_state.intention().filter(|intention| {
-        perception.perceives(intention.target)
-            && within(
-                perception,
-                offers,
-                &mut moves,
-                intention.target,
-                critical.exit,
-            )
-    });
-    let intention = match kept {
-        Some(intention) => intention,
-        None => {
-            let mut threats: Vec<(EntityId, Option<u32>)> = Vec::new();
-            for entity in perception.entities() {
-                if entity != viewer
-                    && own_state.regard(perception.species(entity)) == Regard::Threat
-                    && within(perception, offers, &mut moves, entity, critical.enter)
-                {
-                    threats.push((entity, moves.to(perception.position(entity))));
-                }
-            }
-            let nearest = threats.iter().filter_map(|&(_, distance)| distance).min();
-            let nearest = threats
-                .iter()
-                .filter(|&&(_, distance)| distance == nearest)
-                .map(|&(threat, _)| threat);
-            Intention {
-                drive: Drive::AnswerAThreat,
-                target: drive::pick_evenly(draws, Purpose::Target, nearest)?,
-                began: perception.time(),
-            }
-        }
-    };
-    let action = match attack_on(perception, offers, intention.target) {
-        Some(attack) => attack,
-        None => step(perception, draws, offers, intention.target),
+    let kept = own_state
+        .intention()
+        .filter(|intention| perception.perceives(intention.target))
+        .and_then(|intention| {
+            let action = act_on(perception, draws, offers, intention.target, critical.exit)?;
+            Some(Choice {
+                action,
+                intention: Some(intention),
+            })
+        });
+    if kept.is_some() {
+        return kept;
+    }
+    let target = nearest_threat(perception, own_state, draws, offers, critical.enter)?;
+    let Some(action) = act_on(perception, draws, offers, target, critical.enter) else {
+        ash_core::invariant!(
+            "{:?} chose {target:?} outside its critical zone",
+            perception.viewer()
+        )
     };
     Some(Choice {
         action,
-        intention: Some(intention),
+        intention: Some(Intention {
+            drive: Drive::AnswerAThreat,
+            target,
+            began: perception.time(),
+        }),
     })
 }
 
-/// C25: whether `entity` stands in the critical zone of the viewer at
-/// `value`. A target the viewer can attack is in it, whatever the count of
-/// moves.
-fn within(
+/// C25, C27: the sensed threat nearest to the viewer in its critical zone
+/// at `enter`; among equals a draw for the purpose target picks. A threat
+/// the viewer can attack is in the zone, whatever the count of moves.
+/// `None` with no threat in the zone.
+fn nearest_threat(
     perception: &Perception<'_>,
+    own_state: &OwnState<'_>,
+    draws: &mut Draws,
     offers: &[Offer],
-    moves: &mut Moves<'_>,
-    entity: EntityId,
-    value: u32,
-) -> bool {
-    attack_on(perception, offers, entity).is_some()
-        || moves.reach_within(perception.position(entity), value)
-}
-
-/// C23: the counts of moves from one tile. The walk over the whole map
-/// waits for the first count it cannot rule out: most turns need none.
-struct Moves<'m> {
-    map: &'m Map,
-    from: TilePosition,
-    reached: Option<Vec<(TilePosition, u32)>>,
-}
-
-impl<'m> Moves<'m> {
-    fn new(map: &'m Map, from: TilePosition) -> Self {
-        Self {
-            map,
-            from,
-            reached: None,
+    enter: u32,
+) -> Option<EntityId> {
+    let viewer = perception.viewer();
+    // C23: a distance counts the moves from the creature's own tile. A move
+    // changes each coordinate by one at most, so the larger difference of
+    // the two is a floor on the count. The walk stops at `enter` moves, and
+    // waits for the first threat that floor does not rule out: most turns
+    // need none.
+    let from = perception.position(viewer);
+    let floor = |tile: TilePosition| from.x.abs_diff(tile.x).max(from.y.abs_diff(tile.y));
+    let mut near = None;
+    let mut threats: Vec<(EntityId, Option<u32>)> = Vec::new();
+    for entity in perception.entities() {
+        if entity == viewer || own_state.regard(perception.species(entity)) != Regard::Threat {
+            continue;
+        }
+        let tile = perception.position(entity);
+        let moves = (floor(tile) <= enter)
+            .then(|| near.get_or_insert_with(|| perception.map().moves_within(from, enter)))
+            .and_then(|near| moves_to(near, tile));
+        if moves.is_some() || attack_on(perception, offers, entity).is_some() {
+            threats.push((entity, moves));
         }
     }
-
-    /// The count of moves to `tile`. `None` when no move reaches it.
-    fn to(&mut self, tile: TilePosition) -> Option<u32> {
-        let (map, from) = (self.map, self.from);
-        let reached = self.reached.get_or_insert_with(|| map.moves_from(from));
-        moves_to(reached, tile)
+    let mut nearest = threats.iter().filter_map(|&(_, moves)| moves).min();
+    // A threat with no count is in the zone by an attack alone, past
+    // `enter` moves: any threat with a count is nearer. Only several such
+    // threats, with none nearer, need the counts of the whole map.
+    if nearest.is_none() && threats.len() > 1 {
+        let all = perception.map().moves_from(from);
+        for (threat, moves) in &mut threats {
+            *moves = moves_to(&all, perception.position(*threat));
+        }
+        nearest = threats.iter().filter_map(|&(_, moves)| moves).min();
     }
-
-    /// Whether `value` moves or fewer reach `tile`. A move changes each
-    /// coordinate by one at most, so the larger difference of the two is a
-    /// floor on the count: past `value`, no walk is needed.
-    fn reach_within(&mut self, tile: TilePosition, value: u32) -> bool {
-        let floor = self
-            .from
-            .x
-            .abs_diff(tile.x)
-            .max(self.from.y.abs_diff(tile.y));
-        floor <= value && self.to(tile).is_some_and(|moves| moves <= value)
-    }
+    let nearest = threats
+        .iter()
+        .filter(|&&(_, moves)| moves == nearest)
+        .map(|&(threat, _)| threat);
+    drive::pick_evenly(draws, Purpose::Target, nearest)
 }
 
-/// The count of moves to `tile` in `reached`, the result of
-/// `Map::moves_from`. `None` when no move reaches it.
+/// The count of moves to `tile` in `reached`, the result of a walk of the
+/// map. `None` when the walk does not reach it.
 fn moves_to(reached: &[(TilePosition, u32)], tile: TilePosition) -> Option<u32> {
     reached
         .iter()
@@ -181,30 +163,43 @@ fn attack_on(perception: &Perception<'_>, offers: &[Offer], target: EntityId) ->
     })
 }
 
-/// C23, C25: one offered move along a shortest path to `target`, entities
-/// ignored. A draw for the purpose step picks among several. Moves are
-/// symmetric (R11), so the moves counted from the target's tile are those
-/// to it. `step` runs only when no attack on `target` is offered, so the
-/// target is in the critical zone by its count of moves: that count is
-/// known and at least 1. The first move of a shortest path is always
-/// offered, a bump included. So a turn with no step crashes through
-/// `invariant!`.
-fn step(
+/// C23, C25: the act of the viewer on `target` while it stands in the
+/// critical zone at `value`: the offered attack on it, or one offered move
+/// along a shortest path to it, entities ignored. A draw for the purpose
+/// step picks among several moves. `None` when `target` stands outside the
+/// zone: nothing is drawn. A target the viewer can attack is in the zone,
+/// whatever the count of moves.
+///
+/// Moves are symmetric (R11), so the moves counted from the target's tile
+/// are those to it. One walk, which stops at `value` moves, gives the count
+/// of the viewer and of every tile next to it: a turn of pursuit walks the
+/// critical zone, not the map. With no attack offered the count of the
+/// viewer is at least 1, and the first move of a shortest path is always
+/// offered, a bump included. So a turn in the zone with no step crashes
+/// through `invariant!`.
+fn act_on(
     perception: &Perception<'_>,
     draws: &mut Draws,
     offers: &[Offer],
     target: EntityId,
-) -> Action {
-    let toward = perception.map().moves_from(perception.position(target));
-    let from = perception.position(perception.viewer());
-    let closer = moves_to(&toward, from).and_then(|moves| moves.checked_sub(1));
+    value: u32,
+) -> Option<Action> {
+    if let Some(attack) = attack_on(perception, offers, target) {
+        return Some(attack);
+    }
+    let viewer = perception.viewer();
+    let from = perception.position(viewer);
+    let toward = perception
+        .map()
+        .moves_within(perception.position(target), value);
+    let closer = moves_to(&toward, from)?.checked_sub(1);
     let steps = offers.iter().map(|offer| offer.action).filter(|&action| {
         matches!(action, Action::Move(direction)
             if closer.is_some() && moves_to(&toward, from.step(direction)) == closer)
     });
     match drive::pick_evenly(draws, Purpose::Step, steps) {
-        Some(step) => step,
-        None => ash_core::invariant!("{:?} has no step toward {target:?}", perception.viewer()),
+        Some(step) => Some(step),
+        None => ash_core::invariant!("{viewer:?} has no step toward {target:?}"),
     }
 }
 
