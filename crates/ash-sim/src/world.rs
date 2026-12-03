@@ -365,14 +365,15 @@ impl World {
     /// changes nothing (R10, R11, A3).
     pub fn submit(&mut self, action: Action) -> Result<(), Refused> {
         let actor = self.awaited();
-        let perception = Perception::whole_map(self, actor);
         // C37: a player's choice forms no intention.
         let choice = Choice {
             action,
             intention: None,
         };
-        let effects = action::resolve(self, &perception, actor, choice, self.draws_of(actor))?;
-        self.apply(effects);
+        self.take_turn(actor, |world, draws| {
+            let perception = Perception::whole_map(world, actor);
+            action::resolve(world, &perception, actor, choice, draws)
+        })?;
         // Controller input, not world state (F6): replay evidence only.
         self.command_log.push(action);
         self.advance();
@@ -514,28 +515,42 @@ impl World {
                         if controller == Controller::Player {
                             return;
                         }
-                        let perception = Perception::whole_map(self, entity);
                         // One handle for the turn: the choice and the
                         // resolution draw from the same counts.
-                        let mut draws = self.draws_of(entity);
-                        let choice = controller::choose(
-                            &perception,
-                            &self.own_state(entity),
-                            &mut draws,
-                            &self.offers_of(entity),
-                        );
-                        let Ok(effects) = action::resolve(self, &perception, entity, choice, draws)
-                        else {
+                        let turn = self.take_turn(entity, |world, mut draws| {
+                            let perception = Perception::whole_map(world, entity);
+                            let choice = controller::choose(
+                                &perception,
+                                &world.own_state(entity),
+                                &mut draws,
+                                &world.offers_of(entity),
+                            );
+                            action::resolve(world, &perception, entity, choice, draws)
+                        });
+                        if turn.is_err() {
                             ash_core::invariant!(
                                 "the {controller:?} of {entity:?} chose a refused action"
-                            )
-                        };
-                        effects
+                            );
+                        }
+                        continue;
                     }
                 },
             };
             self.apply(effects);
         }
+    }
+
+    /// The turn of `entity`: `rule` resolves it with the draw handle of
+    /// `entity`, and `apply` writes the effects it returns. A refusal writes
+    /// nothing (ADR 0001, point 4).
+    fn take_turn(
+        &mut self,
+        entity: EntityId,
+        rule: impl FnOnce(&Self, Draws) -> Result<Effects, Refused>,
+    ) -> Result<(), Refused> {
+        let effects = rule(self, self.draws_of(entity))?;
+        self.apply(effects);
+        Ok(())
     }
 
     /// F4: the only write path. Writes each effect in order, then installs

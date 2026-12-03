@@ -93,6 +93,45 @@ fn apply_installs_every_index_a_handle_consumed_for_one_purpose() {
     }
 }
 
+/// ADR 0006, clauses 4 and 5, issue #98: the world installs the counts of
+/// the handle it gives a turn, whatever the rule returns. A rule that draws
+/// and returns no handle must not leave its keys to a later turn.
+#[test]
+fn a_turn_whose_rule_returns_no_handle_draws_no_key_twice() {
+    let mut world = World::new(0, Speed::new(1));
+    let character = world.awaited();
+    let creature = world.create_entity(
+        Species::NeutralCreature.parameters(),
+        TilePosition { x: 3, y: 1, z: 0 },
+        Controller::Simulation,
+    );
+    let mut drawn = Vec::new();
+    for subject in [character, creature, character] {
+        world
+            .take_turn(subject, |_, mut draws| {
+                drawn.push((subject, draws.next(Purpose::Attack)));
+                Ok(Effects {
+                    in_order: Vec::new(),
+                    draws: None,
+                })
+            })
+            .expect("the rule refuses nothing");
+    }
+
+    let key = |subject, index| {
+        (
+            subject,
+            draw::draw(world.seed, Purpose::Attack, subject, index),
+        )
+    };
+    assert_eq!(
+        drawn,
+        [key(character, 0), key(creature, 0), key(character, 1)]
+    );
+    assert_eq!(world.draw_count(character, Purpose::Attack), 2);
+    assert_eq!(world.draw_count(creature, Purpose::Attack), 1);
+}
+
 #[test]
 #[should_panic(expected = "invariant violated")]
 fn an_entity_created_on_another_crashes() {
