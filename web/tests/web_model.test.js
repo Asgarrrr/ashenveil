@@ -20,6 +20,10 @@
 // wait, move southeast. A second connection with the same token then took
 // the controller.
 //
+// `fixtures/reconnected.json`: the first message of a reconnection after
+// that walk. It told the server that it had every change, so the server
+// sent the snapshot first.
+//
 // `fixtures/bump.json`: entity 0 moved southeast twice, then northwest
 // into the neutral creature: a bump (R13, A2).
 //
@@ -75,6 +79,7 @@ const bump = fixture("bump.json");
 const attack = fixture("attack.json");
 const death = fixture("death.json");
 const stranger = fixture("stranger.json");
+const reconnected = fixture("reconnected.json");
 const controllerTaken = walk.length - 1;
 
 /** The index of the first message of `stream` that `found` accepts. */
@@ -217,6 +222,15 @@ test("the snapshot gives each creature its disposition, and the character none",
       [2, "neutral"],
     ],
   );
+});
+
+test("a recorded snapshot shows hostile the creature that targets the character", () => {
+  // C5: after the walk, entity 1 intends to attack entity 0; entity 2 does not.
+  assert.deepEqual(dispositions(replay(reconnected)), [
+    [0, null],
+    [1, "hostile"],
+    [2, "neutral"],
+  ]);
 });
 
 test("the snapshot gives the character its own hit points, and each creature its condition", () => {

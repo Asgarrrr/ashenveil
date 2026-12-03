@@ -5,10 +5,10 @@
 //! then fails here instead of leaving `web_model` green on stale bytes.
 //! When the change is meant, write the new recording into the fixture.
 //!
-//! The fixtures `walk`, `bump`, `attack` and `death` are recordings of the
-//! near entry: on the larger map of spec 0005, S2, the creatures of `serve`
-//! start too far for a creature to reach the character in a few commands.
-//! `stranger` is a recording of the struck entry.
+//! The fixtures `walk`, `reconnected`, `bump`, `attack` and `death` are
+//! recordings of the near entry: on the larger map of spec 0005, S2, the
+//! creatures of `serve` start too far for a creature to reach the character
+//! in a few commands. `stranger` is a recording of the struck entry.
 
 use std::net::SocketAddr;
 
@@ -312,6 +312,28 @@ fn the_walk_fixture_is_what_the_server_sends() {
     let _newer = connect(address, token);
     messages.push(receive(&mut socket));
     assert_eq!(hex(&messages), fixture("walk.json"));
+}
+
+/// The greeting of a reconnection after the walk, from what the first
+/// connection received on: the snapshot alone, where the hostile creature
+/// targets the character (C5).
+#[test]
+fn the_reconnected_fixture_is_what_the_server_sends() {
+    let token = walk_token();
+    let address = start_near_server(token);
+    let messages = record(&mut connect(address, token), &WALK);
+    let perceived = messages
+        .iter()
+        .filter(|bytes| {
+            matches!(
+                ServerMessage::decode(bytes),
+                Ok(ServerMessage::Perceived(_))
+            )
+        })
+        .count();
+    let received = u64::try_from(perceived).expect("a count");
+    let mut newer = connection::connect(address, token, received);
+    assert_eq!(hex(&[receive(&mut newer)]), fixture("reconnected.json"));
 }
 
 #[test]
