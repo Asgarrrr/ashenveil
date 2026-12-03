@@ -12,12 +12,10 @@
 use std::net::SocketAddr;
 
 use ash_core::entity::EntityId;
-use ash_core::tile::TilePosition;
 use ash_protocol::message::{
     Action, ChangeKind, ClientMessage, Disposition, Offer, Outcome, PerceivedChange,
     PerceivedEntity, ResumeToken, ServerMessage, Snapshot,
 };
-use ash_sim::action::Action as SimAction;
 use ash_sim::world::World;
 
 use awaited::turn_of;
@@ -27,6 +25,7 @@ use message::receive;
 use perceived_changes::changes_since;
 use server::start_server;
 use standing::standing;
+use strike_or_chase::strike_or_chase;
 use turn::receive_turn;
 
 #[path = "websocket/action.rs"]
@@ -47,6 +46,8 @@ mod perceived_changes;
 mod server;
 #[path = "websocket/standing.rs"]
 mod standing;
+#[path = "websocket/strike_or_chase.rs"]
+mod strike_or_chase;
 #[path = "websocket/token.rs"]
 mod token;
 #[path = "websocket/turn.rs"]
@@ -96,7 +97,7 @@ fn play(seed: u64) -> Option<Play> {
             return Some(Play { hunt, after });
         };
         let from = world.position(character);
-        let action = strike(&world, from, target).unwrap_or_else(|| chase(&world, from, target));
+        let action = strike_or_chase(&world, from, target);
         assert_eq!(world.submit(action), Ok(()), "{action:?}");
         hunt.push(action::to_wire(action));
     }
@@ -106,13 +107,6 @@ fn play(seed: u64) -> Option<Play> {
 fn connect(address: SocketAddr, token: ResumeToken, received: usize) -> Socket {
     let received = u64::try_from(received).expect("a small count");
     connection::connect(address, token, received)
-}
-
-/// The attack `world` offers toward `target`, if any.
-fn strike(world: &World, from: TilePosition, target: TilePosition) -> Option<SimAction> {
-    world.offers().into_iter().map(|offer| offer.action).find(
-        |action| matches!(action, SimAction::Attack(direction) if from.step(*direction) == target),
-    )
 }
 
 /// True when `change` names `entity`: it acts, is acted on, dies, or changes
