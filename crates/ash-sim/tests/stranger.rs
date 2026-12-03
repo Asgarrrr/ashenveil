@@ -634,3 +634,35 @@ fn a_stranger_recognizes_the_corpses_of_the_deaths_after_its_arrival_alone() {
         ]
     );
 }
+
+#[test]
+fn a_stranger_recognizes_every_corpse_of_the_deaths_after_its_arrival() {
+    let Cast {
+        mut world,
+        victim,
+        striker,
+        early_killer,
+        late_killer,
+        first,
+        second,
+    } = cast(0);
+
+    // The victim dies first: both creatures die after the arrival of the
+    // stranger. With one later death alone, a stranger that recognized only
+    // the first corpse after its arrival would show the same snapshot.
+    strike_to_death(&mut world, striker, Direction::West, victim);
+    through_the_ellipsis(&mut world, victim);
+    let stranger = stranger_after(&world, victim);
+    strike_to_death(&mut world, early_killer, Direction::East, first);
+    strike_to_death(&mut world, late_killer, Direction::South, second);
+    assert_eq!(deaths(&world), [victim, first, second]);
+
+    assert_eq!(
+        world.snapshot(stranger).corpses,
+        [
+            corpse(at(1, 1), Died::Character, None),
+            corpse(at(5, 1), Died::Creature, Some(first)),
+            corpse(at(7, 3), Died::Creature, Some(second)),
+        ]
+    );
+}
