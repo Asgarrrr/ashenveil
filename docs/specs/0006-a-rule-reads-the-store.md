@@ -212,7 +212,7 @@ Counts, measured on `0977c9c`:
     world.
   - Checkpoint: every existing test is green, with its claims unchanged.
 
-### - [ ] S2a — The readers are methods of the world
+### - [x] S2a — The readers are methods of the world
 
 - Files: `crates/ash-sim/src/perception.rs`, `crates/ash-sim/src/world.rs`,
   the unit tests `crates/ash-sim/src/{world,perception}/tests.rs`,
@@ -255,6 +255,10 @@ Counts, measured on `0977c9c`:
     `take_turn` lives in `world.rs`, so it may still receive the world.
   - The delegates of `World` that only rules used go. The unit tests read
     them through `world.store()`.
+  - The four delegates that only `World::snapshot` and
+    `World::perceived_corpses` use since S2a go too: `terrain_width`,
+    `terrain`, `corpses` and `first_recognized_corpse`. The two readers
+    read the store.
 - Invariants:
   - No behavior change: the three checks of the Context hold.
   - No rule module and nothing a rule receives names `World`: the store,
@@ -382,3 +386,23 @@ Merging it is the human's approval of the batch.
    reaches `first_recognized_corpse`.
 4. Not guarded before S3: a store that mirrors the perceived changes or
    the command log passes every test.
+
+### S2a — 2026-12-03, delivered by #116
+
+1. The two tests of `crates/ash-sim/src/perception/tests.rs` tested the
+   two readers alone. They moved to `world/tests.rs`, unchanged, and the
+   file is gone. S2b has nothing to change there.
+2. The probe refuses only the two names in the module `perception`. A
+   reader under another name, in a child module with no re-export, or
+   written as an associated function of `Perception`, passes it. S3 "No
+   world" closes this: such a reader names `World`.
+3. Confirmed by the human, 2026-12-03. Since S2a, four delegates of
+   `World` serve the two readers alone. S2b removes them, as its text
+   now says. No acceptance changes.
+4. The counts of the Slices section date from `0977c9c`. After S2a,
+   `perception.rs` names `World` at three sites: one import, the field
+   of `Perception` and `Perception::whole_map`. Its two calls of the
+   rules moved to `world.rs`. The total is unchanged.
+5. Outside this spec, found by the mutation pass: no test tells a
+   stranger that recognizes every corpse after its arrival from one that
+   recognizes the first alone. A separate pull request adds the test.
