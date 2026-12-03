@@ -154,6 +154,103 @@ impl World {
         }
     }
 
+    /// Throwaway measurement entry of `docs/plans/0009-performance-analysis.md`,
+    /// never merged: `World::new` on a measured map of `width` by `height`
+    /// tiles (`Map::measured`), the character on (1, 1).
+    #[doc(hidden)]
+    pub fn measured(seed: u64, character_speed: Speed, width: u32, height: u32, room: u32) -> Self {
+        let mut world = Self {
+            map: Map::measured(width, height, room),
+            ids: EntityIds::default(),
+            entities: Vec::new(),
+            scheduler: Scheduler::default(),
+            seed,
+            draw_counts: Vec::new(),
+            corpses: Vec::new(),
+            strangers: Vec::new(),
+            perceived_changes: Vec::new(),
+            command_log: Vec::new(),
+        };
+        let character = Species::Character.parameters().with_speed(character_speed);
+        world.create_entity(character, CHARACTER_START, Controller::Player);
+        world
+    }
+
+    /// Throwaway measurement entry: `create_entity`, with the first turn of
+    /// the entity at `due` instead of now.
+    #[doc(hidden)]
+    pub fn create_entity_due(
+        &mut self,
+        parameters: Parameters,
+        position: TilePosition,
+        controller: Controller,
+        due: Time,
+    ) -> EntityId {
+        if self.map.terrain(position) != Terrain::Floor || self.occupant(position).is_some() {
+            ash_core::invariant!("no entity can be created on {position:?}");
+        }
+        let id = self.ids.issue();
+        self.embody(
+            Entity {
+                id,
+                position,
+                controller,
+                parameters,
+                health: Health::full(parameters.hit_points),
+                waiting_time: 0,
+                memories: Vec::new(),
+                intention: None,
+            },
+            due,
+        );
+        id
+    }
+
+    /// Throwaway measurement entry: whether `position` is a floor tile.
+    #[doc(hidden)]
+    pub fn is_floor(&self, position: TilePosition) -> bool {
+        self.map.terrain(position) == Terrain::Floor
+    }
+
+    /// Throwaway measurement entry: the lengths of the tables of the world.
+    #[doc(hidden)]
+    pub fn measured_lengths(&self) -> [(&'static str, usize); 8] {
+        [
+            ("tiles", self.map.tiles().len()),
+            ("entities", self.entities.len()),
+            ("scheduler entries", self.scheduler.len()),
+            ("draw counts", self.draw_counts.len()),
+            ("corpses", self.corpses.len()),
+            ("strangers", self.strangers.len()),
+            ("perceived changes", self.perceived_changes.len()),
+            ("command log", self.command_log.len()),
+        ]
+    }
+
+    /// Throwaway measurement entry: the size in bytes of each row type.
+    #[doc(hidden)]
+    pub fn measured_sizes() -> [(&'static str, usize); 13] {
+        use core::mem::size_of;
+        [
+            ("Entity", size_of::<Entity>()),
+            ("Parameters", size_of::<Parameters>()),
+            ("Intention", size_of::<Intention>()),
+            ("MemoryOfAHarm", size_of::<MemoryOfAHarm>()),
+            ("Terrain", size_of::<Terrain>()),
+            ("scheduler entry (Time, Entry)", size_of::<(Time, Entry)>()),
+            (
+                "draw count (EntityId, Purpose, u64)",
+                size_of::<(EntityId, Purpose, u64)>(),
+            ),
+            ("ranked corpse (u64, Corpse)", size_of::<(u64, Corpse)>()),
+            ("Stranger", size_of::<Stranger>()),
+            ("PerceivedChange", size_of::<PerceivedChange>()),
+            ("Action", size_of::<Action>()),
+            ("Effect", size_of::<Effect>()),
+            ("Draws", size_of::<Draws>()),
+        ]
+    }
+
     /// The time of the turn being played (R1).
     pub fn clock(&self) -> Time {
         self.head().0

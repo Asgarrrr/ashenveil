@@ -71,6 +71,32 @@ impl Map {
         Self { width, terrain }
     }
 
+    /// Throwaway measurement entry of `docs/plans/0009-performance-analysis.md`,
+    /// never merged: `width` by `height` tiles of floor in a border of wall.
+    /// With a `room` above zero, walls also run along every row and column
+    /// that is a multiple of `room`, with a door in the middle of each wall.
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "throwaway measurement entry"
+    )]
+    pub(crate) fn measured(width: u32, height: u32, room: u32) -> Self {
+        let mut terrain = Vec::new();
+        for y in 0..height {
+            for x in 0..width {
+                let border = x == 0 || y == 0 || x == width - 1 || y == height - 1;
+                let inner = room > 0
+                    && ((x % room == 0 && y % room != room / 2)
+                        || (y % room == 0 && x % room != room / 2));
+                terrain.push(if border || inner {
+                    Terrain::Wall
+                } else {
+                    Terrain::Floor
+                });
+            }
+        }
+        Self { width, terrain }
+    }
+
     /// The number of tiles in each row.
     pub fn width(&self) -> u32 {
         self.width

@@ -42,6 +42,14 @@ impl Scheduler {
         self.entries.pop()
     }
 
+    /// Throwaway measurement entry of `docs/plans/0009-performance-analysis.md`:
+    /// the number of entries.
+    #[doc(hidden)]
+    #[expect(clippy::len_without_is_empty, reason = "throwaway measurement entry")]
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
     /// Whether an arrival is pending (D7).
     pub fn has_pending_arrival(&self) -> bool {
         self.entries
