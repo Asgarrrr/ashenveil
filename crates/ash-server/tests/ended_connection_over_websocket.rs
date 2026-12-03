@@ -45,16 +45,16 @@ fn a_hosted_world_keeps_no_socket_of_a_connection_that_ended() {
     // Every client socket is closed by now. The server ends each connection
     // on its own thread, so its sockets close a little later.
     let deadline = Instant::now() + Duration::from_secs(5);
-    loop {
-        let open = open_descriptors();
-        if open <= before {
-            break;
-        }
+    let mut open = open_descriptors();
+    while open > before {
         assert!(
             Instant::now() < deadline,
             "{} sockets of the {TOKENS} ended connections stay open",
             open - before
         );
         thread::sleep(Duration::from_millis(10));
+        open = open_descriptors();
     }
+    // Nothing else in this process opens or closes a descriptor meanwhile.
+    assert_eq!(open, before, "a descriptor open before the test closed");
 }

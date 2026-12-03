@@ -35,6 +35,13 @@ impl PlayerConnection {
     pub fn new(stream: &TcpStream) -> io::Result<Self> {
         stream.try_clone().map(|clone| Self(Arc::new(clone)))
     }
+
+    /// Ends the connection both ways: the bytes the server wrote, its close
+    /// frame included, leave before the end. A drop alone would reset a
+    /// connection with unread bytes and discard what is still unsent.
+    pub fn close(&self) {
+        let _ = self.0.shutdown(Shutdown::Both);
+    }
 }
 
 /// A world and the connection that controls its character.

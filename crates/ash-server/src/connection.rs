@@ -41,8 +41,7 @@ pub fn run(stream: TcpStream, registry: &Registry) {
             End::ControllerTaken => farewell(socket, ServerMessage::ControllerTaken),
         }
     }
-    // The connection ends when the socket and `controller` drop: the
-    // registry holds no strong clone of the stream.
+    controller.close();
 }
 
 /// Greets the client, then serves its commands. Only the client knows what
