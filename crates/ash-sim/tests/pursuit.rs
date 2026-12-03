@@ -22,7 +22,7 @@ use ash_sim::action::Action;
 use ash_sim::controller::Controller;
 use ash_sim::perception::{self, ChangeKind, Disposition, Outcome, PerceivedChange};
 use ash_sim::species::Species;
-use ash_sim::world::World;
+use ash_sim::world::{Setup, World};
 
 #[path = "draw/seed.rs"]
 mod seed;
@@ -157,12 +157,12 @@ fn one_character(
     species: Species,
     creature: TilePosition,
 ) -> (World, EntityId, EntityId) {
-    let mut world = World::new(seed, Speed::new(1));
+    let mut world = Setup::new(seed, Speed::new(1));
     let (position, speed) = character;
     let parameters = Species::Character.parameters().with_speed(speed);
     let character = world.create_entity(parameters, position, Controller::Player);
     let creature = world.create_entity(species.parameters(), creature, Controller::Simulation);
-    (world, character, creature)
+    (world.start(), character, creature)
 }
 
 #[test]
@@ -487,13 +487,14 @@ fn a_target_adjacent_across_a_wall_corner_is_struck() {
 #[test]
 fn of_two_characters_the_one_that_is_not_the_target_perceives_the_creature_neutral_and_no_change() {
     for seed in ANY_SEEDS {
-        let mut world = World::new(seed, Speed::new(1));
+        let mut world = Setup::new(seed, Speed::new(1));
         let watcher = world.awaited();
         let character = Species::Character.parameters();
         let near = world.create_entity(character, at(12, 6), Controller::Player);
         let far = world.create_entity(character, at(20, 6), Controller::Player);
         let hostile = Species::BeingHostileByNature.parameters();
         let creature = world.create_entity(hostile, at(15, 6), Controller::Simulation);
+        let mut world = world.start();
 
         // C27: the creature targets the nearest, 3 moves away; the other
         // stands 5 moves away, in the critical zone too.
@@ -530,12 +531,13 @@ fn it_keeps_its_target_when_another_character_stands_nearer() {
     // east, 2 moves ahead at each of its turns. At its turn on (15, 9), a
     // second character in the door at (15, 8) stands next to it.
     for seed in ANY_SEEDS {
-        let mut world = World::new(seed, Speed::new(1));
+        let mut world = Setup::new(seed, Speed::new(1));
         let character = Species::Character.parameters();
         let fleeing = world.create_entity(character, at(10, 9), Controller::Player);
         let second = world.create_entity(character, at(15, 8), Controller::Player);
         let hostile = Species::BeingHostileByNature.parameters();
         let creature = world.create_entity(hostile, at(9, 9), Controller::Simulation);
+        let mut world = world.start();
 
         play(&mut world, flees_east(fleeing), |world| {
             outcomes_of(world, creature).len() >= 9
@@ -562,12 +564,13 @@ fn the_death_of_its_target_ends_the_intention_at_its_next_turn_where_it_chooses_
     // away. At the creature's next turn, 100 after the lethal strike, its
     // intention ends and it targets the other character at once: no roam.
     for seed in ANY_SEEDS {
-        let mut world = World::new(seed, Speed::new(1));
+        let mut world = Setup::new(seed, Speed::new(1));
         let character = Species::Character.parameters();
         let target = world.create_entity(character, at(13, 6), Controller::Player);
         let other = world.create_entity(character, at(18, 6), Controller::Player);
         let hostile = Species::BeingHostileByNature.parameters();
         let creature = world.create_entity(hostile, at(14, 6), Controller::Simulation);
+        let mut world = world.start();
 
         play(
             &mut world,
@@ -692,12 +695,13 @@ fn a_struck_neutral_creature_shows_no_change_between_the_attack_and_its_next_tur
     // (R8). The watcher waits and the striker strikes. The world then
     // awaits the second character, before the creature's turn.
     for seed in ANY_SEEDS {
-        let mut world = World::new(seed, Speed::new(1));
+        let mut world = Setup::new(seed, Speed::new(1));
         let character = Species::Character.parameters();
         let striker = world.create_entity(character, at(3, 1), Controller::Player);
         let second = world.create_entity(character, at(1, 3), Controller::Player);
         let neutral = Species::NeutralCreature.parameters();
         let creature = world.create_entity(neutral, at(4, 1), Controller::Simulation);
+        let mut world = world.start();
         assert_eq!(world.submit(Action::Wait), Ok(()));
         let seen = changes_of(&world, striker).len();
 
@@ -741,13 +745,14 @@ fn when_its_target_leaves_as_another_character_comes_next_to_it_it_turns_neutral
     // it. At 100 the striker steps back west, and the creature, at its turn
     // at 100, ends that intention and targets the other one at once.
     for seed in ANY_SEEDS {
-        let mut world = World::new(seed, Speed::new(1));
+        let mut world = Setup::new(seed, Speed::new(1));
         let watcher = world.awaited();
         let character = Species::Character.parameters();
         let striker = world.create_entity(character, at(19, 6), Controller::Player);
         let other = world.create_entity(character, at(22, 6), Controller::Player);
         let neutral = Species::NeutralCreature.parameters();
         let creature = world.create_entity(neutral, at(20, 6), Controller::Simulation);
+        let mut world = world.start();
         for (awaited, action) in [
             (watcher, Action::Wait),
             (striker, Action::Attack(Direction::East)),

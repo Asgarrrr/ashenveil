@@ -24,7 +24,7 @@ use ash_sim::perception::{
     self, ChangeKind, Outcome, PerceivedChange, PerceivedEntity, PerceivedHealth,
 };
 use ash_sim::species::Species;
-use ash_sim::world::World;
+use ash_sim::world::{Setup, World};
 
 #[path = "draw/seed.rs"]
 #[expect(dead_code, reason = "this test needs several seeds, never one")]
@@ -73,16 +73,22 @@ fn at(x: u32, y: u32) -> TilePosition {
 /// the character (A13): `the_hunt_ends_first` gives the seeds where it
 /// does not kill it first.
 fn world_with_creatures(seed: u64) -> (World, EntityId, [EntityId; 2]) {
-    let mut world = World::new(seed, Speed::new(CHARACTER_SPEED));
-    let character = world.awaited();
+    let (setup, character, creatures) = setup_with_creatures(seed);
+    (setup.start(), character, creatures)
+}
+
+/// The setup of `world_with_creatures`, before its first turn.
+fn setup_with_creatures(seed: u64) -> (Setup, EntityId, [EntityId; 2]) {
+    let mut setup = Setup::new(seed, Speed::new(CHARACTER_SPEED));
+    let character = setup.awaited();
     let creatures = [
         (Species::BeingHostileByNature, at(7, 4)),
         (Species::NeutralCreature, at(1, 4)),
     ]
     .map(|(species, start)| {
-        world.create_entity(species.parameters(), start, Controller::Simulation)
+        setup.create_entity(species.parameters(), start, Controller::Simulation)
     });
-    (world, character, creatures)
+    (setup, character, creatures)
 }
 
 /// What `viewer` perceives of `entity`, which is in the world.
@@ -279,7 +285,7 @@ fn the_lethal_hit_adds_no_condition_change() {
 
 #[test]
 fn the_snapshot_of_a_character_holds_its_own_hit_points_and_the_condition_of_the_others() {
-    let (mut world, first, creatures) = world_with_creatures(0);
+    let (mut world, first, creatures) = setup_with_creatures(0);
     let second = world.create_entity(
         Species::Character.parameters(),
         at(4, 4),
@@ -311,13 +317,14 @@ fn each_hit_on_a_character_shows_its_next_condition_to_the_other_and_its_hit_poi
     let mut misses = 0;
     for seed in 0..8 {
         // The attacker strikes the character east of it, which waits.
-        let mut world = World::new(seed, Speed::new(1));
+        let mut world = Setup::new(seed, Speed::new(1));
         let attacker = world.awaited();
         let target = world.create_entity(
             Species::Character.parameters().with_speed(Speed::new(2)),
             at(2, 1),
             Controller::Player,
         );
+        let mut world = world.start();
 
         // A6, A7, A10: 10 hit points, less 3 at each hit. 7 is below full,
         // 4 is below half, 1 is below a quarter.

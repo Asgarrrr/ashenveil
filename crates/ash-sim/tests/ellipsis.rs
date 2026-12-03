@@ -28,7 +28,7 @@ use ash_sim::perception::{
     PerceivedHealth,
 };
 use ash_sim::species::Species;
-use ash_sim::world::World;
+use ash_sim::world::{Setup, World};
 
 #[path = "draw/seed.rs"]
 mod seed;
@@ -473,9 +473,9 @@ fn duel() -> Duel {
 
 /// The duel, on a world where `extras` creates more entities after the
 /// striker, before the first turn.
-fn duel_with<T>(extras: impl Fn(&mut World) -> T) -> (Duel, T) {
+fn duel_with<T>(extras: impl Fn(&mut Setup) -> T) -> (Duel, T) {
     let cast = |seed| {
-        let mut world = World::new(seed, Speed::new(1));
+        let mut world = Setup::new(seed, Speed::new(1));
         let victim = world.awaited();
         let striker = world.create_entity(
             Species::Character.parameters(),
@@ -483,7 +483,7 @@ fn duel_with<T>(extras: impl Fn(&mut World) -> T) -> (Duel, T) {
             Controller::Player,
         );
         let extra = extras(&mut world);
-        (world, victim, striker, extra)
+        (world.start(), victim, striker, extra)
     };
     let (_, _, striker, _) = cast(0);
     let (mut world, victim, striker, extra) = cast(seed_where(|seed| {

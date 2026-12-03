@@ -21,7 +21,7 @@ use ash_sim::controller::Controller;
 use ash_sim::death::Died;
 use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange, PerceivedCorpse};
 use ash_sim::species::Species;
-use ash_sim::world::World;
+use ash_sim::world::{Setup, World};
 
 #[path = "draw/seed.rs"]
 mod seed;
@@ -230,7 +230,7 @@ struct Passage {
 const PASSAGE: TilePosition = TilePosition { x: 7, y: 3, z: 0 };
 
 fn passage(seed: u64) -> Passage {
-    let mut world = World::new(seed, Speed::new(1));
+    let mut world = Setup::new(seed, Speed::new(1));
     let watcher = world.awaited();
     // The second creature to die is created first: the order of the deaths
     // is not the order of creation, nor the order of the ids.
@@ -260,7 +260,7 @@ fn passage(seed: u64) -> Passage {
         Controller::Player,
     );
     Passage {
-        world,
+        world: world.start(),
         watcher,
         hunter,
         first,
@@ -341,7 +341,7 @@ struct Corners {
 }
 
 fn corners(seed: u64) -> Corners {
-    let mut world = World::new(seed, Speed::new(1));
+    let mut world = Setup::new(seed, Speed::new(1));
     let watcher = world.awaited();
     // Created first, the second creature to die has the lower id.
     let second = world.create_entity(
@@ -385,7 +385,7 @@ fn corners(seed: u64) -> Corners {
         Controller::Player,
     );
     Corners {
-        world,
+        world: world.start(),
         watcher,
         first_striker,
         second_striker,

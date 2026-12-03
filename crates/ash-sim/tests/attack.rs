@@ -21,7 +21,7 @@ use ash_sim::action::{Action, Offer, Refused};
 use ash_sim::controller::Controller;
 use ash_sim::perception::{ChangeKind, Outcome};
 use ash_sim::species::Species;
-use ash_sim::world::World;
+use ash_sim::world::{Setup, World};
 
 #[path = "draw/seed.rs"]
 mod seed;
@@ -45,14 +45,14 @@ fn at(x: u32, y: u32) -> TilePosition {
 /// The character, created first, and a neutral creature of speed 2 (R6)
 /// at `start`.
 fn world_with_creature(seed: u64, start: TilePosition) -> (World, EntityId, EntityId) {
-    let mut world = World::new(seed, Speed::new(1));
+    let mut world = Setup::new(seed, Speed::new(1));
     let character = world.awaited();
     let creature = world.create_entity(
         Species::NeutralCreature.parameters(),
         start,
         Controller::Simulation,
     );
-    (world, character, creature)
+    (world.start(), character, creature)
 }
 
 /// The first attack offered to the awaited character, clockwise from the
@@ -168,13 +168,14 @@ fn an_adjacent_entity_can_be_attacked_for_100() {
 #[test]
 fn an_attacker_of_speed_2_pays_50() {
     // A5: the base cost of 100 is divided by the attacker's speed.
-    let mut world = World::new(SEED, Speed::new(2));
+    let mut world = Setup::new(SEED, Speed::new(2));
     let character = world.awaited();
     world.create_entity(
         Species::NeutralCreature.parameters(),
         at(2, 1),
         Controller::Simulation,
     );
+    let mut world = world.start();
 
     let offer = offered_attack(&world).expect("the adjacent creature can be attacked");
     assert_eq!(offer.cost, ActionCost::new(50));
@@ -308,12 +309,13 @@ fn the_roam_never_attacks_the_character_next_to_it() {
 #[test]
 fn an_entity_of_another_controller_is_offered_the_same_attack() {
     // R3: the offers do not depend on the controller.
-    let mut world = World::new(SEED, Speed::new(1));
+    let mut world = Setup::new(SEED, Speed::new(1));
     let other = world.create_entity(
         Species::Character.parameters(),
         at(2, 1),
         Controller::Player,
     );
+    let mut world = world.start();
     world.submit(Action::Wait).expect("a wait is never refused");
     assert_eq!(world.awaited(), other);
     assert_eq!(

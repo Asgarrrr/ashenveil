@@ -3,6 +3,7 @@ use ash_core::tile::{Direction, TilePosition};
 use ash_sim::action::Action;
 use ash_sim::controller::Controller;
 use ash_sim::species::Species;
+use ash_sim::world::Setup;
 
 use super::*;
 
@@ -12,13 +13,14 @@ const STRIKE_TURNS: usize = 2_000;
 /// A world whose character has acted, so it awaits a second entity that
 /// another player connection controls. Returns both entities.
 pub fn world_awaiting_another_player() -> (World, EntityId, EntityId) {
-    let mut world = World::new(0, Speed::new(1));
+    let mut world = Setup::new(0, Speed::new(1));
     let character = world.awaited();
     let other = world.create_entity(
         Species::Character.parameters().with_speed(Speed::new(2)),
         TilePosition { x: 3, y: 1, z: 0 },
         Controller::Player,
     );
+    let mut world = world.start();
     assert_eq!(world.submit(Action::Wait), Ok(()));
     assert_eq!(world.awaited(), other);
     (world, character, other)
@@ -64,7 +66,7 @@ fn a_turn_goes_out_with_its_own_healing_numbers() {
 /// perceives every condition of the struck character.
 #[test]
 fn a_struck_character_gets_its_hit_points_and_shows_each_condition_to_another() {
-    let mut world = World::new(0, Speed::new(1));
+    let mut world = Setup::new(0, Speed::new(1));
     let attacker = world.awaited();
     let east = TilePosition { x: 2, y: 1, z: 0 };
     let target = world.create_entity(
@@ -72,6 +74,7 @@ fn a_struck_character_gets_its_hit_points_and_shows_each_condition_to_another() 
         east,
         Controller::Player,
     );
+    let mut world = world.start();
     let health = |world: &World, viewer: EntityId| match snapshot(world, viewer) {
         ServerMessage::Snapshot(snapshot) => snapshot
             .entities
@@ -137,10 +140,11 @@ fn a_struck_character_gets_its_hit_points_and_shows_each_condition_to_another() 
 /// (D19), and the stranger takes (2, 1).
 #[test]
 fn the_wire_arrival_names_the_tile_of_the_stranger() {
-    let mut world = World::new(0, Speed::new(1));
+    let mut world = Setup::new(0, Speed::new(1));
     let striker = world.awaited();
     let east = TilePosition { x: 2, y: 1, z: 0 };
     let victim = world.create_entity(Species::Character.parameters(), east, Controller::Player);
+    let mut world = world.start();
 
     let mut turns = 0;
     while world.stranger_of(victim).is_none() {
@@ -173,7 +177,7 @@ fn the_wire_arrival_names_the_tile_of_the_stranger() {
 /// strikes until it dies. No creature acts, whatever the seed.
 #[test]
 fn the_wire_snapshot_keeps_the_corpses_in_the_order_of_the_deaths() {
-    let mut world = World::new(0, Speed::new(1));
+    let mut world = Setup::new(0, Speed::new(1));
     let viewer = world.awaited();
     let at = |x, y| TilePosition { x, y, z: 0 };
     // Created first, the second victim has the lower id.
@@ -197,6 +201,7 @@ fn the_wire_snapshot_keeps_the_corpses_in_the_order_of_the_deaths() {
         at(7, 4),
         Controller::Player,
     );
+    let mut world = world.start();
 
     let mut died = 0;
     for _ in 0..STRIKE_TURNS {

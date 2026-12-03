@@ -12,7 +12,7 @@ use ash_protocol::message::ResumeToken;
 use ash_sim::action::Action;
 use ash_sim::controller::Controller;
 use ash_sim::species::Species;
-use ash_sim::world::World;
+use ash_sim::world::{Setup, World};
 
 use crate::quarantine::{self, Quarantined};
 
@@ -158,10 +158,10 @@ impl Registry {
 /// second character east of it, both at speed 1, and no creature. Returns
 /// the second, which no connection controls.
 fn struck_world(seed: u64) -> (World, EntityId) {
-    let mut world = World::new(seed, Speed::new(1));
+    let mut world = Setup::new(seed, Speed::new(1));
     let east = world.position(world.awaited()).step(Direction::East);
     let second = world.create_entity(Species::Character.parameters(), east, Controller::Player);
-    (world, second)
+    (world.start(), second)
 }
 
 /// The world of the near entry: the skeleton world of `seed`, except that
@@ -170,7 +170,7 @@ fn struck_world(seed: u64) -> (World, EntityId) {
 /// the character within a few commands, as the web fixtures need.
 fn near_world(seed: u64) -> World {
     let at = |x, y| TilePosition { x, y, z: 0 };
-    let mut world = World::new(seed, Speed::new(1));
+    let mut world = Setup::new(seed, Speed::new(1));
     world.create_entity(
         Species::BeingHostileByNature.parameters(),
         at(7, 4),
@@ -181,7 +181,7 @@ fn near_world(seed: u64) -> World {
         at(1, 4),
         Controller::Simulation,
     );
-    world
+    world.start()
 }
 
 /// The test entry: while `world` awaits `striker`, it attacks west, toward

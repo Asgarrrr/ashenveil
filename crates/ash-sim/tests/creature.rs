@@ -21,7 +21,7 @@ use ash_sim::action::Action;
 use ash_sim::controller::Controller;
 use ash_sim::perception::{ChangeKind, Outcome, PerceivedChange};
 use ash_sim::species::Species;
-use ash_sim::world::World;
+use ash_sim::world::{Setup, World};
 
 #[path = "draw/seed.rs"]
 mod seed;
@@ -38,14 +38,14 @@ fn at(x: u32, y: u32) -> TilePosition {
 /// The character, created first, and a neutral creature of speed 2 (R6)
 /// at `start`.
 fn world_with_creature(seed: u64, start: TilePosition) -> (World, EntityId, EntityId) {
-    let mut world = World::new(seed, Speed::new(1));
+    let mut world = Setup::new(seed, Speed::new(1));
     let character = world.awaited();
     let creature = world.create_entity(
         Species::NeutralCreature.parameters(),
         start,
         Controller::Simulation,
     );
-    (world, character, creature)
+    (world.start(), character, creature)
 }
 
 /// The first move offered to the awaited character, clockwise from the

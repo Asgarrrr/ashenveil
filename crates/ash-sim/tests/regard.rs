@@ -23,7 +23,7 @@ use ash_sim::controller::Controller;
 use ash_sim::perception::{self, ChangeKind, Disposition, Outcome};
 use ash_sim::regard::Regard;
 use ash_sim::species::Species;
-use ash_sim::world::World;
+use ash_sim::world::{Setup, World};
 
 #[path = "draw/seed.rs"]
 mod seed;
@@ -85,14 +85,14 @@ fn disposition(world: &World, viewer: EntityId, entity: EntityId) -> Option<Disp
 /// speed 1 (C34). After the character's wait at zero, each acts at zero,
 /// the neutral one first (R8).
 fn two_creatures(seed: u64, regard: Regard) -> (World, EntityId, EntityId) {
-    let mut world = World::new(seed, Speed::new(1));
+    let mut world = Setup::new(seed, Speed::new(1));
     let authored = Species::NeutralCreature
         .parameters()
         .with_regard(Species::BeingHostileByNature, regard);
     let striker = world.create_entity(authored, at(20, 2), Controller::Simulation);
     let hostile = Species::BeingHostileByNature.parameters();
     let struck = world.create_entity(hostile, at(21, 2), Controller::Simulation);
-    (world, striker, struck)
+    (world.start(), striker, struck)
 }
 
 /// The character waits `waits` times.
@@ -162,10 +162,11 @@ fn a_bumped_creature_does_not_strike_back() {
     // C10: a bump is no harm. The character bumps the neutral creature east
     // of it, which acts next, at zero, still neutral.
     for seed in ANY_SEEDS {
-        let mut world = World::new(seed, Speed::new(1));
+        let mut world = Setup::new(seed, Speed::new(1));
         let character = world.awaited();
         let neutral = Species::NeutralCreature.parameters();
         let creature = world.create_entity(neutral, at(2, 1), Controller::Simulation);
+        let mut world = world.start();
 
         assert_eq!(world.submit(Action::Move(Direction::East)), Ok(()));
 
@@ -194,13 +195,13 @@ fn a_bumped_creature_does_not_strike_back() {
 /// first. The character every world starts with watches from the start
 /// tile.
 fn passage(seed: u64) -> (World, [EntityId; 2], EntityId) {
-    let mut world = World::new(seed, Speed::new(1));
+    let mut world = Setup::new(seed, Speed::new(1));
     let character = Species::Character.parameters();
     let hunter = world.create_entity(character, at(7, 2), Controller::Player);
     let neutral = Species::NeutralCreature.parameters();
     let creature = world.create_entity(neutral, at(7, 3), Controller::Simulation);
     let second = world.create_entity(character, at(7, 4), Controller::Player);
-    (world, [hunter, second], creature)
+    (world.start(), [hunter, second], creature)
 }
 
 /// A precondition, not the claim: the first draw of `creature` for the
@@ -256,10 +257,11 @@ fn a_creature_that_a_character_strikes_regards_every_character_as_a_threat() {
 fn a_character_struck_by_a_character_shows_no_disposition() {
     // C37: whatever it remembers of the harm, hit or miss.
     for seed in ANY_SEEDS {
-        let mut world = World::new(seed, Speed::new(1));
+        let mut world = Setup::new(seed, Speed::new(1));
         let striker = world.awaited();
         let character = Species::Character.parameters();
         let struck = world.create_entity(character, at(2, 1), Controller::Player);
+        let mut world = world.start();
 
         assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
 

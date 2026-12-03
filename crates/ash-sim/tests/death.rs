@@ -23,7 +23,7 @@ use ash_sim::combat::Condition;
 use ash_sim::controller::Controller;
 use ash_sim::perception::{self, ChangeKind, Disposition, Outcome, PerceivedChange};
 use ash_sim::species::Species;
-use ash_sim::world::World;
+use ash_sim::world::{Setup, World};
 
 #[path = "draw/seed.rs"]
 mod seed;
@@ -111,16 +111,22 @@ fn wounded(entity: EntityId) -> PerceivedChange {
 /// (C34). The hostile creature strikes the character (C25):
 /// `outlives_its_hunts` gives the seeds where the character survives.
 fn world_with_creatures(seed: u64) -> (World, EntityId, [EntityId; 2]) {
-    let mut world = World::new(seed, Speed::new(CHARACTER_SPEED));
-    let character = world.awaited();
+    let (setup, character, creatures) = setup_with_creatures(seed);
+    (setup.start(), character, creatures)
+}
+
+/// The setup of `world_with_creatures`, before its first turn.
+fn setup_with_creatures(seed: u64) -> (Setup, EntityId, [EntityId; 2]) {
+    let mut setup = Setup::new(seed, Speed::new(CHARACTER_SPEED));
+    let character = setup.awaited();
     let creatures = [
         (Species::BeingHostileByNature, at(7, 4)),
         (Species::NeutralCreature, at(1, 4)),
     ]
     .map(|(species, start)| {
-        world.create_entity(species.parameters(), start, Controller::Simulation)
+        setup.create_entity(species.parameters(), start, Controller::Simulation)
     });
-    (world, character, creatures)
+    (setup, character, creatures)
 }
 
 /// The attack toward `target` once it stands next to the awaited character
@@ -236,7 +242,7 @@ fn ambush(seed: u64, lethal: Action, with_third: bool) -> (World, Ambush) {
 
 /// The world of `ambush`, before any turn.
 fn ambush_cast(seed: u64, with_third: bool) -> (World, Ambush) {
-    let mut world = World::new(seed, Speed::new(1));
+    let mut world = Setup::new(seed, Speed::new(1));
     let cast = Ambush {
         first: world.awaited(),
         second: world.create_entity(
@@ -257,7 +263,7 @@ fn ambush_cast(seed: u64, with_third: bool) -> (World, Ambush) {
             )
         }),
     };
-    (world, cast)
+    (world.start(), cast)
 }
 
 /// The first character of `cast` strikes the creature east of it, then the
@@ -272,13 +278,14 @@ fn strike_twice(world: &mut World, cast: &Ambush, lethal: Action) {
 /// The first character strikes the second, which stands east of it and
 /// waits, until `hits` strikes have hit.
 fn strike_a_character(seed: u64, hits: usize) -> (World, EntityId) {
-    let mut world = World::new(seed, Speed::new(1));
+    let mut world = Setup::new(seed, Speed::new(1));
     let attacker = world.awaited();
     let target = world.create_entity(
         Species::Character.parameters().with_speed(Speed::new(2)),
         at(2, 1),
         Controller::Player,
     );
+    let mut world = world.start();
     let landed = |world: &World| {
         world
             .perceived_changes()
@@ -379,13 +386,13 @@ fn a_creature_dies_at_its_second_hit_and_its_death_is_perceived_right_after() {
 #[test]
 fn each_kill_in_one_world_removes_the_creature_it_names_and_is_perceived() {
     let cast = |seed| {
-        let (mut world, character, [hostile, neutral]) = world_with_creatures(seed);
-        let third = world.create_entity(
+        let (mut setup, character, [hostile, neutral]) = setup_with_creatures(seed);
+        let third = setup.create_entity(
             Species::NeutralCreature.parameters(),
             at(7, 1),
             Controller::Simulation,
         );
-        (world, character, [hostile, neutral, third])
+        (setup.start(), character, [hostile, neutral, third])
     };
     // A seed where the character kills the three creatures before one of
     // them kills it (A13).
@@ -551,7 +558,7 @@ fn at_a_tie_with_a_living_creature_the_entry_of_the_dead_creature_draws_nothing(
     // Due at time zero in creation order (R8): two characters, the creature
     // they kill, a second creature, then a third character.
     let cast = |seed| {
-        let mut world = World::new(seed, Speed::new(1));
+        let mut world = Setup::new(seed, Speed::new(1));
         let first = world.awaited();
         let second = world.create_entity(
             Species::Character.parameters(),
@@ -573,7 +580,7 @@ fn at_a_tie_with_a_living_creature_the_entry_of_the_dead_creature_draws_nothing(
             at(4, 1),
             Controller::Player,
         );
-        (world, [first, second, dead, living, third])
+        (world.start(), [first, second, dead, living, third])
     };
     let (_, [first, second, ..]) = cast(0);
     for seed in seeds_of_two_hits::<64>(first, second) {

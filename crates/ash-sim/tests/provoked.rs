@@ -22,7 +22,7 @@ use ash_sim::combat::Condition;
 use ash_sim::controller::Controller;
 use ash_sim::perception::{self, ChangeKind, Disposition, Outcome, PerceivedChange};
 use ash_sim::species::Species;
-use ash_sim::world::World;
+use ash_sim::world::{Setup, World};
 
 #[path = "draw/seed.rs"]
 mod seed;
@@ -53,7 +53,7 @@ struct Passage {
 }
 
 fn passage(seed: u64) -> Passage {
-    let mut world = World::new(seed, Speed::new(1));
+    let mut world = Setup::new(seed, Speed::new(1));
     let watcher = world.awaited();
     let hunter = world.create_entity(
         Species::Character.parameters(),
@@ -71,7 +71,7 @@ fn passage(seed: u64) -> Passage {
         Controller::Player,
     );
     Passage {
-        world,
+        world: world.start(),
         watcher,
         hunter,
         creature,
