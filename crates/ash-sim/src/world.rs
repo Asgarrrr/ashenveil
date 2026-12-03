@@ -313,11 +313,11 @@ impl World {
     /// The offers of `entity`: the actions the rules allow it, with their
     /// costs (R9, R14).
     fn offers_of(&self, entity: EntityId) -> Vec<Offer> {
-        let speed = self.speed(entity);
-        action::offered(&Perception::whole_map(self, entity), entity)
+        let perception = Perception::whole_map(self, entity);
+        action::offered(&perception, entity)
             .map(|action| Offer {
                 action,
-                cost: action.cost(speed),
+                cost: action::becomes(self, &perception, entity, action).1,
             })
             .collect()
     }

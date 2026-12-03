@@ -73,6 +73,26 @@ pub(crate) fn offered<'p>(
         .filter(move |&action| allowed(perception, actor, action))
 }
 
+/// R9, A1, A5: the action that `submitted`, which the rules allow `actor`,
+/// becomes, with the cost the world charges for it. The offers and
+/// `resolve` both read it, so an offer shows the cost its entity pays.
+pub(crate) fn becomes(
+    world: &World,
+    perception: &Perception<'_>,
+    actor: EntityId,
+    submitted: Action,
+) -> (Action, ActionCost) {
+    // A1: a character's move into a creature it perceives as hostile is the
+    // attack on it, with the attack's outcome and cost (A5).
+    let action = match submitted {
+        Action::Move(direction) if combat::move_attacks(world, perception, actor, direction) => {
+            Action::Attack(direction)
+        }
+        other => other,
+    };
+    (action, action.cost(world.speed(actor)))
+}
+
 /// F4: what the choice of `actor` changes, or `Refused` when `allowed`
 /// says no to its action. Pure: the refusal reads only `perception`, the
 /// outcome reads the true `world` and cannot fail. The write of the choice
@@ -96,14 +116,7 @@ pub(crate) fn resolve(
     if !allowed(perception, actor, action) {
         return Err(Refused);
     }
-    // A1: a character's move into a creature it perceives as hostile is the
-    // attack on it, with the attack's outcome and cost (A5).
-    let action = match action {
-        Action::Move(direction) if combat::move_attacks(world, perception, actor, direction) => {
-            Action::Attack(direction)
-        }
-        submitted => submitted,
-    };
+    let (action, cost) = becomes(world, perception, actor, action);
     let mut in_order = intention::written(world, actor, intention);
     let outcome = match action {
         Action::Wait => Outcome::Waited,
@@ -133,7 +146,6 @@ pub(crate) fn resolve(
     // A11: what an attack does to its target is perceived after the hit or
     // the miss.
     in_order.extend(combat::struck(world, actor, outcome));
-    let cost = action.cost(world.speed(actor));
     // H1, H6: only a wait heals, and what it heals is perceived after it.
     if action == Action::Wait {
         in_order.extend(healing::waited(world, actor, cost));
