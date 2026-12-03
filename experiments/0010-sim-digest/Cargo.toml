@@ -1,0 +1,22 @@
+# Throwaway experiment of docs/plans/0010-design-analysis.md: the digest of
+# a simulated world, computed natively and on wasm32. Outside the workspace,
+# like `fuzz/`: it exports a C symbol, which needs an unsafe attribute.
+
+[package]
+name = "sim-digest"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+ash-core = { path = "../../crates/ash-core" }
+ash-sim = { path = "../../crates/ash-sim" }
+
+# Overflow checks on, as the release profile of the workspace sets them.
+[profile.release]
+overflow-checks = true
+
+[workspace]
