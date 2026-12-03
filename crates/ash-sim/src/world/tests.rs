@@ -98,25 +98,32 @@ fn apply_installs_every_index_a_handle_consumed_for_one_purpose() {
 /// Issue #99, ADR 0006, clause 5: no rule holds the seed. A rule holds
 /// `&World` and can print it, then compute its next draws from the seed and
 /// `draw_count`. So the debug form of a world, and of the setup that holds
-/// it, shows no seed, in any notation.
+/// it, shows no seed, in any notation. A search for each notation misses
+/// some, such as binary or the bytes, so two worlds that differ only by
+/// their seed must also print the same.
 #[test]
 fn the_debug_form_of_a_world_shows_no_seed() {
-    for seed in [u64::MAX, 0xa409_3822_299f_31d0] {
+    let shown = |seed: u64| {
         let setup = Setup::new(seed, Speed::new(1));
         let world = World::skeleton(seed);
-        let shown = [
+        [
             format!("{setup:?}"),
+            format!("{setup:#?}"),
             format!("{world:?}"),
             format!("{world:#?}"),
             format!("{world:x?}"),
             format!("{world:X?}"),
-        ];
-        for shown in shown {
+        ]
+    };
+    let [first, second] = [u64::MAX, 0xa409_3822_299f_31d0];
+    for seed in [first, second] {
+        for shown in shown(seed) {
             for notation in [format!("{seed}"), format!("{seed:x}"), format!("{seed:X}")] {
                 assert!(!shown.contains(&notation), "{shown}");
             }
         }
     }
+    assert_eq!(shown(first), shown(second), "the seed shows");
 }
 
 #[test]
