@@ -15,31 +15,41 @@
 //! ```
 
 use ash_core::entity::{EntityId, Speed};
-use ash_core::tile::{Direction, TilePosition};
+use ash_core::tile::Direction;
 use ash_core::time::Time;
 use ash_sim::action::Action;
 use ash_sim::combat::Condition;
 use ash_sim::controller::Controller;
-use ash_sim::perception::{
-    self, ChangeKind, Outcome, PerceivedChange, PerceivedEntity, PerceivedHealth,
-};
+use ash_sim::perception::{ChangeKind, Outcome, PerceivedChange, PerceivedHealth};
 use ash_sim::species::Species;
 use ash_sim::world::World;
 
+#[path = "perception/perceived.rs"]
+mod perceived;
+#[path = "perception/perceived_by.rs"]
+mod perceived_by;
 #[path = "draw/seed.rs"]
 #[expect(dead_code, reason = "this test needs several seeds, never one")]
 mod seed;
 #[path = "draw/strike.rs"]
 mod strike;
+#[path = "chase/strike_or_chase.rs"]
+mod strike_or_chase;
+#[path = "world/tile.rs"]
+mod tile;
+#[path = "world/world_with_creatures.rs"]
+mod world_with_creatures;
 
+use perceived::perceived;
+use perceived_by::perceived_by;
 use seed::seeds_where;
 use strike::strikes;
+use strike_or_chase::strike_or_chase;
+use tile::at;
+use world_with_creatures::world_with_creatures;
 
 /// Character turns after which a hunt that has not hit its target fails.
 const HUNT_TURNS: usize = 2_000;
-
-/// The speed of the hunting character.
-const CHARACTER_SPEED: u64 = 2;
 
 /// A6: whether, on `seed`, the second hit of the character on the hostile
 /// creature comes before the fourth hit of the creature on it, which kills
@@ -63,37 +73,6 @@ fn the_hunt_ends_first(seed: u64, character: EntityId, hostile: EntityId) -> boo
         < 4
 }
 
-fn at(x: u32, y: u32) -> TilePosition {
-    TilePosition { x, y, z: 0 }
-}
-
-/// The character, created first, then a hostile creature at (7, 4) and a
-/// neutral one at (1, 4). The hostile creature acts at speed 1 and the
-/// neutral one at speed 2 (R6, C34). The hostile creature strikes
-/// the character (A13): `the_hunt_ends_first` gives the seeds where it
-/// does not kill it first.
-fn world_with_creatures(seed: u64) -> (World, EntityId, [EntityId; 2]) {
-    let mut world = World::new(seed, Speed::new(CHARACTER_SPEED));
-    let character = world.awaited();
-    let creatures = [
-        (Species::BeingHostileByNature, at(7, 4)),
-        (Species::NeutralCreature, at(1, 4)),
-    ]
-    .map(|(species, start)| {
-        world.create_entity(species.parameters(), start, Controller::Simulation)
-    });
-    (world, character, creatures)
-}
-
-/// What `viewer` perceives of `entity`, which is in the world.
-fn perceived(world: &World, viewer: EntityId, entity: EntityId) -> PerceivedEntity {
-    perception::snapshot(world, viewer)
-        .entities
-        .into_iter()
-        .find(|perceived| perceived.entity == entity)
-        .unwrap_or_else(|| panic!("{viewer:?} does not perceive {entity:?}"))
-}
-
 /// What `viewer` perceives of the hit points of `entity`.
 fn health(world: &World, viewer: EntityId, entity: EntityId) -> PerceivedHealth {
     perceived(world, viewer, entity).health
@@ -102,11 +81,6 @@ fn health(world: &World, viewer: EntityId, entity: EntityId) -> PerceivedHealth 
 /// True when `change` is a hit of `attacker` on `target`.
 fn is_hit(change: PerceivedChange, attacker: EntityId, target: EntityId) -> bool {
     (change.entity, change.kind) == (attacker, ChangeKind::Act(Outcome::Hit(target)))
-}
-
-/// The changes `character` perceived, in order (D5).
-fn perceived_by(world: &World, character: EntityId) -> Vec<PerceivedChange> {
-    world.perceived_changes_of(character).collect()
 }
 
 /// The index of each change of condition among the changes `character`
@@ -118,34 +92,6 @@ fn condition_changes(world: &World, character: EntityId) -> Vec<usize> {
         .filter(|(_, change)| matches!(change.kind, ChangeKind::Condition(_)))
         .map(|(index, _)| index)
         .collect()
-}
-
-/// The attack toward `target` once it stands next to the awaited character
-/// (A3); before that, the offered move that brings the character closest. A
-/// wait when no move is offered.
-fn strike_or_chase(world: &World, target: TilePosition) -> Action {
-    let from = world.position(world.awaited());
-    let distance = |position: TilePosition| {
-        position
-            .x
-            .abs_diff(target.x)
-            .max(position.y.abs_diff(target.y))
-    };
-    if let Some(toward) = Direction::ALL
-        .into_iter()
-        .find(|&direction| from.step(direction) == target)
-    {
-        return Action::Attack(toward);
-    }
-    world
-        .offers()
-        .into_iter()
-        .filter_map(|offer| match offer.action {
-            Action::Move(direction) => Some(direction),
-            Action::Wait | Action::Attack(_) => None,
-        })
-        .min_by_key(|&direction| distance(from.step(direction)))
-        .map_or(Action::Wait, Action::Move)
 }
 
 /// The character chases and strikes `target` until a strike hits. Returns

@@ -2,30 +2,32 @@
 
 use ash_core::draw::Purpose;
 use ash_core::entity::{EntityId, Speed};
-use ash_core::tile::{Direction, TilePosition};
+use ash_core::tile::Direction;
 use ash_sim::action::{Action, Refused};
 use ash_sim::controller::Controller;
 use ash_sim::perception::{self, ChangeKind, Outcome};
 use ash_sim::species::Species;
 use ash_sim::world::World;
 
+#[path = "perception/is_attack.rs"]
+mod is_attack;
 #[path = "draw/seed.rs"]
 mod seed;
 #[path = "draw/strike.rs"]
 mod strike;
+#[path = "world/tile.rs"]
+mod tile;
 
+use is_attack::is_attack;
 use seed::seed_where;
 use strike::strikes;
+use tile::at;
 
 /// Any seed: the claim of a refusal holds whatever the draws.
 const SEED: u64 = 0;
 
 /// The time units of the long run.
 const RUN_UNITS: u64 = 5_000;
-
-fn at(x: u32, y: u32) -> TilePosition {
-    TilePosition { x, y, z: 0 }
-}
 
 /// A character at (1, 1) at speed 2 and a being hostile by nature east of
 /// it at speed 1 (C34): a strike costs 50 for the character and 100 for the
@@ -102,10 +104,6 @@ fn acts_before(world: &World, entity: EntityId, time: u64) -> Vec<Outcome> {
             _ => None,
         })
         .collect()
-}
-
-fn is_attack(outcome: Outcome) -> bool {
-    matches!(outcome, Outcome::Hit(_) | Outcome::Missed(_))
 }
 
 /// C42, ADR 0006: the creature created last draws for the purpose roam

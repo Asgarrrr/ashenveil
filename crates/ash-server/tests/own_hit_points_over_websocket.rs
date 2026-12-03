@@ -27,7 +27,7 @@ use ash_sim::species::Species;
 use ash_sim::world::World;
 
 use connection::{Socket, send};
-use message::receive;
+use reply_or_refusal::reply;
 use struck::start_struck_server;
 
 #[path = "websocket/action.rs"]
@@ -38,6 +38,8 @@ mod change;
 mod connection;
 #[path = "websocket/message.rs"]
 mod message;
+#[path = "websocket/reply_or_refusal.rs"]
+mod reply_or_refusal;
 #[path = "websocket/strike.rs"]
 mod strike;
 #[path = "websocket/struck.rs"]
@@ -74,23 +76,6 @@ fn start_server() -> SocketAddr {
 fn connect(address: SocketAddr, received: usize) -> Socket {
     let received = u64::try_from(received).expect("a small count");
     connection::connect(address, token(), received)
-}
-
-/// Every message of one greeting or one reply: up to the turn of the
-/// client's character or a refusal, both included. An ended connection or
-/// bytes that do not decode end it early.
-fn reply(socket: &mut Socket) -> Vec<ServerMessage> {
-    let mut messages = Vec::new();
-    loop {
-        match receive(socket) {
-            Some(message @ (ServerMessage::Awaited { .. } | ServerMessage::Refused)) => {
-                messages.push(message);
-                return messages;
-            }
-            Some(message) => messages.push(message),
-            None => return messages,
-        }
-    }
 }
 
 /// The perceived changes `messages` hold, in order.

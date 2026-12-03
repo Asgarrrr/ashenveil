@@ -23,20 +23,28 @@ use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange, PerceivedC
 use ash_sim::species::Species;
 use ash_sim::world::World;
 
+#[path = "perception/deaths.rs"]
+mod deaths;
 #[path = "draw/seed.rs"]
 mod seed;
+#[path = "perception/standing.rs"]
+mod standing;
 #[path = "draw/strike.rs"]
 mod strike;
+#[path = "chase/strike_or_chase.rs"]
+mod strike_or_chase;
+#[path = "world/tile.rs"]
+mod tile;
 
+use deaths::deaths;
 use seed::seed_where;
+use standing::standing;
 use strike::strikes;
+use strike_or_chase::strike_or_chase;
+use tile::at;
 
 /// Turns after which a fight that has not ended fails.
 const MOST_TURNS: usize = 2_000;
-
-fn at(x: u32, y: u32) -> TilePosition {
-    TilePosition { x, y, z: 0 }
-}
 
 /// The corpses `viewer` perceives, in the order of the snapshot.
 fn corpses(world: &World, viewer: EntityId) -> Vec<PerceivedCorpse> {
@@ -53,56 +61,11 @@ fn creature_corpse(entity: EntityId, position: TilePosition) -> PerceivedCorpse 
     }
 }
 
-/// Where the awaited character perceives `entity`; `None` once it left the
-/// world.
-fn standing(world: &World, entity: EntityId) -> Option<TilePosition> {
-    perception::snapshot(world, world.awaited())
-        .entities
-        .iter()
-        .find(|perceived| perceived.entity == entity)
-        .map(|perceived| perceived.position)
-}
-
 /// The direction from `from` to the neighboring tile `to`, if they touch.
 fn toward(from: TilePosition, to: TilePosition) -> Option<Direction> {
     Direction::ALL
         .into_iter()
         .find(|&direction| from.step(direction) == to)
-}
-
-/// The attack toward `target` once it stands next to the awaited character
-/// (A3); before that, the offered move that brings the character closest. A
-/// wait when no move is offered.
-fn strike_or_chase(world: &World, target: TilePosition) -> Action {
-    let from = world.position(world.awaited());
-    if let Some(direction) = toward(from, target) {
-        return Action::Attack(direction);
-    }
-    let distance = |position: TilePosition| {
-        position
-            .x
-            .abs_diff(target.x)
-            .max(position.y.abs_diff(target.y))
-    };
-    world
-        .offers()
-        .into_iter()
-        .filter_map(|offer| match offer.action {
-            Action::Move(direction) => Some(direction),
-            Action::Wait | Action::Attack(_) => None,
-        })
-        .min_by_key(|&direction| distance(from.step(direction)))
-        .map_or(Action::Wait, Action::Move)
-}
-
-/// The entities whose death the characters perceived, in order.
-fn deaths(world: &World) -> Vec<EntityId> {
-    world
-        .perceived_changes()
-        .iter()
-        .filter(|change| change.kind == ChangeKind::Death)
-        .map(|change| change.entity)
-        .collect()
 }
 
 /// A world built by `setup`, then the accepted commands of `run`: the same

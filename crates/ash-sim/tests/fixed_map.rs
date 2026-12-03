@@ -42,15 +42,16 @@ use ash_sim::world::World;
 
 use Direction::{East, NorthEast, NorthWest, South, SouthEast, SouthWest};
 
+#[path = "world/tile.rs"]
+mod tile;
+
+use tile::at;
+
 /// Any seed: no claim here reads a draw.
 const SEED: u64 = 0;
 
 /// Turns after which a fight that has not ended fails.
 const MOST_TURNS: usize = 2_000;
-
-fn at(x: u32, y: u32) -> TilePosition {
-    TilePosition { x, y, z: 0 }
-}
 
 /// R4, R11: every tile the lone character of `world` reaches by moves the
 /// world accepts, each with the world after a walk of the fewest moves to
