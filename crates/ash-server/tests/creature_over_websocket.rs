@@ -63,8 +63,8 @@ fn token() -> ResumeToken {
 
 /// The play of the test on the skeleton world of `seed`, the chase: the
 /// character takes `chase` of the neutral creature, a move onto its tile
-/// once adjacent, which bumps. Returns the commands up to the bump that the token
-/// asks for; `None` on a world where the play fails.
+/// once adjacent, which bumps. Returns the commands up to the bump that
+/// the token asks for; `None` on a world where the play fails.
 fn play(seed: u64) -> Option<Vec<Action>> {
     let mut world = World::skeleton(seed);
     let character = world.awaited();
