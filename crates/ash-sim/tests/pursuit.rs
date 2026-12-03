@@ -554,6 +554,71 @@ fn it_keeps_its_target_when_another_character_stands_nearer() {
 }
 
 #[test]
+fn the_death_of_its_target_ends_the_intention_at_its_next_turn_where_it_chooses_again() {
+    // C31, C32: in the hall, the creature strikes the character next to it,
+    // its nearest threat, until it dies. The other character waits 4 moves
+    // away. At the creature's next turn, 100 after the lethal strike, its
+    // intention ends and it targets the other character at once: no roam.
+    for seed in ANY_SEEDS {
+        let mut world = World::new(seed, Speed::new(1));
+        let character = Species::Character.parameters();
+        let target = world.create_entity(character, at(13, 6), Controller::Player);
+        let other = world.create_entity(character, at(18, 6), Controller::Player);
+        let hostile = Species::BeingHostileByNature.parameters();
+        let creature = world.create_entity(hostile, at(14, 6), Controller::Simulation);
+
+        play(
+            &mut world,
+            |_, _| Action::Wait,
+            |world| !world.is_embodied(target),
+        );
+        let died = world
+            .perceived_changes()
+            .iter()
+            .find(|change| change.kind == ChangeKind::Death)
+            .map(|change| change.time.units())
+            .expect("the target died");
+        let (seen, acted) = (
+            changes_of(&world, other).len(),
+            outcomes_of(&world, creature).len(),
+        );
+        play(
+            &mut world,
+            |_, _| Action::Wait,
+            |world| outcomes_of(world, creature).len() > acted,
+        );
+
+        let step = match outcomes_of(&world, creature)[acted] {
+            Outcome::Stepped(direction) => direction,
+            other => panic!("seed {seed}: the creature does not step: {other:?}"),
+        };
+        let of_the_creature: Vec<PerceivedChange> = changes_of(&world, other)[seen..]
+            .iter()
+            .filter(|change| change.entity == creature)
+            .copied()
+            .collect();
+        assert_eq!(
+            of_the_creature,
+            [
+                turned(died + 100, creature, other, Disposition::Hostile),
+                change(
+                    died + 100,
+                    creature,
+                    ChangeKind::Act(Outcome::Stepped(step))
+                ),
+            ],
+            "seed {seed}"
+        );
+        assert_eq!(
+            dispositions_perceived(&world, other),
+            [turned(died + 100, creature, other, Disposition::Hostile)],
+            "seed {seed}"
+        );
+        assert_eq!(world.draw_count(creature, Purpose::Roam), 0, "seed {seed}");
+    }
+}
+
+#[test]
 fn the_run_replays_identically() {
     for seed in ANY_SEEDS {
         let (world, character, creature) = outrun(seed);
