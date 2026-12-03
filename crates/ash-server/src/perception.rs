@@ -14,7 +14,7 @@ use ash_sim::perception::{
     self, ChangeKind as SimKind, Outcome as SimOutcome, PerceivedChange as SimChange,
     PerceivedHealth as SimHealth, Turn,
 };
-use ash_sim::world::World;
+use ash_sim::world::{ChangeCount, World};
 
 use crate::action;
 
@@ -74,10 +74,10 @@ fn turn_to_wire(time: Time, character: EntityId, turn: Turn) -> ServerMessage {
     }
 }
 
-/// D6: the character the controller of `first` drives now: `first`, or the
-/// last stranger that followed it.
-pub fn driven(world: &World, first: EntityId) -> EntityId {
-    let mut character = first;
+/// D6: the character the controller of `drove` drives now: `drove`, a
+/// character it drove, or the last stranger that followed it.
+pub fn driven(world: &World, drove: EntityId) -> EntityId {
+    let mut character = drove;
     while let Some(stranger) = world.stranger_of(character) {
         character = stranger;
     }
@@ -95,6 +95,21 @@ pub fn changes_since(
     std::iter::successors(Some(first), |&character| world.stranger_of(character))
         .flat_map(|character| world.perceived_changes_of(character))
         .skip(seen)
+        .map(|change| ServerMessage::Perceived(change_to_wire(change)))
+}
+
+/// R17, D11: the changes the controller of `driven` perceived among those
+/// of the world after `earlier`: those of `driven`, the character it drove
+/// when the world held `earlier` changes, then of each stranger that
+/// followed it. They cost only the later changes: what the controller
+/// held before is never walked again.
+pub fn changes_after(
+    world: &World,
+    driven: EntityId,
+    earlier: ChangeCount,
+) -> impl Iterator<Item = ServerMessage> + '_ {
+    std::iter::successors(Some(driven), |&character| world.stranger_of(character))
+        .flat_map(move |character| world.perceived_changes_of_after(character, earlier))
         .map(|change| ServerMessage::Perceived(change_to_wire(change)))
 }
 

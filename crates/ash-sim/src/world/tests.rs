@@ -436,6 +436,17 @@ fn the_changes_of_an_id_the_world_never_issued_crash_as_never_issued() {
     let _ = world.perceived_changes_of(EntityId::new(1));
 }
 
+/// A count past every change of the world was never a count of this
+/// world: it crashes, never comes back as no change.
+#[test]
+#[should_panic(expected = "this world holds fewer than 1 changes")]
+fn the_changes_after_a_count_past_every_change_crash() {
+    let world = World::new(0, Speed::new(1));
+    let character = world.awaited();
+    assert_eq!(world.perceived_changes, []);
+    let _ = world.perceived_changes_of_after(character, ChangeCount(1));
+}
+
 /// F3: a write names which of the two failures it met.
 #[test]
 #[should_panic(expected = "this world never issued")]
@@ -1120,6 +1131,89 @@ fn the_ellipsis_lasts_10_000_whatever_the_numbers_of_the_dead_character() {
             kind: ChangeKind::Arrival(east),
         }]
     );
+}
+
+/// D5, D11, issue #61: the changes of a character after a count read
+/// none of the changes before it. Each earlier change is rewritten as an
+/// arrival or a death of the character asked about, which a search from
+/// the start of the list would take for its own: the answer stays. The
+/// counts stand before the death of the victim and after it; the
+/// stranger dies before its first turn (D1).
+#[test]
+fn the_changes_after_a_count_read_none_of_the_earlier_changes() {
+    let mut world = World::new(0, Speed::new(1));
+    let striker = world.awaited();
+    let east = TilePosition { x: 2, y: 1, z: 0 };
+    let dying = Health {
+        current: 1,
+        max: 10,
+    };
+    let victim = create(
+        &mut world,
+        Species::Character.parameters(),
+        east,
+        Controller::Player,
+        dying,
+    );
+    for _ in 0..4 {
+        assert_eq!(world.submit(Action::Wait), Ok(()));
+    }
+    assert_eq!(world.awaited(), striker);
+    let before_the_death = world.change_count();
+    strike_to_death_at_zero(&mut world, victim);
+    let after_the_death = world.change_count();
+    let arrived_and_awaited = |world: &World| {
+        world
+            .stranger_of(victim)
+            .is_some_and(|stranger| world.awaited() == stranger)
+    };
+    wait_until(&mut world, arrived_and_awaited);
+    let stranger = world.awaited();
+    world.apply(Effects {
+        in_order: death::effects(&world, stranger),
+        draws: None,
+    });
+
+    let of = |world: &World, character, earlier| {
+        world
+            .perceived_changes_of_after(character, earlier)
+            .collect::<Vec<_>>()
+    };
+    let ended = |changes: &[PerceivedChange], character| {
+        changes.last().map(|change| (change.entity, change.kind))
+            == Some((character, ChangeKind::Death))
+    };
+    let victim_lived = of(&world, victim, before_the_death);
+    assert!(ended(&victim_lived, victim), "{victim_lived:?}");
+    assert_eq!(of(&world, victim, after_the_death), []);
+    let stranger_lived = of(&world, stranger, before_the_death);
+    assert!(
+        matches!(stranger_lived.first(), Some(change) if change.kind == ChangeKind::Arrival(east))
+            && ended(&stranger_lived, stranger),
+        "{stranger_lived:?}"
+    );
+    for earlier in [before_the_death, after_the_death] {
+        assert_ne!(earlier, ChangeCount(0));
+        for character in [striker, victim, stranger] {
+            let mut rewritten = world.clone();
+            for (index, change) in rewritten.perceived_changes[..earlier.0]
+                .iter_mut()
+                .enumerate()
+            {
+                change.entity = character;
+                change.kind = if index % 2 == 0 {
+                    ChangeKind::Arrival(east)
+                } else {
+                    ChangeKind::Death
+                };
+            }
+            assert_eq!(
+                of(&rewritten, character, earlier),
+                of(&world, character, earlier),
+                "{character:?} after {earlier:?}"
+            );
+        }
+    }
 }
 
 /// With no character embodied and no arrival pending, no entry would
