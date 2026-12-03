@@ -2,7 +2,7 @@
 //! It holds ids, not entities: the entry of an entity that left the world
 //! stays until it is the next to act, and the world drops it then.
 
-use alloc::vec::Vec;
+use alloc::collections::BTreeMap;
 
 use ash_core::entity::EntityId;
 use ash_core::time::Time;
@@ -17,29 +17,41 @@ pub enum Entry {
     Arrival { dead: EntityId },
 }
 
+/// Throwaway prototype P3 of `docs/plans/0009-performance-analysis.md`: an
+/// ordered map keyed by the due time, then by a sequence of the schedulings
+/// (ADR 0001, point 6), in place of a sorted `Vec` whose insert moves every
+/// later entry.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Scheduler {
-    /// Sorted from the last to come to the next to come, so `pop` takes the
-    /// end.
-    entries: Vec<(Time, Entry)>,
+    entries: BTreeMap<(Time, u64), Entry>,
+    /// The count of the schedulings so far: of two entries due at the same
+    /// time, the one scheduled first has the lower count (R8).
+    scheduled: u64,
 }
 
 impl Scheduler {
     /// Makes `entry` due at `due`, after every entry already due then.
     pub fn schedule(&mut self, entry: Entry, due: Time) {
-        // Before the entries with the same due time: they became due first.
-        let position = self.entries.partition_point(|&(time, _)| time > due);
-        self.entries.insert(position, (due, entry));
+        let sequence = self.scheduled;
+        self.scheduled = match sequence.checked_add(1) {
+            Some(next) => next,
+            None => ash_core::invariant!("the scheduler ran out of sequence numbers"),
+        };
+        self.entries.insert((due, sequence), entry);
     }
 
     /// The entry that comes next, with its due time.
     pub fn head(&self) -> Option<(Time, Entry)> {
-        self.entries.last().copied()
+        self.entries
+            .first_key_value()
+            .map(|(&(due, _), &entry)| (due, entry))
     }
 
     /// Removes and returns the entry that comes next, with its due time.
     pub fn pop(&mut self) -> Option<(Time, Entry)> {
-        self.entries.pop()
+        self.entries
+            .pop_first()
+            .map(|((due, _), entry)| (due, entry))
     }
 
     /// Throwaway measurement entry of `docs/plans/0009-performance-analysis.md`:
@@ -53,7 +65,7 @@ impl Scheduler {
     /// Whether an arrival is pending (D7).
     pub fn has_pending_arrival(&self) -> bool {
         self.entries
-            .iter()
-            .any(|&(_, entry)| matches!(entry, Entry::Arrival { .. }))
+            .values()
+            .any(|entry| matches!(entry, Entry::Arrival { .. }))
     }
 }
