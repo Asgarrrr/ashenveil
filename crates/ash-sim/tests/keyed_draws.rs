@@ -27,9 +27,10 @@ fn at(x: u32, y: u32) -> TilePosition {
     TilePosition { x, y, z: 0 }
 }
 
-/// A character at (1, 1) and a hostile creature east of it, all at speed 2:
-/// each strike costs 50 (A5). The creature has one character to strike, so
-/// it draws only for the purpose attack.
+/// A character at (1, 1) at speed 2 and a being hostile by nature east of
+/// it at speed 1 (C34): a strike costs 50 for the character and 100 for the
+/// creature (R6, A5). The creature has one character to strike, so it draws
+/// only for the purpose attack.
 fn fight(seed: u64) -> (World, EntityId, EntityId) {
     let mut world = World::new(seed, Speed::new(2));
     let character = world.awaited();
@@ -50,8 +51,10 @@ struct Earlier {
 }
 
 /// Two characters at (1, 1) and (3, 1), a hostile creature between them and
-/// a neutral creature at (7, 4), all at speed 2: a strike and a move cost
-/// 50, a wait 25 (R6, A5). The hostile creature draws for the purposes
+/// a neutral creature at (7, 4). The characters and the neutral creature act
+/// at speed 2: a strike and a move cost 50, a wait 25. The hostile creature
+/// is a being hostile by nature at speed 1: a strike and a move cost 100, a
+/// wait 50 (R6, A5, C34). The hostile creature draws for the purposes
 /// target and attack, the neutral one for the purpose roam. With `last`, a
 /// second neutral creature, created last, stands at (1, 4).
 fn crowd(seed: u64, last: bool) -> (World, Earlier, Option<EntityId>) {

@@ -395,9 +395,10 @@ fn corners(seed: u64) -> Corners {
 }
 
 /// A6: each striker kills its creature with its first two strikes. The
-/// first creature, hostile from the start, misses its two strikes before
-/// it dies, so no character it can reach dies of the second, provoked
-/// later.
+/// first creature, a being hostile by nature, turns hostile at its first
+/// turn toward a character next to it (C25). It strikes three times before
+/// it dies and misses the first two, so it hits at most once, and no
+/// character it can reach dies of the second, provoked later.
 fn corners_seed() -> u64 {
     let Corners {
         first_striker,

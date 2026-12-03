@@ -43,8 +43,9 @@ const CHARACTER_SPEED: u64 = 2;
 
 /// A6: whether, on `seed`, the second hit of the character on the hostile
 /// creature comes before the fourth hit of the creature on it, which kills
-/// it. Next to each other, both strike every 50, so the creature strikes at
-/// most once more than the character.
+/// it. Next to each other, the character strikes every 50 and the creature
+/// every 100 (R6, C34), so the creature strikes at most once more than the
+/// character.
 fn the_hunt_ends_first(seed: u64, character: EntityId, hostile: EntityId) -> bool {
     let mut hits = 0;
     // A hunt strikes at most once a turn: a second hit later than
@@ -67,7 +68,8 @@ fn at(x: u32, y: u32) -> TilePosition {
 }
 
 /// The character, created first, then a hostile creature at (7, 4) and a
-/// neutral one at (1, 4), both at speed 2 (R6). The hostile creature strikes
+/// neutral one at (1, 4). The hostile creature acts at speed 1 and the
+/// neutral one at speed 2 (R6, C34). The hostile creature strikes
 /// the character (A13): `the_hunt_ends_first` gives the seeds where it
 /// does not kill it first.
 fn world_with_creatures(seed: u64) -> (World, EntityId, [EntityId; 2]) {
