@@ -323,6 +323,86 @@ fn each_stranger_of_a_chain_perceives_from_its_own_arrival_to_its_own_death() {
     );
 }
 
+/// D5, D11, issue #61: after the count of the changes of its world before
+/// any command, a character of a chain of deaths perceives the end of its
+/// own changes: those of its lifetime past that count, none for a death
+/// before it. It reads the later changes alone: the upper bound of the
+/// iterator, the changes it still reads, never exceeds them.
+#[test]
+fn the_changes_of_a_character_after_a_count_end_its_own_and_read_only_the_later_ones() {
+    let start = || {
+        let mut world = Setup::new(0, Speed::new(1));
+        let victim = world.create_entity(
+            Species::Character.parameters(),
+            at(2, 1),
+            Controller::Player,
+        );
+        (world.start(), victim)
+    };
+    let (mut world, victim) = start();
+    let striker = world.awaited();
+    strike_to_death(&mut world, striker, Direction::East, victim);
+    through_the_ellipsis(&mut world, victim);
+    let first = stranger_after(&world, victim);
+    strike_to_death(&mut world, striker, Direction::East, first);
+    through_the_ellipsis(&mut world, first);
+    let second = stranger_after(&world, first);
+    let reached = world.perceived_changes().len();
+    play(
+        &mut world,
+        |_| Action::Wait,
+        |world| world.perceived_changes().len() > reached + 20,
+    );
+    // The count before each command, and the changes it counts: the world
+    // replayed command by command.
+    let (mut replay, _) = start();
+    let mut counts = vec![(replay.change_count(), 0)];
+    for &action in world.command_log() {
+        assert_eq!(replay.submit(action), Ok(()), "{action:?}");
+        counts.push((replay.change_count(), replay.perceived_changes().len()));
+    }
+    assert_eq!(replay, world);
+
+    let all = world.perceived_changes().to_vec();
+    let index_of = |entity, kind: fn(&ChangeKind) -> bool| {
+        all.iter()
+            .position(|change| change.entity == entity && kind(&change.kind))
+            .expect("the change happened")
+    };
+    let arrival = |kind: &ChangeKind| matches!(kind, ChangeKind::Arrival(_));
+    let death = |kind: &ChangeKind| *kind == ChangeKind::Death;
+    // The first and the last change of each lifetime (D5, D11).
+    let lifetimes = [
+        (striker, 0, all.len() - 1),
+        (victim, 0, index_of(victim, death)),
+        (first, index_of(first, arrival), index_of(first, death)),
+        (second, index_of(second, arrival), all.len() - 1),
+    ];
+    for (character, arrived, died) in lifetimes {
+        let whole: Vec<_> = world.perceived_changes_of(character).collect();
+        for &(count, earlier) in &counts {
+            let changes = world.perceived_changes_of_after(character, count);
+            assert!(
+                changes.size_hint().1 <= Some(all.len() - earlier),
+                "{character:?} after {earlier}: {:?}",
+                changes.size_hint()
+            );
+            let after: Vec<_> = changes.collect();
+            assert!(whole.ends_with(&after), "{character:?} after {earlier}");
+            let lived = if earlier > died {
+                &[][..]
+            } else {
+                &all[earlier.max(arrived)..=died]
+            };
+            assert_eq!(
+                without_health(&after),
+                without_health(lived),
+                "{character:?} after {earlier}"
+            );
+        }
+    }
+}
+
 /// A9, A10, A11: a stranger is a character like any other. It perceives a
 /// hit it survives, then its own hit points, and never its own condition;
 /// its striker perceives the condition, and no hit points.
