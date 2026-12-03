@@ -95,6 +95,58 @@ fn apply_installs_every_index_a_handle_consumed_for_one_purpose() {
     }
 }
 
+/// ADR 0006, clauses 4 and 5, issue #98: the world installs the counts of
+/// the handle it lends a turn, whatever the rule returns. A rule returns its
+/// effects alone, so it has no handle to drop and leave its keys to a
+/// later turn.
+#[test]
+fn a_turn_whose_rule_returns_no_handle_draws_no_key_twice() {
+    let mut world = World::new(0, Speed::new(1));
+    let character = world.awaited();
+    let creature = world.create_entity(
+        Species::NeutralCreature.parameters(),
+        TilePosition { x: 3, y: 1, z: 0 },
+        Controller::Simulation,
+    );
+    let mut drawn = Vec::new();
+    for subject in [character, creature, character] {
+        world
+            .take_turn(subject, |_, draws| {
+                drawn.push((subject, draws.next(Purpose::Attack)));
+                Ok(Vec::new())
+            })
+            .expect("the rule refuses nothing");
+    }
+
+    let key = |subject, index| {
+        (
+            subject,
+            draw::draw(world.seed.0, Purpose::Attack, subject, index),
+        )
+    };
+    assert_eq!(
+        drawn,
+        [key(character, 0), key(creature, 0), key(character, 1)]
+    );
+    assert_eq!(world.draw_count(character, Purpose::Attack), 2);
+    assert_eq!(world.draw_count(creature, Purpose::Attack), 1);
+}
+
+/// ADR 0006, clause 6, issue #98: a refusal consumes no index, so the world
+/// installs nothing for it. A rule that drew before it refused would leave
+/// those keys to a later turn, and a refused command would read a draw for
+/// free: it crashes.
+#[test]
+#[should_panic(expected = "invariant violated")]
+fn a_refusal_whose_rule_drew_crashes() {
+    let mut world = World::new(0, Speed::new(1));
+    let subject = world.awaited();
+    let _ = world.take_turn(subject, |_, draws| {
+        draws.next(Purpose::Attack);
+        Err(Refused)
+    });
+}
+
 /// Issue #99, ADR 0006, clause 5: no rule holds the seed. A rule holds
 /// `&World` and can print it, then compute its next draws from the seed and
 /// `draw_count`. So the debug form of a world, and of the setup that holds
@@ -566,12 +618,14 @@ fn every_offer_costs_the_time_its_submission_charges() {
                     action: offer.action,
                     intention: None,
                 };
-                let Ok(effects) =
-                    action::resolve(&world, &perception, actor, choice, world.draws_of(actor))
+                // A handle of its own per offer, never installed: the
+                // preview consumes no draw of the world.
+                let mut draws = world.draws_of(actor);
+                let Ok(effects) = action::resolve(&world, &perception, actor, choice, &mut draws)
                 else {
                     panic!("seed {seed}: {species:?} is refused its offer {offer:?}");
                 };
-                let mut ends = effects.in_order.iter().filter_map(|effect| match effect {
+                let mut ends = effects.iter().filter_map(|effect| match effect {
                     Effect::EndTurn { due } => Some(*due),
                     _ => None,
                 });
@@ -580,7 +634,7 @@ fn every_offer_costs_the_time_its_submission_charges() {
                     Some(world.clock().after(offer.cost)),
                     "seed {seed}: {species:?} offered {offer:?}"
                 );
-                let struck = effects.in_order.iter().any(|effect| {
+                let struck = effects.iter().any(|effect| {
                     matches!(
                         effect,
                         Effect::Perceive(PerceivedChange {
@@ -618,6 +672,7 @@ fn assert_bump(mut world: World, mover: EntityId, direction: Direction, target: 
     let controller = world.species(mover);
 
     let perception = Perception::whole_map(&world, mover);
+    let mut draws = world.draws_of(mover);
     let Ok(effects) = action::resolve(
         &world,
         &perception,
@@ -626,15 +681,11 @@ fn assert_bump(mut world: World, mover: EntityId, direction: Direction, target: 
             action: Action::Move(direction),
             intention: None,
         },
-        world.draws_of(mover),
+        &mut draws,
     ) else {
         panic!("{controller:?}: the rules refuse the move");
     };
 
-    let Some(draws) = &effects.draws else {
-        panic!("{controller:?}: the effects of the move carry no handle");
-    };
-    assert_eq!(draws.subject(), mover, "{controller:?}");
     // A move draws nothing: each range is empty and starts at the saved
     // count, as on a handle the world just gave.
     assert!(
@@ -643,7 +694,7 @@ fn assert_bump(mut world: World, mover: EntityId, direction: Direction, target: 
     );
     let mut changes = Vec::new();
     let mut ends = Vec::new();
-    for effect in effects.in_order {
+    for effect in effects {
         match effect {
             Effect::Perceive(change) => changes.push(change),
             Effect::EndTurn { due } => ends.push(due),

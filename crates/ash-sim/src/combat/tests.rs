@@ -114,7 +114,7 @@ fn the_resolution_of_a_hit_across_a_threshold_returns_the_condition_change() {
     let mut world = World::new(0, Speed::new(1));
     let attacker = world.awaited();
     // A draw that leaves 69 hits (A6).
-    let draws = Draws::of_unit_test(seed_leaving(attacker, 69), attacker);
+    let mut draws = Draws::of_unit_test(seed_leaving(attacker, 69), attacker);
     // Hostile already, so the attack changes no disposition (A4).
     let target = world.create_entity(
         Species::BeingHostileByNature
@@ -133,13 +133,12 @@ fn the_resolution_of_a_hit_across_a_threshold_returns_the_condition_change() {
             action: Action::Attack(Direction::East),
             intention: None,
         },
-        draws,
+        &mut draws,
     ) else {
         panic!("the rules refuse the attack");
     };
 
     let perceived: Vec<PerceivedChange> = effects
-        .in_order
         .into_iter()
         .filter_map(|effect| {
             if let Effect::Perceive(change) = effect {

@@ -1,5 +1,5 @@
-//! Effects: the changes a rule returns (ADR 0001, F4). `World::apply` alone
-//! writes them to the world.
+//! Effects: the changes a rule returns (ADR 0001, F4). The world adds the
+//! draw handle of the turn, and `World::apply` alone writes them.
 
 use alloc::vec::Vec;
 
