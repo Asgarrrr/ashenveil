@@ -5,10 +5,11 @@
 //! it, such as a type alias declared in `world.rs`.
 
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use super::{Violation, read_file, relative, repository_files};
+use super::{Violation, read_dir_or_empty, read_file, relative};
 
+const SIM_CRATE: &str = "crates/ash-sim";
 const SIM_SRC: &str = "crates/ash-sim/src";
 /// The world itself names `World`; every other module of the crate is in
 /// reach of a rule, or may become so.
@@ -32,8 +33,8 @@ const NOT_IN_THE_STORE: &[&str] = &[
 ];
 
 pub fn check(root: &Path) -> io::Result<Vec<Violation>> {
-    let src = root.join(SIM_SRC);
-    if !src.is_dir() {
+    // Deleting the whole crate is a visible change; a lost source file is not.
+    if !root.join(SIM_CRATE).is_dir() {
         return Ok(Vec::new());
     }
     let mut violations = Vec::new();
@@ -43,13 +44,15 @@ pub fn check(root: &Path) -> io::Result<Vec<Violation>> {
             message,
         }));
     };
-    for file in repository_files(&src, &|name| name.ends_with(".rs") && name != "tests.rs")? {
-        if relative(root, &file) != Path::new(WORLD) {
+    for file in rust_files(&root.join(SIM_SRC))? {
+        let exempt = file.file_name().is_some_and(|name| name == "tests.rs")
+            || relative(root, &file) == Path::new(WORLD);
+        if !exempt {
             report(&file, world_problems(&code_of(root, &file)?));
         }
     }
-    // No existence check: a renamed store or handle file stops the run, it
-    // does not escape its rule.
+    // No existence check: a missing source, store or handle file fails the
+    // label `files` with an I/O error that names it; it escapes no rule.
     let store = root.join(STORE);
     report(&store, store_problems(&code_of(root, &store)?));
     let draws = root.join(DRAWS);
@@ -60,10 +63,18 @@ pub fn check(root: &Path) -> io::Result<Vec<Violation>> {
 fn world_problems(code: &str) -> Vec<String> {
     let mut problems = Vec::new();
     if names(code, "World") {
-        problems.push("names `World`: a rule reaches no world (ADR 0008, clause 4)".into());
+        problems.push(
+            "names `World`: a rule reaches no world (ADR 0008, clause 4); take `&Store`, \
+             or amend spec 0006 S3 if no rule reaches this module"
+                .into(),
+        );
     }
     if imports_all_of(code, "world") {
-        problems.push("imports `world::*`: a rule reaches no world (ADR 0008, clause 4)".into());
+        problems.push(
+            "imports `world::*`: a rule reaches no world (ADR 0008, clause 4); \
+             import each item by name"
+                .into(),
+        );
     }
     problems
 }
@@ -73,12 +84,17 @@ fn store_problems(code: &str) -> Vec<String> {
         .iter()
         .filter(|name| names(code, name))
         .map(|name| {
-            format!("names `{name}`: the store holds nothing of the world (ADR 0008, clause 4)")
+            format!(
+                "names `{name}`: the store holds nothing of the world (ADR 0008, clause 4); \
+                 a saved field that needs this name amends the list of spec 0006 S3"
+            )
         })
         .collect();
     if imports_all_of(code, "super") {
         problems.push(
-            "imports `super::*`: the store holds nothing of the world (ADR 0008, clause 4)".into(),
+            "imports `super::*`: the store holds nothing of the world (ADR 0008, clause 4); \
+             import each item by name"
+                .into(),
         );
     }
     problems
@@ -92,13 +108,34 @@ fn draw_problems(code: &str) -> Vec<String> {
         .map(|(start, ..)| start)
         .collect();
     match calls.as_slice() {
-        [only] if enclosing_function(code, *only) == Some("next") => Vec::new(),
-        [_] => vec!["calls `draw(` outside `Draws::next`, which consumes its index".into()],
+        [only] if in_draws_next(code, *only) => Vec::new(),
+        [_] => vec![
+            "calls `draw(` outside `Draws::next`, which consumes its index; \
+             draw only in `Draws::next`"
+                .into(),
+        ],
         _ => vec![format!(
-            "calls `draw(` {} times: only `Draws::next` draws, once, and consumes its index",
+            "calls `draw(` {} times: only `Draws::next` draws, once, and consumes its index; \
+             keep that one call",
             calls.len()
         )],
     }
+}
+
+/// Every `.rs` file below `dir`, sorted. Not `repository_files`: it skips
+/// any directory named `target` or `node_modules`, and a module may take
+/// either name.
+fn rust_files(dir: &Path) -> io::Result<Vec<PathBuf>> {
+    let mut files = Vec::new();
+    for path in read_dir_or_empty(dir)? {
+        if path.is_dir() {
+            files.extend(rust_files(&path)?);
+        } else if path.extension().is_some_and(|extension| extension == "rs") {
+            files.push(path);
+        }
+    }
+    files.sort();
+    Ok(files)
 }
 
 fn code_of(root: &Path, path: &Path) -> io::Result<String> {
@@ -119,11 +156,34 @@ fn names(code: &str, name: &str) -> bool {
     identifiers(code).any(|(.., identifier)| identifier == name)
 }
 
-/// A glob import of `module`, such as `use crate::world::*;`, whatever the
-/// whitespace.
+/// A glob import of `module`, such as `use crate::world::*;` or
+/// `use crate::world::{self, *};`, whatever the whitespace.
 fn imports_all_of(code: &str, module: &str) -> bool {
-    identifiers(code)
-        .any(|(_, end, name)| name == module && followed_by(&code[end..], &["::", "*"]))
+    identifiers(code).any(|(_, end, name)| {
+        name == module && (followed_by(&code[end..], &["::", "*"]) || braced_glob(&code[end..]))
+    })
+}
+
+/// Whether `rest` starts with `::` and a brace group that holds a `*`.
+fn braced_glob(rest: &str) -> bool {
+    let Some(group) = rest
+        .trim_start()
+        .strip_prefix("::")
+        .and_then(|after| after.trim_start().strip_prefix('{'))
+    else {
+        return false;
+    };
+    let mut depth = 1_usize;
+    for c in group.chars() {
+        match c {
+            '{' => depth += 1,
+            '}' if depth == 1 => return false,
+            '}' => depth -= 1,
+            '*' => return true,
+            _ => {}
+        }
+    }
+    false
 }
 
 /// Each whole identifier of `code`, with its start and end offsets.
@@ -153,16 +213,42 @@ fn followed_by(rest: &str, tokens: &[&str]) -> bool {
     true
 }
 
-/// The name of the last `fn` declared before `offset`.
+/// Whether `offset` lies in `fn next` of `impl Draws`.
+fn in_draws_next(code: &str, offset: usize) -> bool {
+    enclosing_function(code, offset) == Some("next")
+        && enclosing_impl(code, offset).is_some_and(|header| names(header, "Draws"))
+}
+
+/// The name of the last `fn` declared before `offset`. A `fn` followed by
+/// `(` is a pointer type, not a declaration. Textual: it counts no braces,
+/// so a `fn next` nested in another function fools it.
 fn enclosing_function(code: &str, offset: usize) -> Option<&str> {
     let mut found = identifiers(code).take_while(|&(start, ..)| start < offset);
     let mut name = None;
-    while let Some((.., identifier)) = found.next() {
-        if identifier == "fn" {
+    while let Some((_, end, identifier)) = found.next() {
+        if identifier == "fn" && !followed_by(&code[end..], &["("]) {
             name = found.next().map(|(.., next)| next);
         }
     }
     name
+}
+
+/// The header of the last `impl` item before `offset`, up to its `{`. An
+/// `impl` that follows neither `}`, `;`, `]`, `{` nor the start of the file
+/// is a type, as in `saved: impl Fn(Purpose) -> u64`, not an item.
+fn enclosing_impl(code: &str, offset: usize) -> Option<&str> {
+    let (_, end, _) = identifiers(code)
+        .take_while(|&(start, ..)| start < offset)
+        .filter(|&(start, _, name)| {
+            name == "impl"
+                && code[..start]
+                    .trim_end()
+                    .chars()
+                    .next_back()
+                    .is_none_or(|c| matches!(c, '}' | ';' | ']' | '{'))
+        })
+        .last()?;
+    Some(&code[end..code[end..].find('{').map_or(code.len(), |at| end + at)])
 }
 
 #[cfg(test)]
