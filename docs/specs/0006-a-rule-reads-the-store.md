@@ -240,7 +240,7 @@ Counts, measured on `0977c9c`:
     functions still exist, the probe compiles, and the assertion fails.
   - Checkpoint: every existing test is green, with its claims unchanged.
 
-### - [ ] S2b — A rule reads the store
+### - [x] S2b — A rule reads the store
 
 - Files: `crates/ash-sim/src/{action,combat,death,healing,intention}.rs`,
   `crates/ash-sim/src/perception.rs`, `crates/ash-sim/src/world.rs`, the
@@ -406,3 +406,25 @@ Merging it is the human's approval of the batch.
 5. Outside this spec, found by the mutation pass: no test tells a
    stranger that recognizes every corpse after its arrival from one that
    recognizes the first alone. A separate pull request adds the test.
+
+### S2b — 2026-12-03, delivered by #120
+
+1. The acceptance probe names four rules. A rule it does not name could
+   take the world back: `action::becomes` given `&World`, with its body
+   inlined in `resolve`, passed every test. A second probe,
+   `every_rule_the_crate_can_call_receives_the_store`, passes a `&World`
+   to the eight other `pub(crate)` rules and asserts eight errors. The
+   three other rules are private to their module.
+2. Not guarded before S3, since no compile probe can name what it does
+   not know: a new rule that takes `&World`; a command log in the store
+   under another name; a query of the store that runs a turn under
+   another name than `submit`. S3 "No world" and the store list refuse
+   the three.
+3. For S3: three doc comments name `World` outside `world.rs`, in
+   `lib.rs`, `effect.rs` and `world/draws.rs`. The `//` comments that S3
+   ignores include `///` and `//!`. With them ignored, the repository
+   passes the three rules of S3 after S2b.
+4. Outside this spec, found by the mutation pass: no test covers the
+   species check of `combat::move_attacks` (A13) for a creature that
+   moves into a creature hostile toward it. A separate pull request adds
+   the test.
