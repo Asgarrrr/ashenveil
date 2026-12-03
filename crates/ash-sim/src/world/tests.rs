@@ -677,10 +677,11 @@ fn a_creature_keeps_its_healing_numbers_through_a_change_of_disposition() {
     assert_eq!(world.waiting_time(creature), 0);
 }
 
-/// C10, C11, C6: past zero, at 50, the character strikes the neutral
-/// creature east of it. The creature remembers the harm by the species
-/// of the characters at 50, and the change of disposition is stamped
-/// 50, hit or miss.
+/// C10, C11: past zero, at 50, the character strikes the neutral creature
+/// east of it, created at 50. The creature remembers the harm by the
+/// species of the characters at 50, hit or miss. C6, C7: its change of
+/// disposition comes at its own turn, due at 50 after the strike, so it is
+/// stamped 50 too.
 #[test]
 fn a_harm_past_zero_is_remembered_and_perceived_at_the_time_of_the_strike() {
     let mut world = World::new(0, Speed::new(1));
