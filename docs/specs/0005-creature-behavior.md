@@ -974,3 +974,48 @@ slice slow and asked for the fix.
     and 1 on `0e22d72`. `ellipsis` finds its first seeds as before; the
     rest of its time was not measured. No test guards the count of
     walks, as in amendment 12.
+
+### Issue #37 — 2026-12-03, by the human's decision
+
+The human answered on 2026-12-03 (issue #37, option B): the eight
+directions stay, and an attack and the contact sense follow rule 11 of
+action and time. Two tiles are adjacent when one move joins them. The
+design files change in the same pull request (#110), a separate change
+before S5. Amendments 1 to 5 and 7 follow from that answer. Amendments 6
+and 8 are proposed; the human confirms them with that pull request and
+with S6.
+
+1. Context, C14 reads: "C14, contact: the adjacent tiles (glossary
+   `Adjacent`): no contact across a wall corner, as no attack (A3,
+   #37)."
+2. Context: "Issue #37 stays open" no longer holds. An attack and the
+   contact sense follow rule 11, as a move does. #110 closes #37, and
+   #37 leaves the issues that stay open (References).
+3. S4, behavior: "A target that the creature can attack is in the
+   critical zone, whatever the count of moves." is deleted, with the
+   sentence of C25 it restated. A target that the creature can attack is
+   one move away.
+4. S4, acceptance: the guard "a target adjacent across a wall corner is
+   struck (C25)" reads: "a target across a wall corner cannot be
+   attacked (A3, #37)". Its test becomes
+   `a_target_across_a_wall_corner_cannot_be_attacked`.
+5. S4, amendment 10: the open question is answered. No attack crosses a
+   wall corner, so a target that the creature can attack counts one move
+   and ranks nearest. `nearest_threat` no longer reads the offers.
+   `a_hostile_creature_strikes_on_the_diagonal_across_a_wall_corner`
+   becomes
+   `a_hostile_creature_does_not_strike_on_the_diagonal_across_a_wall_corner`.
+6. S6, acceptance: "a target adjacent across a wall corner is struck,
+   not warned (C25)" is false. Proposed: "a character across a wall
+   corner is two moves away, so it is warned, not struck (C25, #37)".
+   "The being hostile by nature never warns (C35)" stays.
+7. `combat::attack` crashes when its target is not adjacent, as it does
+   when no entity holds the tile. `allowed` refuses that attack first,
+   so no test reaches the crash through a turn; a unit test calls the
+   rule directly.
+8. Glossary proposal, outside a batch: **Adjacent**, added to
+   `CONTEXT.md` in #110. "Two tiles are adjacent when one move joins
+   them: one step in one of the eight directions, past no wall corner
+   (action and time, rules 4 and 11). Entities are ignored." Its Avoid
+   cell is empty: the code and the tests say "next to" and "neighbor"
+   for the same thing.
