@@ -137,8 +137,41 @@ impl Map {
     /// The tiles of `moves_from` that `most` moves or fewer reach, with the
     /// same counts. The walk stops there: it visits no tile further away.
     pub(crate) fn moves_within(&self, from: TilePosition, most: u32) -> Vec<(TilePosition, u32)> {
-        let mut seen = alloc::vec![false; self.terrain.len()];
-        seen[self.index(from)] = true;
+        // Prototype P4 of `docs/plans/0009-performance-analysis.md`: a move
+        // changes each coordinate by one at most, so the walk stays in the
+        // square of `most` around `from`. `seen` covers that square, clipped
+        // to the map, instead of the whole map.
+        let rows = self
+            .terrain
+            .len()
+            .checked_div(usize::try_from(self.width).unwrap_or(usize::MAX));
+        let Some(height) = rows.and_then(|rows| u32::try_from(rows).ok()) else {
+            ash_core::invariant!("the map has no height")
+        };
+        let low_x = from.x.saturating_sub(most);
+        let low_y = from.y.saturating_sub(most);
+        let high_x = from
+            .x
+            .saturating_add(most)
+            .min(self.width.saturating_sub(1));
+        let high_y = from.y.saturating_add(most).min(height.saturating_sub(1));
+        let side = |low: u32, high: u32| {
+            usize::try_from(high.saturating_sub(low).saturating_add(1)).unwrap_or(usize::MAX)
+        };
+        let window_width = side(low_x, high_x);
+        let window = |tile: TilePosition| -> usize {
+            let x = usize::try_from(tile.x.saturating_sub(low_x)).unwrap_or(usize::MAX);
+            let y = usize::try_from(tile.y.saturating_sub(low_y)).unwrap_or(usize::MAX);
+            match y
+                .checked_mul(window_width)
+                .and_then(|row| row.checked_add(x))
+            {
+                Some(index) => index,
+                None => ash_core::invariant!("{tile:?} is outside the walk"),
+            }
+        };
+        let mut seen = alloc::vec![false; window_width.saturating_mul(side(low_y, high_y))];
+        seen[window(from)] = true;
         let mut reached = alloc::vec![(from, 0)];
         // The tiles first reached at the last count of moves.
         let mut frontier = alloc::vec![from];
@@ -150,7 +183,7 @@ impl Map {
             for tile in frontier {
                 for direction in Direction::ALL {
                     let to = tile.step(direction);
-                    let seen = &mut seen[self.index(to)];
+                    let seen = &mut seen[window(to)];
                     if !*seen && self.allows_move(tile, direction) {
                         *seen = true;
                         reached.push((to, moves));
