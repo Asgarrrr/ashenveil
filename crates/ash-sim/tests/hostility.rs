@@ -89,6 +89,7 @@ fn act_at(world: &World, index: usize) -> Act {
         | ChangeKind::Condition(_)
         | ChangeKind::Disposition { .. }
         | ChangeKind::Arrival(_)
+        | ChangeKind::Wound(_)
         | ChangeKind::HitPoints { .. } => {
             panic!("change {index} is {change:?}")
         }
@@ -107,6 +108,7 @@ fn outcomes_of(world: &World, entity: EntityId) -> Vec<Outcome> {
             | ChangeKind::Condition(_)
             | ChangeKind::Disposition { .. }
             | ChangeKind::Arrival(_)
+            | ChangeKind::Wound(_)
             | ChangeKind::HitPoints { .. } => None,
         })
         .collect()

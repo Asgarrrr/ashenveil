@@ -191,6 +191,7 @@ fn change_parts(change: &PerceivedChange) -> (EntityId, Option<Outcome>) {
         ChangeKind::Arrival(_) => None,
         // A9: hit points reach their own character alone.
         ChangeKind::HitPoints { .. } => None,
+        ChangeKind::Wound(_) => None,
     };
     (entity, outcome)
 }
@@ -281,6 +282,7 @@ fn the_client_perceives_the_creature_only_through_what_a_character_may_perceive(
             | ChangeKind::Condition(_)
             | ChangeKind::Disposition(_)
             | ChangeKind::Arrival(_)
+            | ChangeKind::Wound(_)
             | ChangeKind::HitPoints { .. } => None,
         })
         .collect();

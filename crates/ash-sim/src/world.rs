@@ -9,6 +9,7 @@ use ash_core::tile::{Terrain, TilePosition};
 use ash_core::time::Time;
 
 use crate::action::{self, Action, Offer, Refused};
+use crate::body::Body;
 use crate::combat::Health;
 use crate::controller::{self, Choice, Controller};
 use crate::death::{self, Corpse};
@@ -30,6 +31,8 @@ struct Entity {
     /// creation and never changed after it, its healing time included (H2).
     parameters: Parameters,
     health: Health,
+    /// PROTOTYPE 0010: the wounds of its parts.
+    body: Body,
     /// H3, H4: the time units waited since the last hit point regained.
     waiting_time: u64,
     /// C11, F6: at most one memory of a harm per species, written by the
@@ -180,10 +183,11 @@ impl World {
     /// costs (R9, R14).
     fn offers_of(&self, entity: EntityId) -> Vec<Offer> {
         let speed = self.speed(entity);
+        let body = self.body(entity);
         action::offered(&Perception::whole_map(self, entity), entity)
             .map(|action| Offer {
                 action,
-                cost: action.cost(speed),
+                cost: action.cost_with(speed, body),
             })
             .collect()
     }
@@ -415,6 +419,7 @@ impl World {
                     self.scheduler.schedule(Entry::Arrival { dead }, due);
                 }
                 Effect::Damage { entity, health } => self.entity_mut(entity).health = health,
+                Effect::Wound { entity, body } => self.entity_mut(entity).body = body,
                 Effect::Wait {
                     entity,
                     health,
@@ -459,6 +464,7 @@ impl World {
                             controller,
                             parameters,
                             health: Health::full(parameters.hit_points),
+                            body: Body::WHOLE,
                             waiting_time: 0,
                             memories: Vec::new(),
                             intention: None,
@@ -480,6 +486,7 @@ impl World {
                             controller: Controller::Player,
                             parameters,
                             health: Health::full(parameters.hit_points),
+                            body: Body::WHOLE,
                             waiting_time: 0,
                             memories: Vec::new(),
                             intention: None,
@@ -584,6 +591,11 @@ impl World {
     /// them (R18).
     pub(crate) fn health(&self, entity: EntityId) -> Health {
         self.entity(entity).health
+    }
+
+    /// PROTOTYPE 0010: the body of `entity`.
+    pub fn body(&self, entity: EntityId) -> Body {
+        self.entity(entity).body
     }
 
     /// The healing time of `entity` (H2). Only its own controller may learn

@@ -9,6 +9,7 @@ use ash_core::draw::{self, Draws, Purpose};
 use ash_core::entity::EntityId;
 use ash_core::tile::Direction;
 
+use crate::body::Part;
 use crate::death;
 use crate::effect::Effect;
 use crate::perception::{ChangeKind, Disposition, Outcome, PerceivedChange, Perception};
@@ -117,7 +118,13 @@ pub(crate) fn attack(
             draws.subject()
         );
     }
-    if draw::below(draws.next(Purpose::Attack), PERCENT) < HIT_CHANCE {
+    // PROTOTYPE 0010: a wounded arm halves the hit chance of its owner.
+    let chance = if world.body(attacker).is_wounded(Part::Arm) {
+        HIT_CHANCE / 2
+    } else {
+        HIT_CHANCE
+    };
+    if draw::below(draws.next(Purpose::Attack), PERCENT) < chance {
         Outcome::Hit(target)
     } else {
         Outcome::Missed(target)
@@ -128,9 +135,14 @@ pub(crate) fn attack(
 /// its hit or its miss, in order: what a hit does to its target, then the
 /// memory of the harm. A target that dies of the attack remembers nothing.
 /// Any other outcome changes nothing more: a bump is no harm (C10).
-pub(crate) fn struck(world: &World, attacker: EntityId, outcome: Outcome) -> Vec<Effect> {
+pub(crate) fn struck(
+    world: &World,
+    attacker: EntityId,
+    outcome: Outcome,
+    draws: &mut Draws,
+) -> Vec<Effect> {
     let (target, mut effects) = match outcome {
-        Outcome::Hit(target) => (target, hit(world, target)),
+        Outcome::Hit(target) => (target, hit(world, target, draws)),
         Outcome::Missed(target) => (target, Vec::new()),
         Outcome::Stepped(_) | Outcome::Waited | Outcome::Bumped(_) => return Vec::new(),
     };
@@ -163,19 +175,48 @@ fn harmed(world: &World, attacker: EntityId, target: EntityId) -> Effect {
 /// with the effects of a death (D1). A character that lives on perceives
 /// its hit points, then a target that lives on in another condition is
 /// perceived in it, both at the time of the hit.
-fn hit(world: &World, target: EntityId) -> Vec<Effect> {
+fn hit(world: &World, target: EntityId, draws: &mut Draws) -> Vec<Effect> {
     let before = world.health(target);
     let health = before.damaged(DAMAGE);
     let mut effects = alloc::vec![Effect::Damage {
         entity: target,
         health,
     }];
+    // PROTOTYPE 0010: every hit draws its location, lethal or not, so that
+    // the count of location draws equals the count of hits.
+    let part = located(draws);
     if health.current == 0 {
         effects.extend(death::effects(world, target));
         return effects;
     }
+    // After the death check: a wound written after `Remove` would crash in
+    // `apply`, which finds no embodied entity to write it on.
+    effects.push(Effect::Wound {
+        entity: target,
+        body: world.body(target).wounded(part),
+    });
+    // Perceived only when the part was whole: the rule compares the body
+    // before and after by hand, as `perceived_health` does for hit points.
+    if !world.body(target).is_wounded(part) {
+        effects.push(Effect::Perceive(PerceivedChange {
+            time: world.clock(),
+            entity: target,
+            kind: ChangeKind::Wound(part),
+        }));
+    }
     effects.extend(perceived_health(world, target, before, health));
     effects
+}
+
+/// PROTOTYPE 0010: the part a hit lands on, each as likely as the others.
+fn located(draws: &mut Draws) -> Part {
+    const PARTS: NonZeroU64 = NonZeroU64::new(4).unwrap();
+    match draw::below(draws.next(Purpose::Location), PARTS) {
+        0 => Part::Head,
+        1 => Part::Torso,
+        2 => Part::Arm,
+        _ => Part::Leg,
+    }
 }
 
 /// A9 to A11, H6: what is perceived of `entity`, which lives on, when its

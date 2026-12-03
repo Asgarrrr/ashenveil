@@ -7,6 +7,7 @@ use ash_core::tile::{Direction, Terrain, TilePosition};
 use ash_core::time::Time;
 
 use crate::action::Offer;
+use crate::body::{Body, Part};
 use crate::combat::{Condition, Health};
 use crate::death::Died;
 use crate::healing;
@@ -40,6 +41,9 @@ pub enum ChangeKind {
     /// the change after it, at the same time, before any change of condition
     /// (A11). Only that character perceives it (R18).
     HitPoints { current: u32, max: u32 },
+    /// PROTOTYPE 0010: a hit wounded this part of the entity. Every
+    /// character perceives it.
+    Wound(Part),
     /// The choice of the creature at its turn left it in this disposition
     /// toward the character `toward` (C5, C6): the change right before the
     /// act of that turn, at the same time. Only `toward` perceives it.
@@ -88,7 +92,9 @@ pub(crate) fn perceives(character: EntityId, change: &PerceivedChange) -> bool {
         ChangeKind::HitPoints { .. } => change.entity == character,
         ChangeKind::Condition(_) => change.entity != character,
         ChangeKind::Disposition { toward, .. } => toward == character,
-        ChangeKind::Act(_) | ChangeKind::Death | ChangeKind::Arrival(_) => true,
+        ChangeKind::Act(_) | ChangeKind::Death | ChangeKind::Arrival(_) | ChangeKind::Wound(_) => {
+            true
+        }
     }
 }
 
@@ -194,6 +200,9 @@ pub struct PerceivedEntity {
     /// disposition.
     pub disposition: Option<Disposition>,
     pub health: PerceivedHealth,
+    /// PROTOTYPE 0010: its wounds. A snapshot must carry every fact that a
+    /// perceived change announces, for a controller that connects later.
+    pub body: Body,
 }
 
 /// A corpse a character perceives (D4): where it lies, what died, and the
@@ -244,6 +253,7 @@ pub fn snapshot(world: &World, character: EntityId) -> Snapshot {
                 } else {
                     PerceivedHealth::Condition(perception.condition(entity))
                 },
+                body: world.body(entity),
             })
             .collect(),
         corpses: perceived_corpses(world, character),

@@ -159,6 +159,7 @@ fn change_names(change: &PerceivedChange, entity: EntityId) -> bool {
             | ChangeKind::Condition(_)
             | ChangeKind::Disposition(_)
             | ChangeKind::Arrival(_)
+            | ChangeKind::Wound(_)
             | ChangeKind::HitPoints { .. } => false,
             ChangeKind::Act(
                 Outcome::Bumped(target) | Outcome::Hit(target) | Outcome::Missed(target),

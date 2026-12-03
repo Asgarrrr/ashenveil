@@ -149,6 +149,7 @@ fn outcomes_of(world: &World, entity: EntityId) -> Vec<Outcome> {
             | ChangeKind::Condition(_)
             | ChangeKind::Disposition { .. }
             | ChangeKind::Arrival(_)
+            | ChangeKind::Wound(_)
             | ChangeKind::HitPoints { .. } => None,
         })
         .collect()
@@ -709,6 +710,7 @@ fn in_the_skeleton_world_the_creature_kills_the_character_and_strikes_the_strang
             position: world.position(creature),
             disposition: Some(Disposition::Neutral),
             health: PerceivedHealth::Condition(Condition::Unhurt),
+            body: ash_sim::body::Body::WHOLE,
         }
     );
 

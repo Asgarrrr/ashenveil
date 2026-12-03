@@ -47,7 +47,9 @@ fn a_hit_removes_3_hit_points_and_a_miss_none() {
         let parameters = species.parameters().with_speed(Speed::new(1));
         let controller = match species {
             Species::Character => Controller::Player,
-            Species::BeingHostileByNature | Species::NeutralCreature => Controller::Simulation,
+            Species::BeingHostileByNature | Species::NeutralCreature | Species::FourthSpecies => {
+                Controller::Simulation
+            }
         };
         let target = world.create_entity(parameters, east, controller);
 

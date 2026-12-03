@@ -6,6 +6,7 @@ use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::Direction;
 use ash_core::time::ActionCost;
 
+use crate::body::{Body, Part};
 use crate::combat;
 use crate::controller::Choice;
 use crate::effect::{Effect, Effects};
@@ -33,6 +34,18 @@ impl Action {
             Self::Wait => ActionCost::new(50),
         };
         base_cost.divided_by(speed)
+    }
+
+    /// PROTOTYPE 0010: the cost for an entity with this `body`. A wounded
+    /// leg doubles the base cost of a move. Only a whole multiple is
+    /// expressible: `divided_by` crashes on an inexact division, so "half
+    /// again as slow" (150 at speed 2 is exact, 75 at speed 2 is not) has no
+    /// rule to round it.
+    pub fn cost_with(self, speed: Speed, body: Body) -> ActionCost {
+        match self {
+            Self::Move(_) if body.is_wounded(Part::Leg) => ActionCost::new(200).divided_by(speed),
+            action => action.cost(speed),
+        }
     }
 }
 
@@ -133,8 +146,8 @@ pub(crate) fn resolve(
     }));
     // A11: what an attack does to its target is perceived after the hit or
     // the miss.
-    in_order.extend(combat::struck(world, actor, outcome));
-    let cost = action.cost(world.speed(actor));
+    in_order.extend(combat::struck(world, actor, outcome, &mut draws));
+    let cost = action.cost_with(world.speed(actor), world.body(actor));
     // H1, H6: only a wait heals, and what it heals is perceived after it.
     if action == Action::Wait {
         in_order.extend(healing::waited(world, actor, cost));

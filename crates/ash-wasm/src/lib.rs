@@ -218,6 +218,15 @@ fn change_json(change: PerceivedChange) -> String {
         ChangeKind::HitPoints { current, max } => {
             ("hit_points", format!(r#","current":{current},"max":{max}"#))
         }
+        ChangeKind::Wound(part) => {
+            let part = match part {
+                ash_protocol::message::Part::Head => "head",
+                ash_protocol::message::Part::Torso => "torso",
+                ash_protocol::message::Part::Arm => "arm",
+                ash_protocol::message::Part::Leg => "leg",
+            };
+            ("wound", format!(r#","part":"{part}""#))
+        }
     };
     format!(
         r#"{{"kind":"{kind}","time":{},"entity":{}{field}}}"#,

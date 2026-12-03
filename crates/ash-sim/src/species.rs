@@ -19,6 +19,8 @@ pub enum Species {
     /// The creature that regards every species as indifferent until it
     /// remembers a harm (C34).
     NeutralCreature,
+    /// PROTOTYPE 0010: a fourth species, to count what a new species touches.
+    FourthSpecies,
 }
 
 /// The number of species: one base regard each.
@@ -31,6 +33,7 @@ impl Species {
             Self::Character => 0,
             Self::BeingHostileByNature => 1,
             Self::NeutralCreature => 2,
+            Self::FourthSpecies => 3,
         }
     }
 
@@ -42,6 +45,7 @@ impl Species {
             Self::Character => (1, 10, 1000),
             Self::BeingHostileByNature => (1, 6, 100),
             Self::NeutralCreature => (2, 6, 100),
+            Self::FourthSpecies => (1, 6, 100),
         };
         // C34, C35, C37: the being hostile by nature pursues, the neutral
         // creature holds its place, a character has no critical distance.
@@ -49,6 +53,7 @@ impl Species {
             Self::Character => None,
             Self::BeingHostileByNature => Some(Distance::new(6, 8)),
             Self::NeutralCreature => Some(Distance::new(1, 1)),
+            Self::FourthSpecies => Some(Distance::new(1, 1)),
         };
         let mut regards = [Regard::Indifferent; SPECIES];
         if self == Self::BeingHostileByNature {

@@ -111,6 +111,12 @@ fn change_to_wire(change: SimChange) -> PerceivedChange {
             }
             SimKind::Arrival(position) => ChangeKind::Arrival(position),
             SimKind::HitPoints { current, max } => ChangeKind::HitPoints { current, max },
+            SimKind::Wound(part) => ChangeKind::Wound(match part {
+                ash_sim::body::Part::Head => ash_protocol::message::Part::Head,
+                ash_sim::body::Part::Torso => ash_protocol::message::Part::Torso,
+                ash_sim::body::Part::Arm => ash_protocol::message::Part::Arm,
+                ash_sim::body::Part::Leg => ash_protocol::message::Part::Leg,
+            }),
         },
     }
 }

@@ -8,6 +8,7 @@ use ash_core::entity::EntityId;
 use ash_core::tile::TilePosition;
 use ash_core::time::Time;
 
+use crate::body::Body;
 use crate::combat::Health;
 use crate::controller::Controller;
 use crate::death::Corpse;
@@ -35,6 +36,8 @@ pub(crate) enum Effect {
     },
     /// A hit leaves `entity` these hit points (A6).
     Damage { entity: EntityId, health: Health },
+    /// PROTOTYPE 0010: a hit leaves `entity` this body.
+    Wound { entity: EntityId, body: Body },
     /// The wait of `entity` leaves it these hit points, often unchanged, and
     /// this waiting time (H3 to H5).
     Wait {

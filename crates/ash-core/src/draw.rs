@@ -19,11 +19,20 @@ pub enum Purpose {
     Target,
     /// Which of several steps of a shortest path a creature takes (C25).
     Step,
+    /// PROTOTYPE 0010: which body part a hit lands on. Its subject is the
+    /// attacker, whose handle is the only one of the turn.
+    Location,
 }
 
 impl Purpose {
     /// Every purpose. A handle keeps one count for each.
-    pub const ALL: [Self; 4] = [Self::Attack, Self::Roam, Self::Target, Self::Step];
+    pub const ALL: [Self; 5] = [
+        Self::Attack,
+        Self::Roam,
+        Self::Target,
+        Self::Step,
+        Self::Location,
+    ];
 
     /// Its explicit code, never renumbered (ADR 0006, clause 2).
     pub const fn code(self) -> u64 {
@@ -32,6 +41,7 @@ impl Purpose {
             Self::Roam => 2,
             Self::Target => 3,
             Self::Step => 4,
+            Self::Location => 5,
         }
     }
 }

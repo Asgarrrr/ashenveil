@@ -258,7 +258,8 @@ fn given_hit_points(message: &ServerMessage) -> Vec<EntityId> {
                     | Condition::Dying,
                 )
                 | ChangeKind::Disposition(Disposition::Hostile | Disposition::Neutral)
-                | ChangeKind::Arrival(TilePosition { x: _, y: _, z: _ }),
+                | ChangeKind::Arrival(TilePosition { x: _, y: _, z: _ })
+                | ChangeKind::Wound(_),
         })
         | ServerMessage::Refused
         | ServerMessage::Quarantined
