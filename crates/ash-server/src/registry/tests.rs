@@ -47,7 +47,8 @@ fn a_quarantined_world_stays_registered_and_replays_from_its_seed_and_log() {
     };
     let world = poisoned.into_inner().world.clone();
     assert_eq!(world.command_log(), [Action::Wait, Action::Wait]);
-    let mut replay = World::skeleton(world_seed(token));
+    // The seed the registry keeps, which no client can derive.
+    let mut replay = World::skeleton(hosted.seed);
     for &action in world.command_log() {
         assert_eq!(replay.submit(action), Ok(()));
     }
@@ -113,13 +114,13 @@ fn only_the_world_of_the_near_entry_holds_its_creatures_on_their_tiles_before_s2
 }
 
 /// The two tokens are literals, not found by a predicate: the claim is
-/// that the seed of a token reaches the draws of its world, and a
-/// predicate on those draws would restate it. If a change of the draws
-/// makes these two worlds behave the same, take another pair: the
-/// claim stands.
+/// that the seed of a token reaches the draws of its world under the test
+/// entries, and a predicate on those draws would restate it. If a change
+/// of the draws makes these two worlds behave the same, take another pair:
+/// the claim stands.
 #[test]
 fn worlds_of_different_tokens_differ() {
-    let registry = Registry::default();
+    let registry = Registry::with_token_seeds();
     let [first, second] = [ResumeToken(1), ResumeToken(2)].map(|token| {
         let hosted = registry.world(token);
         let stream = hosted.run(|controlled| {

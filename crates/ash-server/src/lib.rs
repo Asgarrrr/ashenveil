@@ -21,43 +21,53 @@ pub use registry::world_seed;
 use registry::Registry;
 
 /// Serves every connection `listener` accepts, each on its own thread.
-/// Never returns.
+/// Each world starts from a seed that no controller can derive. Never
+/// returns.
 pub fn serve(listener: TcpListener) {
     serve_registry(listener, Registry::default());
 }
 
-/// `serve`, except that the world of `token` violates an invariant once it
-/// accepts its first command. Tests use it to prove the quarantine.
+/// `serve`, except that the world of each token starts from
+/// `world_seed(token)`. Tests use it to find a token by a predicate on the
+/// draws of its world. Every other test entry starts its worlds the same way.
 ///
-/// The fault cannot reach production. `serve` never sets it, and no message
-/// can. `#[cfg(test)]` would hide this function from the integration tests.
-/// A Cargo feature would need a self dev-dependency to reach them, and the
+/// It cannot reach production. `serve` never uses it, and no message can.
+/// `#[cfg(test)]` would hide this function from the integration tests. A
+/// Cargo feature would need a self dev-dependency to reach them, and the
 /// dependency matrix, part of the constitution, allows no such edge.
+#[doc(hidden)]
+pub fn serve_with_token_seeds(listener: TcpListener) {
+    serve_registry(listener, Registry::with_token_seeds());
+}
+
+/// `serve_with_token_seeds`, except that the world of `token` violates an
+/// invariant once it accepts its first command. Tests use it to prove the
+/// quarantine.
+///
+/// The fault cannot reach production, like `serve_with_token_seeds`.
 #[doc(hidden)]
 pub fn serve_with_fault(listener: TcpListener, token: ResumeToken) {
     serve_registry(listener, Registry::with_fault(token));
 }
 
-/// `serve`, except that the world of `token` holds two characters side by
-/// side and no creature. The client drives the first. Whenever the world
-/// awaits the second, the server makes it attack toward the start tile of
-/// the first, or wait when that attack is not offered. Tests use it to
-/// strike the character of a client.
+/// `serve_with_token_seeds`, except that the world of `token` holds two
+/// characters side by side and no creature. The client drives the first.
+/// Whenever the world awaits the second, the server makes it attack toward
+/// the start tile of the first, or wait when that attack is not offered.
+/// Tests use it to strike the character of a client.
 ///
-/// It cannot reach production, like `serve_with_fault`: `serve` never sets
-/// it, and no message can.
+/// It cannot reach production, like `serve_with_token_seeds`.
 #[doc(hidden)]
 pub fn serve_with_struck_character(listener: TcpListener, token: ResumeToken) {
     serve_registry(listener, Registry::with_struck_character(token));
 }
 
-/// `serve`, except that the creatures of the world of `token` start at
-/// their tiles before the map of spec 0005, S2: the hostile creature at
-/// (7, 4), the neutral one at (1, 4). The web fixtures record it, so a few
-/// commands bring a creature next to the character.
+/// `serve_with_token_seeds`, except that the creatures of the world of
+/// `token` start at their tiles before the map of spec 0005, S2: the
+/// hostile creature at (7, 4), the neutral one at (1, 4). The web fixtures
+/// record it, so a few commands bring a creature next to the character.
 ///
-/// It cannot reach production, like `serve_with_fault`: `serve` never sets
-/// it, and no message can.
+/// It cannot reach production, like `serve_with_token_seeds`.
 #[doc(hidden)]
 pub fn serve_with_near_creatures(listener: TcpListener, token: ResumeToken) {
     serve_registry(listener, Registry::with_near_creatures(token));
