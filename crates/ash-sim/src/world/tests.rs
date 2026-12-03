@@ -37,9 +37,11 @@ fn reseed(world: &mut World, wanted: impl Fn(u64) -> bool) {
         world.draw_counts.is_empty(),
         "the world drew before its seed"
     );
-    world.seed = (0..SEARCHED)
-        .find(|&seed| wanted(seed))
-        .unwrap_or_else(|| panic!("no seed below {SEARCHED} serves the test"));
+    world.seed = Seed(
+        (0..SEARCHED)
+            .find(|&seed| wanted(seed))
+            .unwrap_or_else(|| panic!("no seed below {SEARCHED} serves the test")),
+    );
 }
 
 /// ADR 0006, clause 4: a handle installed after the counts it read moved
@@ -66,7 +68,7 @@ fn a_handle_that_draws_a_consumed_key_crashes() {
 fn a_handle_that_skips_keys_crashes() {
     let mut world = World::new(0, Speed::new(1));
     let subject = world.awaited();
-    let mut ahead = Draws::new(world.seed, subject, |_| 1);
+    let mut ahead = Draws::new(world.seed.0, subject, |_| 1);
     ahead.next(Purpose::Attack);
     world.install(ahead);
 }
@@ -90,6 +92,30 @@ fn apply_installs_every_index_a_handle_consumed_for_one_purpose() {
             Purpose::ALL.map(|purpose| world.draw_count(subject, purpose)),
             [installed, 0, 0, 0]
         );
+    }
+}
+
+/// Issue #99, ADR 0006, clause 5: no rule holds the seed. A rule holds
+/// `&World` and can print it, then compute its next draws from the seed and
+/// `draw_count`. So the debug form of a world, and of the setup that holds
+/// it, shows no seed, in any notation.
+#[test]
+fn the_debug_form_of_a_world_shows_no_seed() {
+    for seed in [u64::MAX, 0xa409_3822_299f_31d0] {
+        let setup = Setup::new(seed, Speed::new(1));
+        let world = World::skeleton(seed);
+        let shown = [
+            format!("{setup:?}"),
+            format!("{world:?}"),
+            format!("{world:#?}"),
+            format!("{world:x?}"),
+            format!("{world:X?}"),
+        ];
+        for shown in shown {
+            for notation in [format!("{seed}"), format!("{seed:x}"), format!("{seed:X}")] {
+                assert!(!shown.contains(&notation), "{shown}");
+            }
+        }
     }
 }
 
