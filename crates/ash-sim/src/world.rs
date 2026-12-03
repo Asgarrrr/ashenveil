@@ -64,6 +64,13 @@ enum Lookup {
     NotEmbodied,
 }
 
+/// R17: how many changes one world held at one moment, as that world
+/// issued it (`World::change_count`). The changes after it are those that
+/// happened since. Never a count of the changes one character perceives,
+/// such as the count of `Hello`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ChangeCount(usize);
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct World {
     map: Map,
@@ -284,8 +291,30 @@ impl World {
         &self,
         character: EntityId,
     ) -> impl Iterator<Item = PerceivedChange> + '_ {
+        self.perceived_changes_of_after(character, ChangeCount(0))
+    }
+
+    /// R17: the count of the changes this world holds now.
+    pub fn change_count(&self) -> ChangeCount {
+        ChangeCount(self.perceived_changes.len())
+    }
+
+    /// D5, D11: the changes `character` perceives among those of its world
+    /// after `earlier`, in order: the end of `perceived_changes_of`. It
+    /// reads those later changes alone, so a controller that holds the
+    /// changes up to `earlier` never walks them again. A count past every
+    /// change of this world, or an id it never issued, crashes through
+    /// `invariant!` at the call.
+    pub fn perceived_changes_of_after(
+        &self,
+        character: EntityId,
+        earlier: ChangeCount,
+    ) -> impl Iterator<Item = PerceivedChange> + '_ {
         if !self.ids.has_issued(character) {
             ash_core::invariant!("this world never issued {character:?}");
+        }
+        if earlier.0 > self.perceived_changes.len() {
+            ash_core::invariant!("this world holds fewer than {} changes", earlier.0)
         }
         let arrived = |change: &PerceivedChange| {
             change.entity == character && matches!(change.kind, ChangeKind::Arrival(_))
@@ -302,8 +331,11 @@ impl World {
         };
         lived
             .iter()
-            .filter(move |change| perception::perceives(character, change))
-            .copied()
+            .zip(since..)
+            .filter(move |&(change, index)| {
+                index >= earlier.0 && perception::perceives(character, change)
+            })
+            .map(|(change, _)| *change)
     }
 
     /// D4, D11: the rank of the first corpse `character` recognizes, as
