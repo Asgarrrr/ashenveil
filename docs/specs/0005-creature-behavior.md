@@ -301,7 +301,7 @@ server and the client together. A unit test named below is no
   - Checkpoint: every existing target is green, with its claims
     unchanged.
 
-### - [ ] S2 — A larger map
+### - [x] S2 — A larger map
 
 - Files: `crates/ash-sim/src/{map,world,death}.rs`,
   `crates/ash-sim/tests/fixed_map.rs` (new), the tests that build
@@ -1019,3 +1019,53 @@ with S6.
    (action and time, rules 4 and 11). Entities are ignored." Its Avoid
    cell is empty: the code and the tests say "next to" and "neighbor"
    for the same thing.
+
+### S5 — 2026-12-03, after a stop for a contradiction in the spec
+
+The first `implementer` stopped on `26e0145` before any commit. One
+acceptance line of S5 cannot happen since #37, and the slice named no
+saved state for two facts that C14 and C31 read. The human answered the
+stop report on 2026-12-03 (amendments 1 to 3, 7 and 8). Amendments 4 to
+6 are proposed; the human confirms them with the slice report. The body
+of the spec above is not rewritten: where an amendment and the body
+differ, the amendment holds. So the Context line "C14, contact: the
+eight neighbouring tiles, across a wall corner too" no longer holds
+(entry "Issue #37", amendment 1).
+
+1. S5, acceptance: "a character that strikes a creature from a tile out
+   of its sight is sensed by contact" cannot happen. An attack strikes
+   an adjacent tile (A3, #37), and an adjacent tile is in sight of an
+   entity whose sight reach is 1 or more. The line reads: "a creature
+   with a sight reach of 0, a deviation that the test authors on the
+   creature it creates, senses a character on an adjacent tile by
+   contact, and senses no character farther away."
+2. The second half of the contact sense, "the entity that just struck
+   or bumped it" (C14), leaves S5. S7 builds it with the saved state it
+   needs, because S7 reads the same fact (C33). The files and the
+   acceptance of S7 are amended before S7 starts. Declared gap for S5
+   and S6: a creature does not sense an entity that struck or bumped it
+   and left its senses before its next turn.
+3. C31, "the target dies within the senses": at a death, a rule marks
+   the belief of each creature whose intention targets the dying entity
+   and that senses it at that time (ADR 0007, clause 5). The intention
+   of that creature ends at its next turn. A target that dies out of
+   the senses is lost by the patience (C20). The mark is saved world
+   state (F6). Files of S5 gain `crates/ash-sim/src/{death,effect}.rs`.
+4. Proposed: the acceptance of S5 gains two lines for amendment 3. A
+   creature that senses the death of its target holds no intention
+   after its next turn. A creature whose target dies out of its senses
+   keeps its intention until its patience, also when it then senses the
+   corpse.
+5. Proposed: the acceptance of the sight symmetry needs a query that
+   `tests/belief.rs` can call. One public function of the world answers
+   whether a tile is in sight of another. It exists for the tests.
+6. Proposed: the perception of the whole map is a setting of the
+   species of the characters, as C17 names it: "a provisional setting
+   of rule 14". No rule reads a controller for it. Every other species
+   perceives the other entities through its senses.
+7. S2 is delivered: `c43535f` (#86). The human had confirmed its
+   amendments with the slice report on 2026-12-02, and the box stayed
+   unticked. Ticked on 2026-12-03, by the human's answer.
+8. Entry "Issue #37", amendment 6 is confirmed. S6, acceptance reads:
+   "a character across a wall corner is two moves away, so it is
+   warned, not struck (C25, #37)".
