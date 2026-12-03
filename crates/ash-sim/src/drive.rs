@@ -3,13 +3,14 @@
 
 use core::num::NonZeroU64;
 
-use ash_core::draw::{self, Draws, Purpose};
+use ash_core::draw::{self, Purpose};
 
 use crate::action::{Action, Offer};
 use crate::controller::Choice;
 use crate::intention;
 use crate::own_state::OwnState;
 use crate::perception::Perception;
+use crate::world::Draws;
 
 /// C21: a reason to act that can own a turn. A species ranks them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
