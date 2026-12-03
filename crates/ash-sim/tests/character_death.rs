@@ -739,10 +739,12 @@ fn the_death_of_a_character_changes_nothing_else() {
             }
         ))
     );
+    // C5: the striker is not the target of the wounded creature, so it
+    // perceives it neutral; its condition is not what it began with.
     assert_eq!(
         health(second),
         Some((
-            Some(Disposition::Hostile),
+            Some(Disposition::Neutral),
             PerceivedHealth::Condition(Condition::Wounded)
         ))
     );

@@ -220,7 +220,7 @@ fn a_creature_that_a_character_strikes_regards_every_character_as_a_threat() {
     assert_eq!(world.submit(Action::Attack(Direction::South)), Ok(()));
 
     // C11: it recognizes no individual. It strikes the second character,
-    // which never struck it, and every character perceives it hostile.
+    // which never struck it. C5: only its target perceives it hostile.
     let outcomes = outcomes_of(&world, creature);
     assert!(
         outcomes
@@ -228,10 +228,14 @@ fn a_creature_that_a_character_strikes_regards_every_character_as_a_threat() {
             .is_some_and(|&outcome| attacks(outcome, second)),
         "{outcomes:?}"
     );
-    for viewer in [watcher, hunter, second] {
+    for (viewer, expected) in [
+        (watcher, Disposition::Neutral),
+        (hunter, Disposition::Neutral),
+        (second, Disposition::Hostile),
+    ] {
         assert_eq!(
             disposition(&world, viewer, creature),
-            Some(Disposition::Hostile),
+            Some(expected),
             "{viewer:?}"
         );
     }

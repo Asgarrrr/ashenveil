@@ -220,7 +220,7 @@ fn a_hit_on_the_neutral_creature_is_followed_by_its_change_of_condition_then_of_
 }
 
 #[test]
-fn every_character_perceives_the_provoked_creature_as_hostile() {
+fn only_the_character_the_provoked_creature_targets_perceives_it_hostile() {
     for seed in [miss_seed(), hit_seed()] {
         let Passage {
             mut world,
@@ -240,10 +240,24 @@ fn every_character_perceives_the_provoked_creature_as_hostile() {
 
         strike(&mut world, hunter, Action::Attack(Direction::South));
 
-        // A4, D12: a property of the creature, the same for every character.
+        // C5: a disposition is toward one character, the target of the
+        // intention that the creature forms at its turn and strikes.
+        let target = world
+            .perceived_changes()
+            .iter()
+            .filter(|change| change.entity == creature)
+            .find_map(|change| match change.kind {
+                ChangeKind::Act(Outcome::Hit(target) | Outcome::Missed(target)) => Some(target),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("seed {seed}: the creature strikes no character"));
         assert_eq!(
             dispositions(&world),
-            [Some(Disposition::Hostile); 3],
+            characters.map(|viewer| Some(if viewer == target {
+                Disposition::Hostile
+            } else {
+                Disposition::Neutral
+            })),
             "seed {seed}"
         );
     }
