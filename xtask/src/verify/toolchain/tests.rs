@@ -204,7 +204,7 @@ fn the_readers_of_the_server_are_methods_of_the_world() {
         "cannot find function `snapshot` in module `perception`",
         "cannot find function `turn` in module `perception`",
     ] {
-        assert!(stderr.contains(missing), "{missing} still found: {stderr}");
+        assert!(stderr.contains(missing), "{missing} not reported: {stderr}");
     }
 }
 
