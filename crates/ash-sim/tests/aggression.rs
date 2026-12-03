@@ -16,8 +16,7 @@
 
 use ash_core::draw::{self, Purpose};
 use ash_core::entity::{EntityId, Speed};
-use ash_core::tile::{Direction, TilePosition};
-use ash_core::time::Time;
+use ash_core::tile::Direction;
 use ash_sim::action::Action;
 use ash_sim::combat::Condition;
 use ash_sim::controller::Controller;
@@ -29,32 +28,37 @@ use ash_sim::perception::{
 use ash_sim::species::Species;
 use ash_sim::world::{Setup, World};
 
+#[path = "perception/act.rs"]
+mod act;
+#[path = "perception/change.rs"]
+mod change;
+#[path = "perception/is_attack.rs"]
+mod is_attack;
+#[path = "chase/move_toward.rs"]
+mod move_toward;
+#[path = "perception/outcomes.rs"]
+mod outcomes;
+#[path = "perception/perceived.rs"]
+mod perceived;
 #[path = "draw/seed.rs"]
 mod seed;
 #[path = "draw/strike.rs"]
 mod strike;
+#[path = "world/tile.rs"]
+mod tile;
 
+use act::act;
+use change::change;
+use is_attack::is_attack;
+use move_toward::{direction_to, move_toward};
+use outcomes::outcomes_of;
+use perceived::perceived;
 use seed::seed_where;
 use strike::strikes;
+use tile::at;
 
 /// Turns after which a fight that has not ended fails.
 const MOST_TURNS: usize = 2_000;
-
-fn at(x: u32, y: u32) -> TilePosition {
-    TilePosition { x, y, z: 0 }
-}
-
-fn change(time: u64, entity: EntityId, kind: ChangeKind) -> PerceivedChange {
-    PerceivedChange {
-        time: Time::new(time),
-        entity,
-        kind,
-    }
-}
-
-fn act(time: u64, entity: EntityId, outcome: Outcome) -> PerceivedChange {
-    change(time, entity, ChangeKind::Act(outcome))
-}
 
 fn hit_points(time: u64, character: EntityId, current: u32) -> PerceivedChange {
     change(time, character, ChangeKind::HitPoints { current, max: 10 })
@@ -93,69 +97,6 @@ fn provoked_neighbour(seed: u64) -> (World, EntityId, EntityId) {
         Controller::Simulation,
     );
     (world.start(), character, creature)
-}
-
-/// What `viewer` perceives of `entity`, which is in the world.
-fn perceived(world: &World, viewer: EntityId, entity: EntityId) -> PerceivedEntity {
-    perception::snapshot(world, viewer)
-        .entities
-        .into_iter()
-        .find(|perceived| perceived.entity == entity)
-        .unwrap_or_else(|| panic!("{viewer:?} does not perceive {entity:?}"))
-}
-
-/// The direction from the awaited character to `target` when it stands
-/// next to it.
-fn direction_to(world: &World, target: TilePosition) -> Option<Direction> {
-    let from = world.position(world.awaited());
-    Direction::ALL
-        .into_iter()
-        .find(|&direction| from.step(direction) == target)
-}
-
-/// The offered move that brings the awaited character closest to `target`.
-/// A wait when no move is offered, or when it stands next to `target`.
-fn move_toward(world: &World, target: TilePosition) -> Action {
-    let from = world.position(world.awaited());
-    if direction_to(world, target).is_some() {
-        return Action::Wait;
-    }
-    let distance = |position: TilePosition| {
-        position
-            .x
-            .abs_diff(target.x)
-            .max(position.y.abs_diff(target.y))
-    };
-    world
-        .offers()
-        .into_iter()
-        .filter_map(|offer| match offer.action {
-            Action::Move(direction) => Some(direction),
-            Action::Wait | Action::Attack(_) => None,
-        })
-        .min_by_key(|&direction| distance(from.step(direction)))
-        .map_or(Action::Wait, Action::Move)
-}
-
-/// The acts of `entity`, in order.
-fn outcomes_of(world: &World, entity: EntityId) -> Vec<Outcome> {
-    world
-        .perceived_changes()
-        .iter()
-        .filter(|change| change.entity == entity)
-        .filter_map(|change| match change.kind {
-            ChangeKind::Act(outcome) => Some(outcome),
-            ChangeKind::Death
-            | ChangeKind::Condition(_)
-            | ChangeKind::Disposition { .. }
-            | ChangeKind::Arrival(_)
-            | ChangeKind::HitPoints { .. } => None,
-        })
-        .collect()
-}
-
-fn is_attack(outcome: Outcome) -> bool {
-    matches!(outcome, Outcome::Hit(_) | Outcome::Missed(_))
 }
 
 /// The awaited character waits until the world awaits `character`.

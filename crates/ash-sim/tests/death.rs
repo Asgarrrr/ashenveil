@@ -16,7 +16,7 @@
 
 use ash_core::draw::{self, Purpose};
 use ash_core::entity::{EntityId, Speed};
-use ash_core::tile::{Direction, TilePosition};
+use ash_core::tile::Direction;
 use ash_core::time::Time;
 use ash_sim::action::Action;
 use ash_sim::combat::Condition;
@@ -25,23 +25,31 @@ use ash_sim::perception::{self, ChangeKind, Disposition, Outcome, PerceivedChang
 use ash_sim::species::Species;
 use ash_sim::world::{Setup, World};
 
+#[path = "perception/deaths.rs"]
+mod deaths;
 #[path = "draw/seed.rs"]
 mod seed;
+#[path = "perception/standing.rs"]
+mod standing;
 #[path = "draw/strike.rs"]
 mod strike;
+#[path = "chase/strike_or_chase.rs"]
+mod strike_or_chase;
+#[path = "world/tile.rs"]
+mod tile;
+#[path = "world/world_with_creatures.rs"]
+mod world_with_creatures;
 
+use deaths::deaths;
 use seed::{seed_where, seeds_where};
+use standing::standing;
 use strike::strikes;
+use strike_or_chase::strike_or_chase;
+use tile::at;
+use world_with_creatures::{setup_with_creatures, world_with_creatures};
 
 /// Character turns after which a hunt that has not killed its target fails.
 const HUNT_TURNS: usize = 2_000;
-
-/// The speed of the hunting character.
-const CHARACTER_SPEED: u64 = 2;
-
-fn at(x: u32, y: u32) -> TilePosition {
-    TilePosition { x, y, z: 0 }
-}
 
 /// The entities the awaited character perceives, in the order of the
 /// snapshot.
@@ -51,16 +59,6 @@ fn embodied(world: &World) -> Vec<EntityId> {
         .iter()
         .map(|perceived| perceived.entity)
         .collect()
-}
-
-/// Where the awaited character perceives `entity`; `None` once it left the
-/// world.
-fn standing(world: &World, entity: EntityId) -> Option<TilePosition> {
-    perception::snapshot(world, world.awaited())
-        .entities
-        .iter()
-        .find(|perceived| perceived.entity == entity)
-        .map(|perceived| perceived.position)
 }
 
 /// True when `change` names `entity`, as the one that acts, is acted on,
@@ -86,16 +84,6 @@ fn names(change: PerceivedChange, entity: EntityId) -> bool {
         }
 }
 
-/// The entities whose death the characters perceived, in order.
-fn deaths(world: &World) -> Vec<EntityId> {
-    world
-        .perceived_changes()
-        .iter()
-        .filter(|change| change.kind == ChangeKind::Death)
-        .map(|change| change.entity)
-        .collect()
-}
-
 /// A10: the change the first hit on `entity` makes at time zero: it comes
 /// from unhurt to wounded.
 fn wounded(entity: EntityId) -> PerceivedChange {
@@ -104,57 +92,6 @@ fn wounded(entity: EntityId) -> PerceivedChange {
         entity,
         kind: ChangeKind::Condition(Condition::Wounded),
     }
-}
-
-/// The character, created first, then a being hostile by nature at (7, 4)
-/// and a neutral creature at (1, 4), with the parameters of their species
-/// (C34). The hostile creature strikes the character (C25):
-/// `outlives_its_hunts` gives the seeds where the character survives.
-fn world_with_creatures(seed: u64) -> (World, EntityId, [EntityId; 2]) {
-    let (setup, character, creatures) = setup_with_creatures(seed);
-    (setup.start(), character, creatures)
-}
-
-/// The setup of `world_with_creatures`, before its first turn.
-fn setup_with_creatures(seed: u64) -> (Setup, EntityId, [EntityId; 2]) {
-    let mut setup = Setup::new(seed, Speed::new(CHARACTER_SPEED));
-    let character = setup.awaited();
-    let creatures = [
-        (Species::BeingHostileByNature, at(7, 4)),
-        (Species::NeutralCreature, at(1, 4)),
-    ]
-    .map(|(species, start)| {
-        setup.create_entity(species.parameters(), start, Controller::Simulation)
-    });
-    (setup, character, creatures)
-}
-
-/// The attack toward `target` once it stands next to the awaited character
-/// (A3); before that, the offered move that brings the character closest. A
-/// wait when no move is offered.
-fn strike_or_chase(world: &World, target: TilePosition) -> Action {
-    let from = world.position(world.awaited());
-    let distance = |position: TilePosition| {
-        position
-            .x
-            .abs_diff(target.x)
-            .max(position.y.abs_diff(target.y))
-    };
-    if let Some(toward) = Direction::ALL
-        .into_iter()
-        .find(|&direction| from.step(direction) == target)
-    {
-        return Action::Attack(toward);
-    }
-    world
-        .offers()
-        .into_iter()
-        .filter_map(|offer| match offer.action {
-            Action::Move(direction) => Some(direction),
-            Action::Wait | Action::Attack(_) => None,
-        })
-        .min_by_key(|&direction| distance(from.step(direction)))
-        .map_or(Action::Wait, Action::Move)
 }
 
 /// The character strikes `target` until it leaves the world.

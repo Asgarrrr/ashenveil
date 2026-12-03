@@ -151,6 +151,41 @@ fn mod_rs_file_is_rejected() {
     assert_clippy_rejects(&repo, &clippy_lint("mod_module_files"));
 }
 
+/// ADR 0006, clause 5: a rule builds no draw handle, so `apply` installs
+/// only counts the world gave. The world alone holds the constructor and
+/// the handle of a subject; `ash-core` exposes no constructor; a handle
+/// has no copy and no default; the constructor of the unit tests is absent
+/// from the library build.
+#[test]
+fn a_rule_cannot_build_a_draw_handle() {
+    let repo = scratch_workspace();
+    repo.append(
+        "crates/ash-sim/src/combat.rs",
+        "pub(crate) fn forged(world: &World, draws: &Draws) -> [Draws; 5] {\n    \
+             let subject = draws.subject();\n    \
+             [\n        \
+                 Draws::new(0, subject, |_| 0),\n        \
+                 world.draws_of(subject),\n        \
+                 <Draws as Clone>::clone(draws),\n        \
+                 <Draws as Default>::default(),\n        \
+                 Draws::of_unit_test(0, subject),\n    \
+             ]\n}\n\
+         pub fn from_core() {\n    let _ = ash_core::draw::Draws::new(0, EntityId::new(0), |_| 0);\n}\n",
+    );
+    let (success, stderr) = clippy(&repo);
+    assert!(!success, "{stderr}");
+    for refused in [
+        "associated function `new` is private",
+        "method `draws_of` is private",
+        "Clone` is not satisfied",
+        "Default` is not satisfied",
+        "named `of_unit_test` found",
+        "`Draws` in `draw`",
+    ] {
+        assert!(stderr.contains(refused), "{refused} not refused: {stderr}");
+    }
+}
+
 #[test]
 fn simulation_crates_keep_overflow_checks_in_release() {
     let repo = scratch_workspace();

@@ -30,23 +30,31 @@ use ash_sim::perception::{
 use ash_sim::species::Species;
 use ash_sim::world::{Setup, World};
 
+#[path = "perception/change.rs"]
+mod change;
+#[path = "perception/deaths.rs"]
+mod deaths;
 #[path = "draw/seed.rs"]
 mod seed;
+#[path = "world/stranger_after.rs"]
+mod stranger_after;
 #[path = "draw/strike.rs"]
 mod strike;
+#[path = "world/tile.rs"]
+mod tile;
 
+use change::change;
+use deaths::deaths;
 use seed::seed_where;
+use stranger_after::stranger_after;
 use strike::strikes;
+use tile::at;
 
 /// Turns after which a fight that has not ended fails.
 const MOST_TURNS: usize = 2_000;
 
 /// Where the first character of every world starts (D8).
 const START: TilePosition = TilePosition { x: 1, y: 1, z: 0 };
-
-fn at(x: u32, y: u32) -> TilePosition {
-    TilePosition { x, y, z: 0 }
-}
 
 /// The first seed whose first `hits` strikes of `striker` all hit.
 fn seed_of_hits(striker: EntityId, hits: u64) -> u64 {
@@ -58,31 +66,6 @@ fn seed_of_hits(striker: EntityId, hits: u64) -> u64 {
 fn on_four_hits(build: impl Fn(u64) -> (World, EntityId, EntityId)) -> (World, EntityId, EntityId) {
     let (_, _, striker) = build(0);
     build(seed_of_hits(striker, 4))
-}
-
-/// The entities whose death the characters perceived, in order.
-fn deaths(world: &World) -> Vec<EntityId> {
-    world
-        .perceived_changes()
-        .iter()
-        .filter(|change| change.kind == ChangeKind::Death)
-        .map(|change| change.entity)
-        .collect()
-}
-
-/// D6: the stranger that follows the dead character `dead`.
-fn stranger_after(world: &World, dead: EntityId) -> EntityId {
-    let stranger = world.stranger_of(dead);
-    assert_ne!(stranger, None, "no stranger follows {dead:?}");
-    stranger.expect("asserted above")
-}
-
-fn change(time: u64, entity: EntityId, kind: ChangeKind) -> PerceivedChange {
-    PerceivedChange {
-        time: Time::new(time),
-        entity,
-        kind,
-    }
 }
 
 fn corpse(died: Died, entity: EntityId, position: TilePosition) -> PerceivedCorpse {

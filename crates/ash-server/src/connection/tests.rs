@@ -3,6 +3,7 @@ use ash_core::tile::{Direction, TilePosition};
 use ash_protocol::message::{ChangeKind, PerceivedHealth, ResumeToken};
 use ash_sim::action::Action as SimAction;
 use ash_sim::controller::Controller;
+use ash_sim::perception::{ChangeKind as SimKind, Outcome as SimOutcome};
 use ash_sim::species::Species;
 use ash_sim::world::Setup;
 
@@ -78,4 +79,68 @@ fn a_greeting_during_an_ellipsis_sends_the_changes_alone() {
             if change.entity == character && change.kind == ChangeKind::Death),
         "{greeting:?}"
     );
+}
+
+/// Issue #63, death rule 6: the server drives the second character of the
+/// test entry, then each stranger that follows it, by the same rule. So
+/// every reply ends with the turn of the character the client drives. The
+/// client attacks east when it can, or waits. On token 0, seed 0, the
+/// second character and its first stranger die within `MOST_COMMANDS`; if
+/// a change of the draws breaks that, take another token: the claim stands.
+#[test]
+fn every_reply_of_the_test_entry_ends_with_the_turn_of_the_driven_character() {
+    const MOST_COMMANDS: usize = 1_000;
+    let token = ResumeToken(0);
+    let hosted = Registry::with_struck_character(token).world(token);
+    let second = hosted
+        .striker
+        .expect("the test entry has a second character");
+    let Ok(mut world) = hosted.run(|controlled| controlled.world.clone()) else {
+        panic!("the world of the test entry is in quarantine");
+    };
+    let struck = |world: &World, striker: EntityId| {
+        world.perceived_changes().iter().any(|change| {
+            change.entity == striker
+                && matches!(
+                    change.kind,
+                    SimKind::Act(SimOutcome::Hit(_) | SimOutcome::Missed(_))
+                )
+        })
+    };
+    let strangers = |world: &World| -> Vec<EntityId> {
+        std::iter::successors(world.stranger_of(second), |&stranger| {
+            world.stranger_of(stranger)
+        })
+        .collect()
+    };
+    let attack = SimAction::Attack(Direction::East);
+    let mut commands = 0;
+    while !strangers(&world)
+        .get(1)
+        .is_some_and(|&stranger| struck(&world, stranger))
+    {
+        assert!(
+            commands < MOST_COMMANDS,
+            "no second stranger of {second:?} struck in {MOST_COMMANDS} commands"
+        );
+        commands += 1;
+        let offered = world.offers().iter().any(|offer| offer.action == attack);
+        let action = if offered {
+            Action::Attack(Direction::East)
+        } else {
+            Action::Wait
+        };
+        let driven = perception::driven(&world, hosted.character);
+
+        let replies = step(&mut world, &hosted, driven, action);
+
+        let driven = perception::driven(&world, hosted.character);
+        assert!(
+            matches!(replies.last(), Some(ServerMessage::Awaited { entity, .. }) if *entity == driven),
+            "{replies:?}"
+        );
+    }
+    for stranger in strangers(&world) {
+        assert!(struck(&world, stranger), "{stranger:?} never struck");
+    }
 }

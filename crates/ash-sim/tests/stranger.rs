@@ -27,30 +27,25 @@ use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange, PerceivedC
 use ash_sim::species::Species;
 use ash_sim::world::{Setup, World};
 
+#[path = "perception/deaths.rs"]
+mod deaths;
 #[path = "draw/seed.rs"]
 mod seed;
+#[path = "world/stranger_after.rs"]
+mod stranger_after;
 #[path = "draw/strike.rs"]
 mod strike;
+#[path = "world/tile.rs"]
+mod tile;
 
+use deaths::deaths;
 use seed::seed_where;
+use stranger_after::stranger_after;
 use strike::strikes;
+use tile::at;
 
 /// Turns after which a fight that has not ended fails.
 const MOST_TURNS: usize = 2_000;
-
-fn at(x: u32, y: u32) -> TilePosition {
-    TilePosition { x, y, z: 0 }
-}
-
-/// The entities whose death the characters perceived, in order.
-fn deaths(world: &World) -> Vec<EntityId> {
-    world
-        .perceived_changes()
-        .iter()
-        .filter(|change| change.kind == ChangeKind::Death)
-        .map(|change| change.entity)
-        .collect()
-}
 
 /// `changes` without the changes of health. Which of those a character
 /// perceives (A9, R18) is pinned on whole lists in `own_hit_points` and in
@@ -67,13 +62,6 @@ fn without_health(changes: &[PerceivedChange]) -> Vec<PerceivedChange> {
         })
         .copied()
         .collect()
-}
-
-/// D6: the stranger that follows the dead character `dead`.
-fn stranger_after(world: &World, dead: EntityId) -> EntityId {
-    let stranger = world.stranger_of(dead);
-    assert_ne!(stranger, None, "no stranger follows {dead:?}");
-    stranger.expect("asserted above")
 }
 
 /// Submits `choose` for the awaited entity, turn after turn, until `done`.

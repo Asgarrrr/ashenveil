@@ -27,7 +27,7 @@ use ash_sim::species::Species;
 use ash_sim::world::{Setup, World};
 
 use connection::{Socket, send};
-use message::receive;
+use reply_or_refusal::reply;
 use struck::start_struck_server;
 
 #[path = "websocket/action.rs"]
@@ -38,6 +38,8 @@ mod change;
 mod connection;
 #[path = "websocket/message.rs"]
 mod message;
+#[path = "websocket/reply_or_refusal.rs"]
+mod reply_or_refusal;
 #[path = "websocket/strike.rs"]
 mod strike;
 #[path = "websocket/struck.rs"]
@@ -74,23 +76,6 @@ fn start_server() -> SocketAddr {
 fn connect(address: SocketAddr, received: usize) -> Socket {
     let received = u64::try_from(received).expect("a small count");
     connection::connect(address, token(), received)
-}
-
-/// Every message of one greeting or one reply: up to the turn of the
-/// client's character or a refusal, both included. An ended connection or
-/// bytes that do not decode end it early.
-fn reply(socket: &mut Socket) -> Vec<ServerMessage> {
-    let mut messages = Vec::new();
-    loop {
-        match receive(socket) {
-            Some(message @ (ServerMessage::Awaited { .. } | ServerMessage::Refused)) => {
-                messages.push(message);
-                return messages;
-            }
-            Some(message) => messages.push(message),
-            None => return messages,
-        }
-    }
 }
 
 /// The perceived changes `messages` hold, in order.
@@ -152,9 +137,9 @@ impl Session {
         messages
     }
 
-    /// D6: the character the client's controller drives now.
-    fn driven(&self) -> EntityId {
-        let mut character = self.first;
+    /// D6: the character the controller of `first` drives now.
+    fn driven(&self, first: EntityId) -> EntityId {
+        let mut character = first;
         while let Some(stranger) = self.world.stranger_of(character) {
             character = stranger;
         }
@@ -177,7 +162,7 @@ impl Session {
     /// Asserts the reply holds the controller's new changes, then the
     /// snapshot of a stranger that arrived meanwhile, then the next turn.
     fn command(&mut self, action: Action) -> Vec<ServerMessage> {
-        let drove = self.driven();
+        let drove = self.driven(self.first);
         let seen = self.controller_changes().len();
         send(
             &mut self.socket,
@@ -188,7 +173,7 @@ impl Session {
         );
         let reply = self.read();
         assert_eq!(self.world.submit(action::to_sim(action)), Ok(()));
-        while self.world.awaited() == self.second {
+        while self.world.awaited() == self.driven(self.second) {
             let attack = SimAction::Attack(Direction::West);
             let offered = self
                 .world
@@ -206,7 +191,7 @@ impl Session {
             "{reply:?}"
         );
         let rest = &reply[expected.len().min(reply.len())..];
-        let driven = self.driven();
+        let driven = self.driven(self.first);
         let turn = self.awaited(driven);
         if driven == drove {
             assert_eq!(rest, [turn], "{reply:?}");

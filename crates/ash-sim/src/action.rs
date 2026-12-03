@@ -1,7 +1,6 @@
 //! The actions an entity can take, what they cost (R4 to R6), and the rule
 //! that resolves them (ADR 0001, F4).
 
-use ash_core::draw::Draws;
 use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::Direction;
 use ash_core::time::ActionCost;
@@ -13,7 +12,7 @@ use crate::healing;
 use crate::intention;
 use crate::perception::{ChangeKind, Outcome, PerceivedChange, Perception};
 use crate::scheduler::Entry;
-use crate::world::World;
+use crate::world::{Draws, World};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {

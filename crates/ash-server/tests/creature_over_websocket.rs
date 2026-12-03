@@ -19,6 +19,7 @@ use ash_sim::action::Action as SimAction;
 use ash_sim::perception::{ChangeKind as SimKind, Outcome as SimOutcome};
 use ash_sim::world::World;
 
+use change_parts::change_parts;
 use connection::{Socket, send};
 use message::receive;
 use server::start_server;
@@ -28,6 +29,8 @@ use turn::receive_turn;
 mod action;
 #[path = "websocket/change.rs"]
 mod change;
+#[path = "websocket/change_parts.rs"]
+mod change_parts;
 #[path = "websocket/connection.rs"]
 mod connection;
 #[path = "websocket/disposition.rs"]
@@ -170,29 +173,6 @@ fn entity_parts(perceived: &PerceivedEntity) -> EntityParts {
         health,
     } = *perceived;
     (entity, position, disposition, health)
-}
-
-/// R18: everything a change says of an entity besides its time: the entity
-/// it names and, for an act, the outcome. The patterns name every field, so
-/// a new one fails to compile here.
-fn change_parts(change: &PerceivedChange) -> (EntityId, Option<Outcome>) {
-    let PerceivedChange {
-        time: _,
-        entity,
-        kind,
-    } = *change;
-    let outcome = match kind {
-        ChangeKind::Act(outcome) => Some(outcome),
-        ChangeKind::Death => None,
-        // A condition is a kind, never a number (A10).
-        ChangeKind::Condition(_) => None,
-        // A disposition is a kind, never a number (A4).
-        ChangeKind::Disposition(_) => None,
-        ChangeKind::Arrival(_) => None,
-        // A9: hit points reach their own character alone.
-        ChangeKind::HitPoints { .. } => None,
-    };
-    (entity, outcome)
 }
 
 #[test]

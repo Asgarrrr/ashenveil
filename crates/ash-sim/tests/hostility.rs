@@ -24,10 +24,28 @@ use ash_sim::perception::{self, ChangeKind, Disposition, Outcome, PerceivedChang
 use ash_sim::species::Species;
 use ash_sim::world::{Setup, World};
 
+#[path = "perception/attacks.rs"]
+mod attacks;
+#[path = "perception/disposition.rs"]
+mod disposition;
+#[path = "perception/is_attack.rs"]
+mod is_attack;
+#[path = "perception/outcomes.rs"]
+mod outcomes;
 #[path = "draw/seed.rs"]
 mod seed;
+#[path = "perception/standing.rs"]
+mod standing;
+#[path = "world/tile.rs"]
+mod tile;
 
+use attacks::attacks;
+use disposition::disposition;
+use is_attack::is_attack;
+use outcomes::outcomes_of;
 use seed::seed_where;
+use standing::standing;
+use tile::at;
 
 /// Any seed: the claims of the tests that use it hold on every seed.
 const SEED: u64 = 32;
@@ -40,10 +58,6 @@ const RUN_SPEED: u64 = 2;
 /// Character turns after which a run that has not shown what it looks for
 /// fails.
 const RUN_TURNS: usize = 2_000;
-
-fn at(x: u32, y: u32) -> TilePosition {
-    TilePosition { x, y, z: 0 }
-}
 
 struct Cast {
     character: EntityId,
@@ -106,33 +120,6 @@ fn act_at(world: &World, index: usize) -> Act {
     }
 }
 
-/// What `entity` did, in order: the outcome of each of its acts.
-fn outcomes_of(world: &World, entity: EntityId) -> Vec<Outcome> {
-    world
-        .perceived_changes()
-        .iter()
-        .filter(|change| change.entity == entity)
-        .filter_map(|change| match change.kind {
-            ChangeKind::Act(outcome) => Some(outcome),
-            ChangeKind::Death
-            | ChangeKind::Condition(_)
-            | ChangeKind::Disposition { .. }
-            | ChangeKind::Arrival(_)
-            | ChangeKind::HitPoints { .. } => None,
-        })
-        .collect()
-}
-
-/// A11: an attack is perceived as a hit or a miss.
-fn is_attack(outcome: Outcome) -> bool {
-    matches!(outcome, Outcome::Hit(_) | Outcome::Missed(_))
-}
-
-/// A11: an attack on `target` is perceived as a hit or a miss of it.
-fn is_attack_on(outcome: Outcome, target: EntityId) -> bool {
-    outcome == Outcome::Hit(target) || outcome == Outcome::Missed(target)
-}
-
 /// What `creature` does on its first turn, which the roam draws: the
 /// character waits, so the creature acts.
 fn first_outcome_of(mut world: World, creature: EntityId) -> Outcome {
@@ -154,15 +141,6 @@ fn after_the_first_turn_of(world: &mut World, creature: EntityId) {
     panic!("{creature:?} does not act within {RUN_TURNS} turns");
 }
 
-/// The disposition of `creature` that `viewer` perceives (A4).
-fn disposition(world: &World, viewer: EntityId, creature: EntityId) -> Option<Disposition> {
-    perception::snapshot(world, viewer)
-        .entities
-        .iter()
-        .find(|perceived| perceived.entity == creature)
-        .and_then(|perceived| perceived.disposition)
-}
-
 /// The cost the awaited character is offered `action` for (R9).
 fn offered_cost(world: &World, action: Action) -> Option<ActionCost> {
     world
@@ -170,16 +148,6 @@ fn offered_cost(world: &World, action: Action) -> Option<ActionCost> {
         .into_iter()
         .find(|offer| offer.action == action)
         .map(|offer| offer.cost)
-}
-
-/// Where the awaited character perceives `entity`; `None` once it died and
-/// left the world (A8).
-fn standing(world: &World, entity: EntityId) -> Option<TilePosition> {
-    perception::snapshot(world, world.awaited())
-        .entities
-        .iter()
-        .find(|perceived| perceived.entity == entity)
-        .map(|perceived| perceived.position)
 }
 
 /// The direction of the tile next to `from` that `target` stands on; `None`
@@ -236,7 +204,7 @@ fn act(world: &mut World, cast: &Cast, action: Action) -> Option<Outcome> {
         (Action::Move(_), Some(creature)) if creature == cast.neutral => {
             outcome == Outcome::Bumped(creature)
         }
-        (_, Some(creature)) => is_attack_on(outcome, creature),
+        (_, Some(creature)) => attacks(outcome, creature),
         (_, None) => outcome == Outcome::Stepped(direction),
     };
     assert!(expected, "{action:?} toward {ahead:?} gave {outcome:?}");
@@ -401,10 +369,7 @@ fn a_move_into_the_hostile_creature_is_the_attack_on_it() {
         // 150, after the creature's turn at 100.
         let (time, actor, outcome) = act_at(&moved, seen);
         assert_eq!((time, actor), (Time::new(50), cast.character));
-        assert!(
-            is_attack_on(outcome, cast.hostile),
-            "seed {seed}: {outcome:?}"
-        );
+        assert!(attacks(outcome, cast.hostile), "seed {seed}: {outcome:?}");
         assert_eq!(moved.position(cast.character), at(1, 1));
         assert_eq!(
             (moved.awaited(), moved.clock()),
@@ -457,7 +422,7 @@ fn a_diagonal_move_into_the_hostile_creature_is_the_attack_on_it() {
 
     let (_, actor, outcome) = act_at(&world, seen);
     assert_eq!(actor, cast.character);
-    assert!(is_attack_on(outcome, cast.hostile), "{outcome:?}");
+    assert!(attacks(outcome, cast.hostile), "{outcome:?}");
 }
 
 #[test]
@@ -476,7 +441,7 @@ fn a_move_into_the_hostile_creature_costs_the_attack_divided_by_speed() {
     assert_eq!(world.submit(Action::Move(Direction::East)), Ok(()));
 
     let (_, _, outcome) = act_at(&world, seen);
-    assert!(is_attack_on(outcome, hostile), "{outcome:?}");
+    assert!(attacks(outcome, hostile), "{outcome:?}");
     // A5, R6: the attack's 100, divided by the character's speed of 2.
     assert_eq!(world.awaited(), character);
     assert_eq!(world.clock().units() - clock.units(), 50);
@@ -512,7 +477,7 @@ fn the_move_of_any_character_into_the_hostile_creature_is_the_attack_on_it() {
     let outcome = *outcomes_of(&world, second)
         .last()
         .expect("the second character acted");
-    assert!(is_attack_on(outcome, hostile), "{outcome:?}");
+    assert!(attacks(outcome, hostile), "{outcome:?}");
 }
 
 #[test]

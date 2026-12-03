@@ -14,39 +14,26 @@
 //! 5 ####.####
 //! ```
 
-use ash_core::entity::{EntityId, Speed};
-use ash_core::tile::{Direction, TilePosition};
+use ash_core::entity::EntityId;
+use ash_core::tile::Direction;
 use ash_core::time::Time;
 use ash_sim::action::Action;
-use ash_sim::controller::Controller;
 use ash_sim::perception::{ChangeKind, Outcome, PerceivedChange};
-use ash_sim::species::Species;
-use ash_sim::world::{Setup, World};
+use ash_sim::world::World;
 
 #[path = "draw/seed.rs"]
 mod seed;
+#[path = "world/tile.rs"]
+mod tile;
+#[path = "world/world_with_creature.rs"]
+mod world_with_creature;
 
 use seed::seed_where;
+use tile::at;
+use world_with_creature::world_with_creature;
 
 /// Any seed: the claims of the tests that use it hold on every seed.
 const SEED: u64 = 13;
-
-fn at(x: u32, y: u32) -> TilePosition {
-    TilePosition { x, y, z: 0 }
-}
-
-/// The character, created first, and a neutral creature of speed 2 (R6)
-/// at `start`.
-fn world_with_creature(seed: u64, start: TilePosition) -> (World, EntityId, EntityId) {
-    let mut world = Setup::new(seed, Speed::new(1));
-    let character = world.awaited();
-    let creature = world.create_entity(
-        Species::NeutralCreature.parameters(),
-        start,
-        Controller::Simulation,
-    );
-    (world.start(), character, creature)
-}
 
 /// The first move offered to the awaited character, clockwise from the
 /// north.

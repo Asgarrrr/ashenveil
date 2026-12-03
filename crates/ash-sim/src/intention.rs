@@ -4,7 +4,7 @@
 
 use alloc::vec::Vec;
 
-use ash_core::draw::{Draws, Purpose};
+use ash_core::draw::Purpose;
 use ash_core::entity::EntityId;
 use ash_core::tile::TilePosition;
 use ash_core::time::Time;
@@ -17,7 +17,7 @@ use crate::own_state::OwnState;
 use crate::perception::{ChangeKind, Disposition, PerceivedChange, Perception};
 use crate::regard::Regard;
 use crate::species::Species;
-use crate::world::World;
+use crate::world::{Draws, World};
 
 /// C4: what a creature is set on from turn to turn. Only its choice writes
 /// it, at its own turn (C39, ADR 0007, clause 3). Spec 0005, S4: every

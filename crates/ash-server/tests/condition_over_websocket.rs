@@ -23,19 +23,25 @@ use ash_sim::perception::{
 };
 use ash_sim::world::World;
 
+use awaited::turn_of;
 use connection::{Socket, send};
 use message::receive;
+use perceived_changes::changes_since;
 use server::start_server;
 use turn::receive_turn;
 
 #[path = "websocket/action.rs"]
 mod action;
+#[path = "websocket/awaited.rs"]
+mod awaited;
 #[path = "websocket/change.rs"]
 mod change;
 #[path = "websocket/connection.rs"]
 mod connection;
 #[path = "websocket/message.rs"]
 mod message;
+#[path = "websocket/perceived_changes.rs"]
+mod perceived_changes;
 #[path = "websocket/server.rs"]
 mod server;
 #[path = "websocket/token.rs"]
@@ -84,16 +90,6 @@ fn connect(address: SocketAddr, token: ResumeToken, received: usize) -> Socket {
     connection::connect(address, token, received)
 }
 
-/// The changes `character` perceived on `world` after the first `seen`, as
-/// the server must send them to its controller (D11).
-fn changes_since(world: &World, character: EntityId, seen: usize) -> Vec<PerceivedChange> {
-    world
-        .perceived_changes_of(character)
-        .skip(seen)
-        .map(change::to_wire)
-        .collect()
-}
-
 /// The attack `world` offers toward `target`, if any; otherwise the offered
 /// move that brings `from` closest to `target`. A wait when no move is
 /// offered.
@@ -124,31 +120,6 @@ fn strike_or_chase(world: &World, from: TilePosition, target: TilePosition) -> S
                 .min_by_key(|&direction| distance(from.step(direction)))
                 .map_or(SimAction::Wait, SimAction::Move)
         })
-}
-
-/// `message` must be the turn of `character` at the time of `replay`,
-/// offering what the simulation offers (R9, R14).
-fn turn_of(message: &Option<ServerMessage>, replay: &World, character: EntityId) {
-    let Some(ServerMessage::Awaited {
-        time,
-        entity,
-        offers,
-        ..
-    }) = message
-    else {
-        panic!("expected the character's turn, got {message:?}");
-    };
-    assert_eq!((*time, *entity), (replay.clock(), character));
-    let parts: Vec<(Action, u64)> = offers
-        .iter()
-        .map(|offer| (offer.action, offer.cost.units()))
-        .collect();
-    let expected: Vec<(Action, u64)> = replay
-        .offers()
-        .into_iter()
-        .map(|offer| (action::to_wire(offer.action), offer.cost.units()))
-        .collect();
-    assert_eq!(parts, expected);
 }
 
 /// A9: the hit points of `character` on `replay`, as its own snapshot shows

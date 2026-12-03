@@ -11,27 +11,36 @@ use std::net::SocketAddr;
 use ash_core::entity::EntityId;
 use ash_core::tile::{Direction, TilePosition};
 use ash_protocol::message::{
-    Action, ChangeKind, ClientMessage, Offer, Outcome, PerceivedChange, ResumeToken, ServerMessage,
+    Action, ClientMessage, Offer, Outcome, PerceivedChange, ResumeToken, ServerMessage,
 };
 use ash_sim::action::Action as SimAction;
 use ash_sim::perception::{ChangeKind as SimKind, Outcome as SimOutcome};
 use ash_sim::world::World;
 
+use change_parts::change_parts;
 use connection::{Socket, send};
 use message::receive;
+use perceived_changes::changes_since;
 use server::start_server;
+use standing::standing;
 use turn::receive_turn;
 
 #[path = "websocket/action.rs"]
 mod action;
 #[path = "websocket/change.rs"]
 mod change;
+#[path = "websocket/change_parts.rs"]
+mod change_parts;
 #[path = "websocket/connection.rs"]
 mod connection;
 #[path = "websocket/message.rs"]
 mod message;
+#[path = "websocket/perceived_changes.rs"]
+mod perceived_changes;
 #[path = "websocket/server.rs"]
 mod server;
+#[path = "websocket/standing.rs"]
+mod standing;
 #[path = "websocket/token.rs"]
 mod token;
 #[path = "websocket/turn.rs"]
@@ -91,26 +100,6 @@ fn connect(address: SocketAddr, token: ResumeToken) -> Socket {
     connection::connect(address, token, 0)
 }
 
-/// The changes `character` perceived on `world` after the first `seen`, as
-/// the server must send them to its controller (D11).
-fn changes_since(world: &World, character: EntityId, seen: usize) -> Vec<PerceivedChange> {
-    world
-        .perceived_changes_of(character)
-        .skip(seen)
-        .map(change::to_wire)
-        .collect()
-}
-
-/// Where the characters of `world` perceive `entity`; `None` once it died
-/// and left the world (A8).
-fn standing(world: &World, entity: EntityId) -> Option<TilePosition> {
-    ash_sim::perception::snapshot(world, world.awaited())
-        .entities
-        .iter()
-        .find(|perceived| perceived.entity == entity)
-        .map(|perceived| perceived.position)
-}
-
 /// The attack `world` offers toward `target`, if any; otherwise the offered
 /// move that brings `from` closest to `target`.
 fn strike_or_chase(world: &World, from: TilePosition, target: TilePosition) -> SimAction {
@@ -138,29 +127,6 @@ fn strike_or_chase(world: &World, from: TilePosition, target: TilePosition) -> S
             })
         })
         .unwrap_or(SimAction::Wait)
-}
-
-/// A12, R18: everything a change says besides its time: the entity it
-/// names and, for an act, the outcome. The patterns name every field, so a
-/// new one, such as odds, fails to compile here.
-fn change_parts(change: &PerceivedChange) -> (EntityId, Option<Outcome>) {
-    let PerceivedChange {
-        time: _,
-        entity,
-        kind,
-    } = *change;
-    let outcome = match kind {
-        ChangeKind::Act(outcome) => Some(outcome),
-        ChangeKind::Death => None,
-        // A condition is a kind, never a number (A10).
-        ChangeKind::Condition(_) => None,
-        // A disposition is a kind, never a number (A4).
-        ChangeKind::Disposition(_) => None,
-        ChangeKind::Arrival(_) => None,
-        // A9: hit points reach their own character alone.
-        ChangeKind::HitPoints { .. } => None,
-    };
-    (entity, outcome)
 }
 
 /// A12: everything an offer says. The pattern names every field, so odds

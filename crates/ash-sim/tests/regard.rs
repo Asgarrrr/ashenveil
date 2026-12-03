@@ -17,21 +17,33 @@
 
 use ash_core::draw::{self, Purpose};
 use ash_core::entity::{EntityId, Speed};
-use ash_core::tile::{Direction, TilePosition};
+use ash_core::tile::Direction;
 use ash_sim::action::Action;
 use ash_sim::controller::Controller;
-use ash_sim::perception::{self, ChangeKind, Disposition, Outcome};
+use ash_sim::perception::{ChangeKind, Disposition, Outcome};
 use ash_sim::regard::Regard;
 use ash_sim::species::Species;
 use ash_sim::world::{Setup, World};
 
+#[path = "perception/attacks.rs"]
+mod attacks;
+#[path = "perception/outcomes.rs"]
+mod outcomes;
+#[path = "perception/perceived_disposition.rs"]
+mod perceived_disposition;
 #[path = "draw/seed.rs"]
 mod seed;
 #[path = "draw/strike.rs"]
 mod strike;
+#[path = "world/tile.rs"]
+mod tile;
 
+use attacks::attacks;
+use outcomes::outcomes_of;
+use perceived_disposition::disposition;
 use seed::seed_where;
 use strike::strikes;
+use tile::at;
 
 /// The seeds of a claim that holds on every seed: whatever the draws pick,
 /// hit or miss, the claim stands.
@@ -41,42 +53,6 @@ const ANY_SEEDS: core::ops::Range<u64> = 0..32;
 /// neutral creature acts at speed 2, the being hostile by nature at speed 1
 /// (C34). Both start 19 moves or more from the character.
 const WAITS: usize = 10;
-
-fn at(x: u32, y: u32) -> TilePosition {
-    TilePosition { x, y, z: 0 }
-}
-
-/// The acts of `entity`, in order.
-fn outcomes_of(world: &World, entity: EntityId) -> Vec<Outcome> {
-    world
-        .perceived_changes()
-        .iter()
-        .filter(|change| change.entity == entity)
-        .filter_map(|change| match change.kind {
-            ChangeKind::Act(outcome) => Some(outcome),
-            ChangeKind::Death
-            | ChangeKind::Condition(_)
-            | ChangeKind::Disposition { .. }
-            | ChangeKind::Arrival(_)
-            | ChangeKind::HitPoints { .. } => None,
-        })
-        .collect()
-}
-
-/// Whether `outcome` is an attack on `target`, a hit or a miss.
-fn attacks(outcome: Outcome, target: EntityId) -> bool {
-    matches!(outcome, Outcome::Hit(struck) | Outcome::Missed(struck) if struck == target)
-}
-
-/// The disposition that `viewer` perceives of `entity`.
-fn disposition(world: &World, viewer: EntityId, entity: EntityId) -> Option<Disposition> {
-    perception::snapshot(world, viewer)
-        .entities
-        .into_iter()
-        .find(|perceived| perceived.entity == entity)
-        .unwrap_or_else(|| panic!("{viewer:?} does not perceive {entity:?}"))
-        .disposition
-}
 
 /// Two creatures in the hall, far from the character on the start tile: a
 /// neutral creature at (20, 2), created first, which holds `regard` toward
