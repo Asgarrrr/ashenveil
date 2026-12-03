@@ -1,0 +1,809 @@
+//! Acceptance of spec 0005, slice S4: a creature holds an intention toward
+//! one target, and pursues it in its critical zone (C4 to C7, C24 to C28,
+//! C31, C32, C34, C36).
+//!
+//! The fixed map, with x to the east and y to the south
+//! (`crates/ash-sim/tests/fixed_map.rs`). The old room spans x 1 to 7, and
+//! the wall at x 8 has a door at (8, 4). The hall spans x 9 to 28 and y 1
+//! to 7; its rows 5 to 7 hold no wall, so there the moves between two tiles
+//! are the larger difference of their coordinates. The corridor at y 9 is
+//! one tile wide, with a door north at (15, 8).
+//!
+//! The character every world starts with watches from the start tile
+//! (1, 1), out of the critical zone of every creature here, and waits.
+
+use core::num::NonZeroU64;
+
+use ash_core::draw::{self, Purpose};
+use ash_core::entity::{EntityId, Speed};
+use ash_core::tile::{Direction, TilePosition};
+use ash_core::time::Time;
+use ash_sim::action::Action;
+use ash_sim::controller::Controller;
+use ash_sim::perception::{self, ChangeKind, Disposition, Outcome, PerceivedChange};
+use ash_sim::species::Species;
+use ash_sim::world::World;
+
+#[path = "draw/seed.rs"]
+mod seed;
+
+use seed::seed_where;
+
+/// The seeds of a claim that holds on every seed: whatever the draws pick,
+/// hit or miss, step or roam, the claim stands.
+const ANY_SEEDS: core::ops::Range<u64> = 0..16;
+
+/// The commands a run may take before it fails its test.
+const COMMANDS: usize = 200;
+
+fn at(x: u32, y: u32) -> TilePosition {
+    TilePosition { x, y, z: 0 }
+}
+
+/// The moves between two tiles of rows 5 to 7 of the hall, which hold no
+/// wall.
+fn moves_in_the_open(from: TilePosition, to: TilePosition) -> u32 {
+    from.x.abs_diff(to.x).max(from.y.abs_diff(to.y))
+}
+
+/// The acts of `entity`, in order.
+fn outcomes_of(world: &World, entity: EntityId) -> Vec<Outcome> {
+    world
+        .perceived_changes()
+        .iter()
+        .filter(|change| change.entity == entity)
+        .filter_map(|change| match change.kind {
+            ChangeKind::Act(outcome) => Some(outcome),
+            ChangeKind::Death
+            | ChangeKind::Condition(_)
+            | ChangeKind::Disposition { .. }
+            | ChangeKind::Arrival(_)
+            | ChangeKind::HitPoints { .. } => None,
+        })
+        .collect()
+}
+
+/// Whether `outcome` is an attack on `target`, a hit or a miss.
+fn attacks(outcome: Outcome, target: EntityId) -> bool {
+    matches!(outcome, Outcome::Hit(struck) | Outcome::Missed(struck) if struck == target)
+}
+
+/// The disposition that `viewer` perceives of `entity`.
+fn disposition(world: &World, viewer: EntityId, entity: EntityId) -> Option<Disposition> {
+    perception::snapshot(world, viewer)
+        .entities
+        .into_iter()
+        .find(|perceived| perceived.entity == entity)
+        .unwrap_or_else(|| panic!("{viewer:?} does not perceive {entity:?}"))
+        .disposition
+}
+
+/// Every change `character` perceived, in order.
+fn changes_of(world: &World, character: EntityId) -> Vec<PerceivedChange> {
+    world.perceived_changes_of(character).collect()
+}
+
+/// The changes of disposition `character` perceived, in order.
+fn dispositions_perceived(world: &World, character: EntityId) -> Vec<PerceivedChange> {
+    world
+        .perceived_changes_of(character)
+        .filter(|change| matches!(change.kind, ChangeKind::Disposition { .. }))
+        .collect()
+}
+
+fn change(time: u64, entity: EntityId, kind: ChangeKind) -> PerceivedChange {
+    PerceivedChange {
+        time: Time::new(time),
+        entity,
+        kind,
+    }
+}
+
+/// The change of disposition of `creature` toward `toward`, at `time`.
+fn turned(
+    time: u64,
+    creature: EntityId,
+    toward: EntityId,
+    disposition: Disposition,
+) -> PerceivedChange {
+    change(
+        time,
+        creature,
+        ChangeKind::Disposition {
+            toward,
+            disposition,
+        },
+    )
+}
+
+/// The awaited character takes the action `act` gives it, until `done`.
+/// A run that `done` does not end within `COMMANDS` fails the test.
+fn play(
+    world: &mut World,
+    mut act: impl FnMut(&World, EntityId) -> Action,
+    mut done: impl FnMut(&World) -> bool,
+) {
+    for _ in 0..COMMANDS {
+        if done(world) {
+            return;
+        }
+        let awaited = world.awaited();
+        let action = act(world, awaited);
+        assert_eq!(world.submit(action), Ok(()), "{awaited:?}: {action:?}");
+    }
+    assert!(
+        done(world),
+        "the run does not end within {COMMANDS} commands"
+    );
+}
+
+/// `character` moves east; every other character waits.
+fn flees_east(character: EntityId) -> impl FnMut(&World, EntityId) -> Action {
+    move |_, awaited| {
+        if awaited == character {
+            Action::Move(Direction::East)
+        } else {
+            Action::Wait
+        }
+    }
+}
+
+/// The watcher, a character at `character` with `speed`, and a creature of
+/// `species` at `creature`, created in that order: all are due at zero, in
+/// that order (R8).
+fn one_character(
+    seed: u64,
+    character: (TilePosition, Speed),
+    species: Species,
+    creature: TilePosition,
+) -> (World, EntityId, EntityId) {
+    let mut world = World::new(seed, Speed::new(1));
+    let (position, speed) = character;
+    let parameters = Species::Character.parameters().with_speed(speed);
+    let character = world.create_entity(parameters, position, Controller::Player);
+    let creature = world.create_entity(species.parameters(), creature, Controller::Simulation);
+    (world, character, creature)
+}
+
+#[test]
+fn the_being_hostile_by_nature_turns_hostile_when_the_character_steps_from_7_moves_to_6() {
+    let setup = |seed| {
+        one_character(
+            seed,
+            (at(10, 6), Speed::new(1)),
+            Species::BeingHostileByNature,
+            at(17, 6),
+        )
+    };
+    // A precondition, not the claim: the creature waits at its first turn,
+    // so it stands 7 moves from the character when it chooses.
+    // The watcher, then the character, wait at zero.
+    let first_turn = |world: &mut World| {
+        for _ in 0..2 {
+            assert_eq!(world.submit(Action::Wait), Ok(()));
+        }
+    };
+    let seed = seed_where(|seed| {
+        let (mut world, _, creature) = setup(seed);
+        first_turn(&mut world);
+        outcomes_of(&world, creature).first() == Some(&Outcome::Waited)
+    });
+    let (mut world, character, creature) = setup(seed);
+    first_turn(&mut world);
+    assert_eq!(
+        moves_in_the_open(world.position(character), world.position(creature)),
+        7
+    );
+    assert_eq!(
+        disposition(&world, character, creature),
+        Some(Disposition::Neutral)
+    );
+    assert_eq!(dispositions_perceived(&world, character), []);
+
+    // The watcher waits at 50, then the character steps to 6 moves.
+    assert_eq!(world.submit(Action::Wait), Ok(()));
+    assert_eq!(world.awaited(), character);
+    let seen = changes_of(&world, character).len();
+    assert_eq!(world.submit(Action::Move(Direction::East)), Ok(()));
+
+    // C6: the change comes at the creature's turn, right before its step.
+    let step = match outcomes_of(&world, creature).last() {
+        Some(&Outcome::Stepped(direction)) => direction,
+        other => panic!("the creature does not step: {other:?}"),
+    };
+    assert_eq!(
+        changes_of(&world, character)[seen..],
+        [
+            change(
+                50,
+                character,
+                ChangeKind::Act(Outcome::Stepped(Direction::East))
+            ),
+            turned(50, creature, character, Disposition::Hostile),
+            change(50, creature, ChangeKind::Act(Outcome::Stepped(step))),
+        ]
+    );
+    assert_eq!(
+        disposition(&world, character, creature),
+        Some(Disposition::Hostile)
+    );
+}
+
+#[test]
+fn its_steps_follow_a_shortest_path_around_a_wall() {
+    // The wall at x 8 stands between the creature in the hall and the
+    // character in the old room, 2 tiles apart. The shortest way passes the
+    // door at (8, 4): 6 moves, so 5 steps reach (7, 3), next to the
+    // character.
+    for seed in ANY_SEEDS {
+        let (mut world, character, creature) = one_character(
+            seed,
+            (at(7, 2), Speed::new(1)),
+            Species::BeingHostileByNature,
+            at(9, 2),
+        );
+
+        play(
+            &mut world,
+            |_, _| Action::Wait,
+            |world| outcomes_of(world, creature).len() >= 6,
+        );
+
+        let outcomes = outcomes_of(&world, creature);
+        assert!(
+            outcomes[..5]
+                .iter()
+                .all(|outcome| matches!(outcome, Outcome::Stepped(_))),
+            "seed {seed}: {outcomes:?}"
+        );
+        assert!(attacks(outcomes[5], character), "seed {seed}: {outcomes:?}");
+        assert_eq!(world.position(creature), at(7, 3), "seed {seed}");
+    }
+}
+
+#[test]
+fn adjacent_it_attacks_and_a_character_that_flees_in_a_straight_line_at_speed_1_is_never_struck() {
+    // C36: both act at speed 1. The character waits once, so the creature
+    // strikes it, then flees east along row 6 for 15 moves. It moves before
+    // the creature at each of their turns, so it stands 2 moves away each
+    // time the creature chooses.
+    for seed in ANY_SEEDS {
+        let (mut world, character, creature) = one_character(
+            seed,
+            (at(10, 6), Speed::new(1)),
+            Species::BeingHostileByNature,
+            at(9, 6),
+        );
+        play(
+            &mut world,
+            |_, _| Action::Wait,
+            |world| !outcomes_of(world, creature).is_empty(),
+        );
+        let struck = changes_of(&world, character);
+
+        play(&mut world, flees_east(character), |world| {
+            outcomes_of(world, creature).len() >= 16
+        });
+
+        let outcomes = outcomes_of(&world, creature);
+        assert!(attacks(outcomes[0], character), "seed {seed}: {outcomes:?}");
+        assert!(
+            outcomes[1..]
+                .iter()
+                .all(|outcome| matches!(outcome, Outcome::Stepped(_))),
+            "seed {seed}: {outcomes:?}"
+        );
+        assert_eq!(
+            moves_in_the_open(world.position(character), world.position(creature)),
+            1,
+            "seed {seed}"
+        );
+        let hit_points = |changes: &[PerceivedChange]| {
+            changes
+                .iter()
+                .filter(|change| matches!(change.kind, ChangeKind::HitPoints { .. }))
+                .count()
+        };
+        assert_eq!(
+            hit_points(&changes_of(&world, character)),
+            hit_points(&struck),
+            "seed {seed}"
+        );
+    }
+}
+
+/// The run of `seed` in which a character at speed 2 flees east along row
+/// 6 from a being hostile by nature at speed 1, until the creature's turn
+/// at 800.
+///
+/// The character moves first, at zero. From then on, at the creature's
+/// turn at `100 k`, the character stands `k + 1` moves away: it gained two
+/// moves, and the creature one, since the last turn. So the creature
+/// chooses at 7 moves at 600, at 8 at 700 and at 9 at 800.
+fn outrun(seed: u64) -> (World, EntityId, EntityId) {
+    let (mut world, character, creature) = one_character(
+        seed,
+        (at(10, 6), Speed::new(2)),
+        Species::BeingHostileByNature,
+        at(9, 6),
+    );
+    play(&mut world, flees_east(character), |world| {
+        outcomes_of(world, creature).len() >= 9
+    });
+    (world, character, creature)
+}
+
+#[test]
+fn a_character_at_speed_2_outruns_it_beyond_8_moves_it_turns_neutral_and_roams_at_7_it_stays_hostile()
+ {
+    for seed in ANY_SEEDS {
+        let (world, character, creature) = outrun(seed);
+
+        // C24: hostile from zero, still hostile at 7 and 8 moves, neutral
+        // beyond 8.
+        assert_eq!(
+            dispositions_perceived(&world, character),
+            [
+                turned(0, creature, character, Disposition::Hostile),
+                turned(800, creature, character, Disposition::Neutral),
+            ],
+            "seed {seed}"
+        );
+        // C32: at the turn its intention ends, it roams.
+        assert_eq!(world.draw_count(creature, Purpose::Roam), 1, "seed {seed}");
+        assert_eq!(
+            disposition(&world, character, creature),
+            Some(Disposition::Neutral),
+            "seed {seed}"
+        );
+    }
+}
+
+/// The watcher, a character at (3, 1) and a neutral creature east of it,
+/// created in that order. The creature acts at speed 2.
+fn provoked(seed: u64) -> (World, EntityId, EntityId, EntityId) {
+    let (world, character, creature) = one_character(
+        seed,
+        (at(3, 1), Speed::new(1)),
+        Species::NeutralCreature,
+        at(4, 1),
+    );
+    let watcher = world.awaited();
+    (world, watcher, character, creature)
+}
+
+#[test]
+fn a_struck_neutral_creature_turns_hostile_and_strikes_at_its_next_turn_and_neutral_when_the_character_steps_back()
+ {
+    for seed in ANY_SEEDS {
+        let (mut world, watcher, character, creature) = provoked(seed);
+
+        // At zero the watcher waits and the character strikes. The creature
+        // acts at zero and 50; the character steps back west at 100, then
+        // the watcher waits and the creature acts at 100. A roam that waits
+        // at 100 lets it act again at 125, which the claim does not read.
+        assert_eq!(world.submit(Action::Wait), Ok(()));
+        let seen = changes_of(&world, character).len();
+        assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
+        assert_eq!(world.submit(Action::Wait), Ok(()));
+        assert_eq!(world.awaited(), character);
+        assert_eq!(world.submit(Action::Move(Direction::West)), Ok(()));
+        assert_eq!(world.submit(Action::Wait), Ok(()));
+
+        let outcomes = outcomes_of(&world, creature);
+        assert!(outcomes.len() >= 3, "seed {seed}: {outcomes:?}");
+        let (first, second, roam) = (outcomes[0], outcomes[1], outcomes[2]);
+        let own = outcomes_of(&world, character)[0];
+        assert!(attacks(own, creature), "seed {seed}: {own:?}");
+        assert!(attacks(first, character), "seed {seed}: {first:?}");
+        assert!(attacks(second, character), "seed {seed}: {second:?}");
+        let hit = |outcome| matches!(outcome, Outcome::Hit(_));
+        let mut hit_points = 10;
+        let mut lost = |outcome| {
+            hit(outcome).then(|| {
+                hit_points -= 3;
+                hit_points
+            })
+        };
+        let after_first = lost(first);
+        let after_second = lost(second);
+
+        // C7: no change at the attack. C6: the change comes at the
+        // creature's next turn, right before its strike. C32: it turns
+        // neutral at the turn the character leaves, and roams.
+        let mut expected = vec![change(0, character, ChangeKind::Act(own))];
+        if hit(own) {
+            expected.push(change(
+                0,
+                creature,
+                ChangeKind::Condition(ash_sim::combat::Condition::Wounded),
+            ));
+        }
+        expected.push(turned(0, creature, character, Disposition::Hostile));
+        expected.push(change(0, creature, ChangeKind::Act(first)));
+        let own_hit_points =
+            |time, current| change(time, character, ChangeKind::HitPoints { current, max: 10 });
+        expected.extend(after_first.map(|current| own_hit_points(0, current)));
+        expected.push(change(50, watcher, ChangeKind::Act(Outcome::Waited)));
+        expected.push(change(50, creature, ChangeKind::Act(second)));
+        expected.extend(after_second.map(|current| own_hit_points(50, current)));
+        expected.extend([
+            change(
+                100,
+                character,
+                ChangeKind::Act(Outcome::Stepped(Direction::West)),
+            ),
+            change(100, watcher, ChangeKind::Act(Outcome::Waited)),
+            turned(100, creature, character, Disposition::Neutral),
+            change(100, creature, ChangeKind::Act(roam)),
+        ]);
+        let changes = changes_of(&world, character);
+        assert_eq!(
+            changes[seen..changes.len().min(seen + expected.len())],
+            expected,
+            "seed {seed}"
+        );
+        // Each of its later turns roams or strikes: none steps.
+        let roams = outcomes[2..]
+            .iter()
+            .filter(|&&outcome| !attacks(outcome, character))
+            .count();
+        assert!(!attacks(roam, character), "seed {seed}: {roam:?}");
+        assert_eq!(
+            world.draw_count(creature, Purpose::Roam),
+            u64::try_from(roams).expect("a count"),
+            "seed {seed}"
+        );
+        assert_eq!(world.draw_count(creature, Purpose::Step), 0, "seed {seed}");
+    }
+}
+
+#[test]
+fn a_target_adjacent_across_a_wall_corner_is_struck() {
+    // Guard, green before the slice. The walls at (5, 2) and (6, 3) meet
+    // between the character at (5, 3) and the neutral creature at (6, 2):
+    // no move joins the two tiles, an attack does (A3).
+    for seed in ANY_SEEDS {
+        let (mut world, character, creature) = one_character(
+            seed,
+            (at(5, 3), Speed::new(1)),
+            Species::NeutralCreature,
+            at(6, 2),
+        );
+
+        assert_eq!(world.submit(Action::Wait), Ok(()));
+        assert_eq!(world.submit(Action::Attack(Direction::NorthEast)), Ok(()));
+
+        let outcomes = outcomes_of(&world, creature);
+        assert!(
+            outcomes
+                .first()
+                .is_some_and(|&outcome| attacks(outcome, character)),
+            "seed {seed}: {outcomes:?}"
+        );
+    }
+}
+
+#[test]
+fn of_two_characters_the_one_that_is_not_the_target_perceives_the_creature_neutral_and_no_change() {
+    for seed in ANY_SEEDS {
+        let mut world = World::new(seed, Speed::new(1));
+        let watcher = world.awaited();
+        let character = Species::Character.parameters();
+        let near = world.create_entity(character, at(12, 6), Controller::Player);
+        let far = world.create_entity(character, at(20, 6), Controller::Player);
+        let hostile = Species::BeingHostileByNature.parameters();
+        let creature = world.create_entity(hostile, at(15, 6), Controller::Simulation);
+
+        // C27: the creature targets the nearest, 3 moves away; the other
+        // stands 5 moves away, in the critical zone too.
+        play(
+            &mut world,
+            |_, _| Action::Wait,
+            |world| !outcomes_of(world, creature).is_empty(),
+        );
+
+        assert_eq!(
+            dispositions_perceived(&world, near),
+            [turned(0, creature, near, Disposition::Hostile)],
+            "seed {seed}"
+        );
+        assert_eq!(dispositions_perceived(&world, far), [], "seed {seed}");
+        assert_eq!(dispositions_perceived(&world, watcher), [], "seed {seed}");
+        for (viewer, expected) in [
+            (near, Disposition::Hostile),
+            (far, Disposition::Neutral),
+            (watcher, Disposition::Neutral),
+        ] {
+            assert_eq!(
+                disposition(&world, viewer, creature),
+                Some(expected),
+                "seed {seed}, {viewer:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn it_keeps_its_target_when_another_character_stands_nearer() {
+    // C28: in the corridor, the creature follows a character that flees
+    // east, 2 moves ahead at each of its turns. At its turn on (15, 9), a
+    // second character in the door at (15, 8) stands next to it.
+    for seed in ANY_SEEDS {
+        let mut world = World::new(seed, Speed::new(1));
+        let character = Species::Character.parameters();
+        let fleeing = world.create_entity(character, at(10, 9), Controller::Player);
+        let second = world.create_entity(character, at(15, 8), Controller::Player);
+        let hostile = Species::BeingHostileByNature.parameters();
+        let creature = world.create_entity(hostile, at(9, 9), Controller::Simulation);
+
+        play(&mut world, flees_east(fleeing), |world| {
+            outcomes_of(world, creature).len() >= 9
+        });
+
+        assert_eq!(
+            outcomes_of(&world, creature),
+            [Outcome::Stepped(Direction::East); 9],
+            "seed {seed}"
+        );
+        assert_eq!(
+            dispositions_perceived(&world, fleeing),
+            [turned(0, creature, fleeing, Disposition::Hostile)],
+            "seed {seed}"
+        );
+        assert_eq!(dispositions_perceived(&world, second), [], "seed {seed}");
+    }
+}
+
+#[test]
+fn the_death_of_its_target_ends_the_intention_at_its_next_turn_where_it_chooses_again() {
+    // C31, C32: in the hall, the creature strikes the character next to it,
+    // its nearest threat, until it dies. The other character waits 4 moves
+    // away. At the creature's next turn, 100 after the lethal strike, its
+    // intention ends and it targets the other character at once: no roam.
+    for seed in ANY_SEEDS {
+        let mut world = World::new(seed, Speed::new(1));
+        let character = Species::Character.parameters();
+        let target = world.create_entity(character, at(13, 6), Controller::Player);
+        let other = world.create_entity(character, at(18, 6), Controller::Player);
+        let hostile = Species::BeingHostileByNature.parameters();
+        let creature = world.create_entity(hostile, at(14, 6), Controller::Simulation);
+
+        play(
+            &mut world,
+            |_, _| Action::Wait,
+            |world| !world.is_embodied(target),
+        );
+        let died = world
+            .perceived_changes()
+            .iter()
+            .find(|change| change.kind == ChangeKind::Death)
+            .map(|change| change.time.units())
+            .expect("the target died");
+        let (seen, acted) = (
+            changes_of(&world, other).len(),
+            outcomes_of(&world, creature).len(),
+        );
+        play(
+            &mut world,
+            |_, _| Action::Wait,
+            |world| outcomes_of(world, creature).len() > acted,
+        );
+
+        let step = match outcomes_of(&world, creature)[acted] {
+            Outcome::Stepped(direction) => direction,
+            other => panic!("seed {seed}: the creature does not step: {other:?}"),
+        };
+        let of_the_creature: Vec<PerceivedChange> = changes_of(&world, other)[seen..]
+            .iter()
+            .filter(|change| change.entity == creature)
+            .copied()
+            .collect();
+        assert_eq!(
+            of_the_creature,
+            [
+                turned(died + 100, creature, other, Disposition::Hostile),
+                change(
+                    died + 100,
+                    creature,
+                    ChangeKind::Act(Outcome::Stepped(step))
+                ),
+            ],
+            "seed {seed}"
+        );
+        assert_eq!(
+            dispositions_perceived(&world, other),
+            [turned(died + 100, creature, other, Disposition::Hostile)],
+            "seed {seed}"
+        );
+        assert_eq!(world.draw_count(creature, Purpose::Roam), 0, "seed {seed}");
+    }
+}
+
+#[test]
+fn the_run_replays_identically() {
+    for seed in ANY_SEEDS {
+        let (world, character, creature) = outrun(seed);
+        assert_eq!(
+            dispositions_perceived(&world, character),
+            [
+                turned(0, creature, character, Disposition::Hostile),
+                turned(800, creature, character, Disposition::Neutral),
+            ],
+            "seed {seed}"
+        );
+
+        let (mut replay, ..) = one_character(
+            seed,
+            (at(10, 6), Speed::new(2)),
+            Species::BeingHostileByNature,
+            at(9, 6),
+        );
+        for &action in world.command_log() {
+            assert_eq!(replay.submit(action), Ok(()), "seed {seed}: {action:?}");
+        }
+        assert_eq!(replay, world, "seed {seed}");
+    }
+}
+
+#[test]
+fn among_several_steps_of_a_shortest_path_the_draw_for_the_step_picks_one() {
+    // C25, C42: in rows 5 to 7 of the hall, the character stands 5 moves
+    // west of the creature. The steps south-west, west and north-west each
+    // leave 4 moves: that is their order among the offers, clockwise from
+    // the north (R14). For each rank, a seed whose first draw of the
+    // creature for the step designates it.
+    let setup = |seed| {
+        one_character(
+            seed,
+            (at(12, 6), Speed::new(1)),
+            Species::BeingHostileByNature,
+            at(17, 6),
+        )
+    };
+    let (_, _, creature) = setup(0);
+    let shortest = [Direction::SouthWest, Direction::West, Direction::NorthWest];
+    let three = NonZeroU64::new(3).expect("3 is not zero");
+    for (rank, direction) in (0..).zip(shortest) {
+        let seed = seed_where(|seed| {
+            draw::below(draw::draw(seed, Purpose::Step, creature, 0), three) == rank
+        });
+        let (mut world, _, creature) = setup(seed);
+
+        // The watcher, then the character, wait at zero. The creature acts
+        // once before the watcher's next turn at 50.
+        for _ in 0..2 {
+            assert_eq!(world.submit(Action::Wait), Ok(()));
+        }
+
+        assert_eq!(
+            outcomes_of(&world, creature),
+            [Outcome::Stepped(direction)],
+            "seed {seed}"
+        );
+        assert_eq!(world.draw_count(creature, Purpose::Step), 1, "seed {seed}");
+    }
+}
+
+#[test]
+fn a_struck_neutral_creature_shows_no_change_between_the_attack_and_its_next_turn() {
+    // C7: the watcher, the striker at (3, 1), a second character at (1, 3),
+    // then the neutral creature at (4, 1), all due at zero in that order
+    // (R8). The watcher waits and the striker strikes. The world then
+    // awaits the second character, before the creature's turn.
+    for seed in ANY_SEEDS {
+        let mut world = World::new(seed, Speed::new(1));
+        let character = Species::Character.parameters();
+        let striker = world.create_entity(character, at(3, 1), Controller::Player);
+        let second = world.create_entity(character, at(1, 3), Controller::Player);
+        let neutral = Species::NeutralCreature.parameters();
+        let creature = world.create_entity(neutral, at(4, 1), Controller::Simulation);
+        assert_eq!(world.submit(Action::Wait), Ok(()));
+        let seen = changes_of(&world, striker).len();
+
+        assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
+
+        assert_eq!(world.awaited(), second, "seed {seed}");
+        let own = outcomes_of(&world, striker)[0];
+        let mut expected = vec![change(0, striker, ChangeKind::Act(own))];
+        if matches!(own, Outcome::Hit(_)) {
+            expected.push(change(
+                0,
+                creature,
+                ChangeKind::Condition(ash_sim::combat::Condition::Wounded),
+            ));
+        }
+        assert_eq!(changes_of(&world, striker)[seen..], expected, "seed {seed}");
+        assert_eq!(
+            disposition(&world, striker, creature),
+            Some(Disposition::Neutral),
+            "seed {seed}"
+        );
+
+        // C6: the change comes at its turn, right after the wait of the
+        // second character.
+        assert_eq!(world.submit(Action::Wait), Ok(()));
+        assert_eq!(
+            dispositions_perceived(&world, striker),
+            [turned(0, creature, striker, Disposition::Hostile)],
+            "seed {seed}"
+        );
+    }
+}
+
+#[test]
+fn when_its_target_leaves_as_another_character_comes_next_to_it_it_turns_neutral_toward_the_first_then_hostile_toward_the_other()
+ {
+    // C5, C6, C32: in the hall, the striker strikes the neutral creature
+    // east of it at zero. The other character waits 2 moves east of it, out
+    // of its critical zone of 1. The creature targets the striker at zero
+    // and strikes it again at 50, after the other character steps next to
+    // it. At 100 the striker steps back west, and the creature, at its turn
+    // at 100, ends that intention and targets the other one at once.
+    for seed in ANY_SEEDS {
+        let mut world = World::new(seed, Speed::new(1));
+        let watcher = world.awaited();
+        let character = Species::Character.parameters();
+        let striker = world.create_entity(character, at(19, 6), Controller::Player);
+        let other = world.create_entity(character, at(22, 6), Controller::Player);
+        let neutral = Species::NeutralCreature.parameters();
+        let creature = world.create_entity(neutral, at(20, 6), Controller::Simulation);
+        for (awaited, action) in [
+            (watcher, Action::Wait),
+            (striker, Action::Attack(Direction::East)),
+            (other, Action::Wait),
+            (watcher, Action::Wait),
+            (other, Action::Move(Direction::West)),
+            (striker, Action::Move(Direction::West)),
+        ] {
+            assert_eq!(world.awaited(), awaited, "seed {seed}: {action:?}");
+            assert_eq!(world.submit(action), Ok(()), "seed {seed}: {action:?}");
+        }
+        assert_eq!(world.awaited(), watcher, "seed {seed}");
+        let seen = world.perceived_changes().len();
+
+        assert_eq!(world.submit(Action::Wait), Ok(()));
+
+        let strike = *outcomes_of(&world, creature)
+            .last()
+            .expect("the creature acted");
+        assert!(attacks(strike, other), "seed {seed}: {strike:?}");
+        let mut expected = vec![
+            change(100, watcher, ChangeKind::Act(Outcome::Waited)),
+            turned(100, creature, striker, Disposition::Neutral),
+            turned(100, creature, other, Disposition::Hostile),
+            change(100, creature, ChangeKind::Act(strike)),
+        ];
+        if matches!(strike, Outcome::Hit(_)) {
+            expected.extend([
+                change(
+                    100,
+                    other,
+                    ChangeKind::HitPoints {
+                        current: 7,
+                        max: 10,
+                    },
+                ),
+                change(
+                    100,
+                    other,
+                    ChangeKind::Condition(ash_sim::combat::Condition::Wounded),
+                ),
+            ]);
+        }
+        assert_eq!(world.perceived_changes()[seen..], expected, "seed {seed}");
+        assert_eq!(
+            dispositions_perceived(&world, striker),
+            [
+                turned(0, creature, striker, Disposition::Hostile),
+                turned(100, creature, striker, Disposition::Neutral),
+            ],
+            "seed {seed}"
+        );
+        assert_eq!(
+            dispositions_perceived(&world, other),
+            [turned(100, creature, other, Disposition::Hostile)],
+            "seed {seed}"
+        );
+    }
+}

@@ -10,9 +10,10 @@ use ash_core::time::Time;
 
 use crate::action::{self, Action, Offer, Refused};
 use crate::combat::Health;
-use crate::controller::{self, Controller};
+use crate::controller::{self, Choice, Controller};
 use crate::death::{self, Corpse};
 use crate::effect::{Effect, Effects};
+use crate::intention::Intention;
 use crate::map::{CHARACTER_START, HOSTILE_START, Map, NEUTRAL_START};
 use crate::own_state::OwnState;
 use crate::perception::{self, ChangeKind, PerceivedChange, Perception};
@@ -34,6 +35,8 @@ struct Entity {
     /// C11, F6: at most one memory of a harm per species, written by the
     /// attacks it receives (C39).
     memories: Vec<MemoryOfAHarm>,
+    /// C4, F6: what it is set on, written by its choice alone (C39).
+    intention: Option<Intention>,
 }
 
 /// D6, F6: the stranger of a dead character, as the world records it at
@@ -246,7 +249,12 @@ impl World {
     pub fn submit(&mut self, action: Action) -> Result<(), Refused> {
         let actor = self.awaited();
         let perception = Perception::whole_map(self, actor);
-        let effects = action::resolve(self, &perception, actor, action, self.draws_of(actor))?;
+        // C37: a player's choice forms no intention.
+        let choice = Choice {
+            action,
+            intention: None,
+        };
+        let effects = action::resolve(self, &perception, actor, choice, self.draws_of(actor))?;
         self.apply(effects);
         // Controller input, not world state (F6): replay evidence only.
         self.command_log.push(action);
@@ -263,11 +271,12 @@ impl World {
 
     /// D5, D11: the changes `character` perceives, in order, from its
     /// creation or its arrival to its own death. Under whole-map perception
-    /// (R16), it perceives every change in between but two kinds: the hit
-    /// points of another entity (R18) and its own condition (A9).
-    /// A character that no death created perceives from the first change of
-    /// its world. An id this world never issued crashes through
-    /// `invariant!` at the call, not at the first item.
+    /// (R16), it perceives every change in between but three kinds: the hit
+    /// points of another entity (R18), its own condition (A9) and a
+    /// disposition toward another character (C5). A character that no
+    /// death created perceives from the first change of its world. An id
+    /// this world never issued crashes through `invariant!` at the call,
+    /// not at the first item.
     pub fn perceived_changes_of(
         &self,
         character: EntityId,
@@ -364,13 +373,13 @@ impl World {
                         // One handle for the turn: the choice and the
                         // resolution draw from the same counts.
                         let mut draws = self.draws_of(entity);
-                        let action = controller::choose(
+                        let choice = controller::choose(
                             &perception,
                             &self.own_state(entity),
                             &mut draws,
                             &self.offers_of(entity),
                         );
-                        let Ok(effects) = action::resolve(self, &perception, entity, action, draws)
+                        let Ok(effects) = action::resolve(self, &perception, entity, choice, draws)
                         else {
                             ash_core::invariant!(
                                 "the {controller:?} of {entity:?} chose a refused action"
@@ -421,6 +430,9 @@ impl World {
                     memories.retain(|held| held.species != memory.species);
                     memories.push(memory);
                 }
+                Effect::Intend { entity, intention } => {
+                    self.entity_mut(entity).intention = intention;
+                }
                 Effect::Remove { entity } => {
                     let row = self.row(entity);
                     self.entities.remove(row);
@@ -449,6 +461,7 @@ impl World {
                             health: Health::full(parameters.hit_points),
                             waiting_time: 0,
                             memories: Vec::new(),
+                            intention: None,
                         },
                         now,
                     );
@@ -469,6 +482,7 @@ impl World {
                             health: Health::full(parameters.hit_points),
                             waiting_time: 0,
                             memories: Vec::new(),
+                            intention: None,
                         },
                         time,
                     );
@@ -563,7 +577,7 @@ impl World {
     /// disposition (C5).
     pub(crate) fn own_state(&self, entity: EntityId) -> OwnState<'_> {
         let entity = self.entity(entity);
-        OwnState::new(&entity.parameters, &entity.memories)
+        OwnState::new(&entity.parameters, &entity.memories, entity.intention)
     }
 
     /// The hit points of `entity` (A7). Only its own controller may learn

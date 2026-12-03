@@ -5,10 +5,10 @@
 //! then fails here instead of leaving `web_model` green on stale bytes.
 //! When the change is meant, write the new recording into the fixture.
 //!
-//! The fixtures `walk`, `bump`, `attack` and `death` are recordings of the
-//! near entry: on the larger map of spec 0005, S2, the creatures of `serve`
-//! start too far for a creature to reach the character in a few commands.
-//! `stranger` is a recording of the struck entry.
+//! The fixtures `walk`, `reconnected`, `bump`, `attack` and `death` are
+//! recordings of the near entry: on the larger map of spec 0005, S2, the
+//! creatures of `serve` start too far for a creature to reach the character
+//! in a few commands. `stranger` is a recording of the struck entry.
 
 use std::net::SocketAddr;
 
@@ -113,9 +113,9 @@ const TWO_STEPS: [Action; 2] = [Action::Move(SouthEast), Action::Move(SouthEast)
 /// The token of the bump and attack fixtures, one world. After two steps,
 /// a move northwest bumps into the neutral creature (R13, A2): the first
 /// bump of its recording. An attack there instead is the only attack
-/// offered (A3) and the first strike of its recording; it hits and makes
-/// the creature hostile (A4), the creature strikes the character (A13),
-/// then a second attack misses. A predicate on the run (ADR 0006,
+/// offered (A3) and the first strike of its recording; it hits, the
+/// creature turns hostile at its next turn and strikes the character (C7,
+/// A13), then a second attack misses. A predicate on the run (ADR 0006,
 /// Consequences).
 fn bump_and_attack_token() -> ResumeToken {
     token::token_where(|seed| {
@@ -171,10 +171,12 @@ fn bump_and_attack_token() -> ResumeToken {
 }
 
 /// The commands of the death fixture: two steps toward the hostile
-/// creature, two attacks on it, then a step onto its tile.
-const DEATH: [Action; 5] = [
+/// creature, a wait while it comes next to the character, two attacks on
+/// it, then a step onto its tile.
+const DEATH: [Action; 6] = [
     Action::Move(East),
     Action::Move(SouthEast),
+    Action::Wait,
     Action::Attack(SouthEast),
     Action::Attack(SouthEast),
     Action::Move(SouthEast),
@@ -187,20 +189,24 @@ const DEATH: [Action; 5] = [
 fn death_token() -> ResumeToken {
     token::token_where(|seed| {
         let world = played(near::world(seed), &DEATH);
-        let character: Vec<Outcome> = acts(&world, CHARACTER)
-            .into_iter()
-            .map(|(_, outcome)| outcome)
+        let character = acts(&world, CHARACTER);
+        let outcomes: Vec<Outcome> = character.iter().map(|&(_, outcome)| outcome).collect();
+        let hits: Vec<u64> = character
+            .iter()
+            .filter(|&&(_, outcome)| outcome == Outcome::Hit(HOSTILE))
+            .map(|&(time, _)| time)
             .collect();
-        character
+        outcomes
             == [
                 Outcome::Stepped(East),
                 Outcome::Stepped(SouthEast),
+                Outcome::Waited,
                 Outcome::Hit(HOSTILE),
                 Outcome::Hit(HOSTILE),
                 Outcome::Stepped(SouthEast),
             ]
             && acts(&world, HOSTILE).iter().any(|&(time, outcome)| {
-                (200..300).contains(&time)
+                (hits[0]..hits[1]).contains(&time)
                     && matches!(
                         outcome,
                         Outcome::Hit(CHARACTER) | Outcome::Missed(CHARACTER)
@@ -306,6 +312,28 @@ fn the_walk_fixture_is_what_the_server_sends() {
     let _newer = connect(address, token);
     messages.push(receive(&mut socket));
     assert_eq!(hex(&messages), fixture("walk.json"));
+}
+
+/// The greeting of a reconnection after the walk, from what the first
+/// connection received on: the snapshot alone, where the hostile creature
+/// targets the character (C5).
+#[test]
+fn the_reconnected_fixture_is_what_the_server_sends() {
+    let token = walk_token();
+    let address = start_near_server(token);
+    let messages = record(&mut connect(address, token), &WALK);
+    let perceived = messages
+        .iter()
+        .filter(|bytes| {
+            matches!(
+                ServerMessage::decode(bytes),
+                Ok(ServerMessage::Perceived(_))
+            )
+        })
+        .count();
+    let received = u64::try_from(perceived).expect("a count");
+    let mut newer = connection::connect(address, token, received);
+    assert_eq!(hex(&[receive(&mut newer)]), fixture("reconnected.json"));
 }
 
 #[test]

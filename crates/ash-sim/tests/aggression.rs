@@ -64,8 +64,20 @@ fn condition(time: u64, entity: EntityId, condition: Condition) -> PerceivedChan
     change(time, entity, ChangeKind::Condition(condition))
 }
 
-/// A13: the attack, of two in the order of the offers, that the first draw
-/// of `seed` for the pick of `creature` designates.
+/// C6: `creature` turns hostile toward `character` at its turn at `time`.
+fn turned_hostile(time: u64, creature: EntityId, character: EntityId) -> PerceivedChange {
+    change(
+        time,
+        creature,
+        ChangeKind::Disposition {
+            toward: character,
+            disposition: Disposition::Hostile,
+        },
+    )
+}
+
+/// C27: the rank, among two nearest threats, that the first draw of `seed`
+/// for the target of `creature` designates (ADR 0006: a remainder).
 fn first_pick_of_two(seed: u64, creature: EntityId) -> u64 {
     draw::draw(seed, Purpose::Target, creature, 0) % 2
 }
@@ -184,11 +196,13 @@ fn a_hostile_creature_next_to_the_character_strikes_on_each_of_its_turns() {
         }
 
         // A6: the hit removes 3 of 10 hit points; the miss changes nothing
-        // else. The creature acts at zero, then once its cost has passed.
+        // else. The creature acts at zero, then once its cost has passed. C6:
+        // it turns hostile at its first turn, right before its strike.
         assert_eq!(
             world.perceived_changes(),
             [
                 act(0, character, Outcome::Waited),
+                turned_hostile(0, creature, character),
                 act(0, creature, Outcome::Hit(character)),
                 hit_points(0, character, 7),
                 condition(0, character, Condition::Wounded),
@@ -275,13 +289,15 @@ fn two_characters_around_a_creature(seed: u64) -> (World, [EntityId; 2], EntityI
 }
 
 /// For each character of `two_characters_around_a_creature`, a seed whose
-/// pick designates it and whose attack hits (A6, A13), with its rank among
-/// the characters. The attack on the east one comes first in the offers.
+/// draw for the target designates it and whose attack hits (A6, C27), with
+/// its rank among the characters. Both stand one move from the creature;
+/// the west one, created first, is the first of the two.
 fn seeds_of_each_pick() -> [(u64, usize); 2] {
     let (_, _, creature) = two_characters_around_a_creature(0);
-    [(0, 1), (1, 0)].map(|(attack, character)| {
+    [0, 1].map(|character| {
+        let rank = u64::try_from(character).expect("a rank");
         let seed = seed_where(|seed| {
-            first_pick_of_two(seed, creature) == attack && strikes(seed, creature, 0)
+            first_pick_of_two(seed, creature) == rank && strikes(seed, creature, 0)
         });
         (seed, character)
     })
@@ -298,11 +314,12 @@ fn between_two_characters(seed: u64) -> (World, [EntityId; 2], EntityId) {
 }
 
 #[test]
-fn next_to_two_characters_it_strikes_the_one_its_draw_designates() {
-    // A13: the attacks clockwise from the north: east, then west. The draw
-    // for the pick designates one, the draw for the attack hits.
+fn among_two_nearest_characters_the_draw_for_the_target_designates_the_one_it_strikes_and_keeps() {
+    // C27: both characters stand one move away. The draw for the target
+    // designates one, the draw for the attack hits. C28: at its next turn
+    // it strikes the same one, with no second draw for the target.
     for (seed, pick) in seeds_of_each_pick() {
-        let (world, characters, creature) = between_two_characters(seed);
+        let (mut world, characters, creature) = between_two_characters(seed);
         let struck = characters[pick];
         let [west, east] = characters;
 
@@ -311,10 +328,28 @@ fn next_to_two_characters_it_strikes_the_one_its_draw_designates() {
             [
                 act(0, west, Outcome::Waited),
                 act(0, east, Outcome::Waited),
+                turned_hostile(0, creature, struck),
                 act(0, creature, Outcome::Hit(struck)),
                 hit_points(0, struck, 7),
                 condition(0, struck, Condition::Wounded),
             ],
+            "seed {seed}"
+        );
+
+        for _ in 0..MOST_TURNS {
+            if outcomes_of(&world, creature).len() == 2 {
+                break;
+            }
+            assert_eq!(world.submit(Action::Wait), Ok(()));
+        }
+        let outcomes = outcomes_of(&world, creature);
+        assert!(
+            matches!(outcomes[..], [_, Outcome::Hit(second) | Outcome::Missed(second)] if second == struck),
+            "seed {seed}: {outcomes:?}"
+        );
+        assert_eq!(
+            world.draw_count(creature, Purpose::Target),
+            1,
             "seed {seed}"
         );
 
@@ -328,19 +363,22 @@ fn next_to_two_characters_it_strikes_the_one_its_draw_designates() {
 }
 
 #[test]
-fn its_pick_counts_the_attacks_clockwise_from_the_north() {
-    // A13: north, then east. The draw for the pick designates the first of
-    // the two attacks, the draw for the attack hits.
+fn its_target_pick_ranks_the_nearest_threats_in_creation_order() {
+    // C27 sets no order on the candidates; the code ranks them as the
+    // world created them. The east character is created before the north
+    // one: a rank clockwise from the north, or by row, would put the north
+    // one first. The draw for the target designates the first rank, the
+    // draw for the attack hits. The watcher stands 2 moves away.
     let cast = |seed| {
         let mut world = World::new(seed, Speed::new(1));
-        let north = world.create_entity(
-            Species::Character.parameters(),
-            at(3, 2),
-            Controller::Player,
-        );
         let east = world.create_entity(
             Species::Character.parameters(),
             at(4, 3),
+            Controller::Player,
+        );
+        let north = world.create_entity(
+            Species::Character.parameters(),
+            at(3, 2),
             Controller::Player,
         );
         let creature = world.create_entity(
@@ -348,13 +386,13 @@ fn its_pick_counts_the_attacks_clockwise_from_the_north() {
             at(3, 3),
             Controller::Simulation,
         );
-        (world, north, east, creature)
+        (world, east, north, creature)
     };
     let (.., creature) = cast(0);
     let seed =
         seed_where(|seed| first_pick_of_two(seed, creature) == 0 && strikes(seed, creature, 0));
-    let (mut world, north, east, creature) = cast(seed);
-    let first = world.awaited();
+    let (mut world, east, north, creature) = cast(seed);
+    let watcher = world.awaited();
 
     for _ in 0..3 {
         assert_eq!(world.submit(Action::Wait), Ok(()));
@@ -363,12 +401,13 @@ fn its_pick_counts_the_attacks_clockwise_from_the_north() {
     assert_eq!(
         world.perceived_changes(),
         [
-            act(0, first, Outcome::Waited),
-            act(0, north, Outcome::Waited),
+            act(0, watcher, Outcome::Waited),
             act(0, east, Outcome::Waited),
-            act(0, creature, Outcome::Hit(north)),
-            hit_points(0, north, 7),
-            condition(0, north, Condition::Wounded),
+            act(0, north, Outcome::Waited),
+            turned_hostile(0, creature, east),
+            act(0, creature, Outcome::Hit(east)),
+            hit_points(0, east, 7),
+            condition(0, east, Condition::Wounded),
         ]
     );
 }
@@ -380,15 +419,13 @@ fn the_character_it_does_not_strike_perceives_the_condition_and_the_struck_one_i
         let (world, characters, creature) = between_two_characters(seed);
         let [west, east] = characters;
         let (struck, witness) = (characters[pick], characters[1 - pick]);
-        let before = [
-            act(0, west, Outcome::Waited),
-            act(0, east, Outcome::Waited),
-            act(0, creature, Outcome::Hit(struck)),
-        ];
+        let waits = [act(0, west, Outcome::Waited), act(0, east, Outcome::Waited)];
+        let strike = act(0, creature, Outcome::Hit(struck));
 
-        // A10: the witness perceives the condition, and no hit points.
-        let mut witnessed = before.to_vec();
-        witnessed.push(condition(0, struck, Condition::Wounded));
+        // A10: the witness perceives the condition, and no hit points. C5: it
+        // perceives no change of disposition toward the struck one.
+        let mut witnessed = waits.to_vec();
+        witnessed.extend([strike, condition(0, struck, Condition::Wounded)]);
         assert_eq!(
             world.perceived_changes_of(witness).collect::<Vec<_>>(),
             witnessed,
@@ -396,8 +433,12 @@ fn the_character_it_does_not_strike_perceives_the_condition_and_the_struck_one_i
         );
         // A9: the struck character perceives its hit points, and no
         // condition.
-        let mut felt = before.to_vec();
-        felt.push(hit_points(0, struck, 7));
+        let mut felt = waits.to_vec();
+        felt.extend([
+            turned_hostile(0, creature, struck),
+            strike,
+            hit_points(0, struck, 7),
+        ]);
         assert_eq!(
             world.perceived_changes_of(struck).collect::<Vec<_>>(),
             felt,
@@ -407,17 +448,23 @@ fn the_character_it_does_not_strike_perceives_the_condition_and_the_struck_one_i
 }
 
 #[test]
-fn with_no_character_adjacent_a_hostile_creature_next_to_a_neutral_one_roams() {
+fn with_no_character_in_its_critical_zone_a_hostile_creature_next_to_a_neutral_one_roams() {
     let mut bumps = 0;
     for seed in 0..32 {
-        // Far from the character, the first creature stands west of a
-        // neutral creature. Its twin world puts a neutral one in its place.
+        // In the hall, beyond the critical zone of the character (C25), the
+        // first creature stands west of a neutral creature. Its twin world
+        // puts a neutral one in its place. Both first creatures act at speed
+        // 2, so the two worlds keep one timing.
         let world_with = |species: Species| {
             let mut world = World::new(seed, Speed::new(1));
-            let first = world.create_entity(species.parameters(), at(6, 4), Controller::Simulation);
+            let first = world.create_entity(
+                species.parameters().with_speed(Speed::new(2)),
+                at(20, 6),
+                Controller::Simulation,
+            );
             let neutral = world.create_entity(
                 Species::NeutralCreature.parameters(),
-                at(7, 4),
+                at(21, 6),
                 Controller::Simulation,
             );
             assert_eq!(world.submit(Action::Wait), Ok(()));
@@ -428,7 +475,7 @@ fn with_no_character_adjacent_a_hostile_creature_next_to_a_neutral_one_roams() {
         let counts =
             |world: &World, entity| Purpose::ALL.map(|purpose| world.draw_count(entity, purpose));
 
-        // A13: the same actions, from the same draws.
+        // C22, C25: the same actions, from the same draws.
         assert_eq!(
             hostile_world.perceived_changes(),
             neutral_world.perceived_changes(),
@@ -511,6 +558,9 @@ fn a_neutral_creature_next_to_a_character_never_attacks_until_provoked() {
 fn a_hostile_creature_strikes_on_the_diagonal_across_a_wall_corner() {
     // A3: (5, 2) and (6, 3) are walls. No move passes between them (R11),
     // and the attack still strikes across. Its first attack hits (A6).
+    // Round the walls, the character on the start tile stands as many moves
+    // away as the cornered one: the draw for the target designates the
+    // cornered one, the second created (C27).
     let cast = |seed| {
         let mut world = World::new(seed, Speed::new(1));
         let cornered = world.create_entity(
@@ -526,7 +576,9 @@ fn a_hostile_creature_strikes_on_the_diagonal_across_a_wall_corner() {
         (world, cornered, creature)
     };
     let (.., creature) = cast(0);
-    let (mut world, cornered, creature) = cast(seed_where(|seed| strikes(seed, creature, 0)));
+    let seed =
+        seed_where(|seed| first_pick_of_two(seed, creature) == 1 && strikes(seed, creature, 0));
+    let (mut world, cornered, creature) = cast(seed);
     let first = world.awaited();
 
     for _ in 0..2 {
@@ -538,6 +590,7 @@ fn a_hostile_creature_strikes_on_the_diagonal_across_a_wall_corner() {
         [
             act(0, first, Outcome::Waited),
             act(0, cornered, Outcome::Waited),
+            turned_hostile(0, creature, cornered),
             act(0, creature, Outcome::Hit(cornered)),
             hit_points(0, cornered, 7),
             condition(0, cornered, Condition::Wounded),
@@ -576,12 +629,14 @@ fn in_the_skeleton_world_the_creature_kills_the_character_and_strikes_the_strang
     let seed = seed_where(|seed| strikes(seed, character, 0));
     let mut world = World::skeleton(seed);
     let character = world.awaited();
+    // C38: the being hostile by nature starts at (27, 2) (`fixed_map`).
+    // Neutral until it forms an intention (C5), it is found by its tile.
     let creature = perception::snapshot(&world, character)
         .entities
         .iter()
-        .find(|perceived| perceived.disposition == Some(Disposition::Hostile))
+        .find(|perceived| perceived.position == at(27, 2))
         .map(|perceived| perceived.entity)
-        .expect("the skeleton world holds a hostile creature");
+        .expect("the skeleton world holds a being hostile by nature");
     let mut hit = false;
     let mut died_on = None;
     for _ in 0..MOST_TURNS {
@@ -633,14 +688,26 @@ fn in_the_skeleton_world_the_creature_kills_the_character_and_strikes_the_strang
             .collect::<Vec<_>>()
     );
 
-    // D12: the creature keeps its disposition. H4: during the ellipsis it
-    // healed the hit points the character's hit took.
+    // A precondition, not the claim: at the arrival it stands more than 6
+    // tiles from the stranger, so beyond its critical zone (C25). Its
+    // disposition toward the stranger is neutral by C5: a disposition is
+    // toward one character. The end of its intention is proved in
+    // `pursuit.rs::the_death_of_its_target_ends_the_intention_at_its_next_turn_where_it_chooses_again`.
+    // H4: during the ellipsis it healed the hit points the character's hit
+    // took.
+    let (from, to_stranger) = (world.position(creature), world.position(stranger));
+    assert!(
+        from.x
+            .abs_diff(to_stranger.x)
+            .max(from.y.abs_diff(to_stranger.y))
+            > 6
+    );
     assert_eq!(
         perceived(&world, stranger, creature),
         PerceivedEntity {
             entity: creature,
             position: world.position(creature),
-            disposition: Some(Disposition::Hostile),
+            disposition: Some(Disposition::Neutral),
             health: PerceivedHealth::Condition(Condition::Unhurt),
         }
     );
@@ -717,12 +784,16 @@ fn a_neutral_creature_that_a_character_provoked_kills_it_and_strikes_its_strange
     // The strike of the character hits. The first four strikes of the
     // creature hit and kill it; its fifth and sixth hit the stranger (A6).
     // The creature roams through the ellipsis: a predicate on the run keeps
-    // it off the start tile at the arrival.
+    // it off the start tile and its neighbours at the arrival, so beyond
+    // its critical zone of 1 (C25, C34).
     let (_, character, creature) = provoked_neighbour(0);
     let seed = seed_where(|seed| {
         strikes(seed, character, 0) && (0..6).all(|index| strikes(seed, creature, index)) && {
             let (world, _, creature) = provoked_until_the_arrival(seed);
-            world.is_embodied(creature) && world.position(creature) != at(1, 1)
+            world.is_embodied(creature) && {
+                let at = world.position(creature);
+                at.x.abs_diff(1).max(at.y.abs_diff(1)) > 1
+            }
         }
     });
     let (mut world, character, creature) = provoked_until_the_arrival(seed);
@@ -733,15 +804,19 @@ fn a_neutral_creature_that_a_character_provoked_kills_it_and_strikes_its_strange
     );
     let stranger = stranger.expect("asserted above");
 
-    // D12: the stranger perceives the creature as hostile.
+    // At the arrival its disposition toward the stranger is neutral by C5:
+    // a disposition is toward one character. The end of its intention is
+    // proved in
+    // `pursuit.rs::the_death_of_its_target_ends_the_intention_at_its_next_turn_where_it_chooses_again`.
     assert_eq!(
         perceived(&world, stranger, creature).disposition,
-        Some(Disposition::Hostile)
+        Some(Disposition::Neutral)
     );
     // The character dies at 150. The stranger arrives on the start tile,
-    // 10 000 after it (D18), and walks after the creature. Next to it, the
-    // creature strikes it twice, 50 apart, each hit giving the stranger its
-    // hit points (A9, A13).
+    // 10 000 after it (D18), and walks after the creature. D12: the creature
+    // holds the harm against the stranger. Next to it, it turns hostile
+    // (C6) and strikes it twice, 50 apart, each hit giving the stranger its
+    // hit points (A9, C25).
     let (died, arrived) = (150, 10_150);
     assert_eq!(
         world.perceived_changes_of(character).last(),
@@ -755,12 +830,15 @@ fn a_neutral_creature_that_a_character_provoked_kills_it_and_strikes_its_strange
             .filter(|change| {
                 (change.entity == creature
                     && matches!(change.kind, ChangeKind::Act(outcome) if is_attack(outcome)))
-                    || matches!(change.kind, ChangeKind::HitPoints { .. })
+                    || matches!(
+                        change.kind,
+                        ChangeKind::HitPoints { .. } | ChangeKind::Disposition { .. }
+                    )
             })
             .collect()
     };
     for _ in 0..MOST_TURNS {
-        if struck_and_felt(&world).len() >= 4 {
+        if struck_and_felt(&world).len() >= 5 {
             break;
         }
         assert_eq!(world.submit(Action::Wait), Ok(()));
@@ -779,6 +857,7 @@ fn a_neutral_creature_that_a_character_provoked_kills_it_and_strikes_its_strange
     assert_eq!(
         felt[..],
         [
+            turned_hostile(first, creature, stranger),
             act(first, creature, Outcome::Hit(stranger)),
             hit_points(first, stranger, 7),
             act(first + 50, creature, Outcome::Hit(stranger)),

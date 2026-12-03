@@ -1,7 +1,9 @@
 //! Acceptance of spec 0002, slice S2, over WebSocket: the snapshot carries
-//! the disposition of each creature (A4). A move into the hostile creature
-//! is perceived as a hit or a miss, a move into the neutral creature as a
-//! bump (A1, A2).
+//! the disposition of each creature (A4). A move into a creature that the
+//! client perceives hostile is perceived as a hit or a miss, a move into
+//! any other creature as a bump (A1, A2). The client perceives the being
+//! hostile by nature neutral at first, and hostile from the change it
+//! receives once the creature pursues its character (C5, C6).
 //!
 //! The client only moves. It chases the hostile creature until a move
 //! strikes it, then the neutral creature until a move bumps it, planning
@@ -17,6 +19,7 @@ use ash_protocol::message::{
     ResumeToken, ServerMessage, Snapshot,
 };
 use ash_sim::action::Action as SimAction;
+use ash_sim::perception::Disposition as SimDisposition;
 use ash_sim::world::World;
 
 use connection::{Socket, send};
@@ -59,8 +62,9 @@ type Step = (Action, Option<EntityId>);
 
 /// The play of the test on the skeleton world of `seed`, the chase: the
 /// character moves toward the hostile creature until a move enters its
-/// tile, then toward the neutral creature until a move enters its tile.
-/// `None` on a world where the play fails.
+/// tile while the character perceives it hostile, then toward the neutral
+/// creature until a move enters its tile. `None` on a world where the play
+/// fails.
 fn play(seed: u64) -> Option<Vec<Step>> {
     let mut world = World::skeleton(seed);
     let character = world.awaited();
@@ -84,13 +88,13 @@ fn play(seed: u64) -> Option<Vec<Step>> {
                 .entities
                 .iter()
                 .find(|perceived| perceived.position == from.step(direction))
-                .map(|perceived| perceived.entity),
+                .map(|perceived| (perceived.entity, perceived.disposition)),
             SimAction::Wait | SimAction::Attack(_) => None,
         };
         assert_eq!(world.submit(action), Ok(()), "{action:?}");
-        struck |= ahead == Some(hostile);
-        bumped |= ahead == Some(neutral);
-        steps.push((action::to_wire(action), ahead));
+        struck |= ahead == Some((hostile, Some(SimDisposition::Hostile)));
+        bumped |= ahead.is_some_and(|(entity, _)| entity == neutral);
+        steps.push((action::to_wire(action), ahead.map(|(entity, _)| entity)));
     }
     None
 }
@@ -154,25 +158,30 @@ fn the_client_perceives_dispositions_and_strikes_the_hostile_creature_by_moving_
     let mut socket = connect(address, token);
 
     // A4, R16: the snapshot gives the character no disposition, then the
-    // hostile creature and the neutral creature theirs.
+    // hostile creature and the neutral creature theirs, in their order of
+    // creation (F2). C5: neither holds an intention yet, so both are
+    // neutral to the character.
     let entities = match receive(&mut socket) {
         Some(ServerMessage::Snapshot(Snapshot { entities, .. })) => entities,
         other => panic!("expected a snapshot, got {other:?}"),
     };
     assert_eq!(entities, snapshot_entities(&replay));
-    let (hostile, neutral) = match entities.as_slice() {
-        [first, hostile, neutral] => {
-            assert_eq!(
-                (first.entity, first.disposition),
-                (character, None),
-                "{first:?}"
-            );
-            assert_eq!(hostile.disposition, Some(Disposition::Hostile));
-            assert_eq!(neutral.disposition, Some(Disposition::Neutral));
-            (hostile.entity, neutral.entity)
-        }
-        other => panic!("expected the character and two creatures: {other:?}"),
-    };
+    let dispositions: Vec<(EntityId, Option<Disposition>)> = entities
+        .iter()
+        .map(|perceived| (perceived.entity, perceived.disposition))
+        .collect();
+    let (hostile, neutral) = (EntityId::new(1), EntityId::new(2));
+    assert_eq!(
+        dispositions,
+        [
+            (character, None),
+            (hostile, Some(Disposition::Neutral)),
+            (neutral, Some(Disposition::Neutral)),
+        ]
+    );
+    // What the client perceives of each creature: the snapshot, then each
+    // change of disposition it receives.
+    let mut perceived = dispositions;
 
     let (mut struck, mut bumped) = (false, false);
     let mut next = receive(&mut socket);
@@ -216,6 +225,23 @@ fn the_client_perceives_dispositions_and_strikes_the_hostile_creature_by_moving_
         let (changes, then) = receive_turn(&mut socket);
         assert_eq!(changes, changes_since(&replay, character, seen));
 
+        let disposition = |entity| {
+            perceived
+                .iter()
+                .find(|&&(held, _)| held == entity)
+                .and_then(|&(_, disposition)| disposition)
+        };
+        let ahead = ahead.map(|entity| (entity, disposition(entity)));
+        for change in &changes {
+            if let ChangeKind::Disposition(changed) = change.kind {
+                for (entity, disposition) in &mut perceived {
+                    if *entity == change.entity {
+                        *disposition = Some(changed);
+                    }
+                }
+            }
+        }
+
         let did = changes.first().and_then(|change| match change.kind {
             ChangeKind::Act(outcome) => Some((change.entity, outcome)),
             ChangeKind::Death
@@ -224,12 +250,12 @@ fn the_client_perceives_dispositions_and_strikes_the_hostile_creature_by_moving_
             | ChangeKind::Arrival(_)
             | ChangeKind::HitPoints { .. } => None,
         });
-        if ahead == Some(hostile) {
-            // A1, A5: the move is a hit or a miss of the hostile creature,
-            // and the next turn comes 100 later.
+        if let Some((target, Some(Disposition::Hostile))) = ahead {
+            // A1, A5: the move into a creature the client perceives hostile
+            // is a hit or a miss of it, and the next turn comes 100 later.
             assert!(
-                did == Some((character, Outcome::Hit(hostile)))
-                    || did == Some((character, Outcome::Missed(hostile))),
+                did == Some((character, Outcome::Hit(target)))
+                    || did == Some((character, Outcome::Missed(target))),
                 "{action:?} into the hostile creature gave {did:?}"
             );
             match &then {
@@ -238,11 +264,11 @@ fn the_client_perceives_dispositions_and_strikes_the_hostile_creature_by_moving_
                 }
                 other => panic!("expected the character's turn, got {other:?}"),
             }
-            struck = true;
-        } else if ahead == Some(neutral) {
-            // A2: the move into the neutral creature is a bump.
-            assert_eq!(did, Some((character, Outcome::Bumped(neutral))));
-            bumped = true;
+            struck |= target == hostile;
+        } else if let Some((target, _)) = ahead {
+            // A2: the move into any other creature is a bump.
+            assert_eq!(did, Some((character, Outcome::Bumped(target))));
+            bumped |= target == neutral;
         }
         next = then;
     }

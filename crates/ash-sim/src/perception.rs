@@ -11,7 +11,6 @@ use crate::combat::{Condition, Health};
 use crate::death::Died;
 use crate::healing;
 use crate::map::Map;
-use crate::regard::Regard;
 use crate::species::Species;
 use crate::world::World;
 
@@ -41,10 +40,9 @@ pub enum ChangeKind {
     /// the change after it, at the same time, before any change of condition
     /// (A11). Only that character perceives it (R18).
     HitPoints { current: u32, max: u32 },
-    /// A character's attack left the creature in this disposition toward
-    /// the character `toward` (A4, C5): the last change of that attack, at
-    /// the same time (A11). Spec 0005, S3: every character perceives it,
-    /// and the disposition is the same toward each.
+    /// The choice of the creature at its turn left it in this disposition
+    /// toward the character `toward` (C5, C6): the change right before the
+    /// act of that turn, at the same time. Only `toward` perceives it.
     Disposition {
         toward: EntityId,
         disposition: Disposition,
@@ -71,9 +69,8 @@ pub enum Outcome {
     Missed(EntityId),
 }
 
-/// C5: what a character perceives of a creature: a kind, never a number
-/// (R18). Spec 0005, S3: hostile when the creature regards the species of
-/// the characters as a threat, neutral otherwise. Derived, never stored.
+/// C5: what a character perceives of a creature's intention toward it: a
+/// kind, never a number (R18). Derived from the intention, never stored.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Disposition {
     /// A character's move into the creature is an attack on it (A1).
@@ -83,25 +80,24 @@ pub enum Disposition {
 }
 
 /// Whether `character` perceives `change`, a change of its lifetime (D5,
-/// D11). Under whole-map perception (R16), it perceives every kind but two:
-/// the hit points of another entity (R18) and its own condition (A9).
+/// D11). Under whole-map perception (R16), it perceives every kind but
+/// three: the hit points of another entity (R18), its own condition (A9)
+/// and a disposition toward another character (C5).
 pub(crate) fn perceives(character: EntityId, change: &PerceivedChange) -> bool {
     match change.kind {
         ChangeKind::HitPoints { .. } => change.entity == character,
         ChangeKind::Condition(_) => change.entity != character,
-        ChangeKind::Act(_)
-        | ChangeKind::Death
-        | ChangeKind::Disposition { .. }
-        | ChangeKind::Arrival(_) => true,
+        ChangeKind::Disposition { toward, .. } => toward == character,
+        ChangeKind::Act(_) | ChangeKind::Death | ChangeKind::Arrival(_) => true,
     }
 }
 
 /// What an entity, its viewer, perceives of the world: the only view a
 /// refusal reads (R10, F4). It shows no entity's speed, cost or next turn
 /// (R18). Under whole-map perception (R16), every entity perceives the
-/// whole map, where every entity stands and its species (C15), the
-/// disposition of every creature (A4, C5) and the condition of every entity
-/// (A10).
+/// whole map, the time, every entity, where it stands and its species
+/// (C15), the disposition of every creature toward the viewer (A4, C5) and
+/// the condition of every entity (A10).
 pub(crate) struct Perception<'w> {
     world: &'w World,
     viewer: EntityId,
@@ -116,6 +112,22 @@ impl<'w> Perception<'w> {
     /// The entity that perceives (C5).
     pub(crate) fn viewer(&self) -> EntityId {
         self.viewer
+    }
+
+    /// The time of the turn being played (R1).
+    pub(crate) fn time(&self) -> Time {
+        self.world.clock()
+    }
+
+    /// Every embodied entity, in creation order (R16).
+    pub(crate) fn entities(&self) -> impl Iterator<Item = EntityId> + 'w {
+        self.world.entities()
+    }
+
+    /// Whether the viewer perceives `entity`: under whole-map perception
+    /// (R16), whether it is embodied. A dead entity is not (C31).
+    pub(crate) fn perceives(&self, entity: EntityId) -> bool {
+        self.world.is_embodied(entity)
     }
 
     /// The map, every tile of it (R16).
@@ -138,18 +150,19 @@ impl<'w> Perception<'w> {
         self.world.species(entity)
     }
 
-    /// The disposition of `entity` when it is a creature (A4, R16). Spec
-    /// 0005, S3: hostile when it regards the species of the characters as a
-    /// threat, the same toward every viewer. `None` for a character,
-    /// whatever it remembers (C37).
+    /// The disposition of `entity` toward the viewer when it is a creature
+    /// (A4, C5): hostile when its intention targets the viewer, neutral
+    /// otherwise. `None` for a character: it forms no intention (C37).
     pub(crate) fn disposition(&self, entity: EntityId) -> Option<Disposition> {
         if self.species(entity) == Species::Character {
             return None;
         }
+        let intention = self.world.own_state(entity).intention();
         Some(
-            match self.world.own_state(entity).regard(Species::Character) {
-                Regard::Threat => Disposition::Hostile,
-                Regard::Indifferent => Disposition::Neutral,
+            if intention.is_some_and(|intention| intention.target == self.viewer) {
+                Disposition::Hostile
+            } else {
+                Disposition::Neutral
             },
         )
     }

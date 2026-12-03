@@ -6,6 +6,7 @@ use core::num::NonZeroU64;
 use ash_core::entity::Speed;
 
 use crate::drive::Drive;
+use crate::intention::Distance;
 use crate::regard::Regard;
 
 /// C2: a kind of entity. The characters are one species.
@@ -35,11 +36,19 @@ impl Species {
 
     /// C2, C34: the parameters an entity of this species receives when it
     /// is created. Provisional numbers. C36: the being hostile by nature
-    /// keeps speed 2 until its pursuit (spec 0005, S4).
+    /// has speed 1, so a character can flee it.
     pub fn parameters(self) -> Parameters {
         let (speed, hit_points, healing_time) = match self {
             Self::Character => (1, 10, 1000),
-            Self::BeingHostileByNature | Self::NeutralCreature => (2, 6, 100),
+            Self::BeingHostileByNature => (1, 6, 100),
+            Self::NeutralCreature => (2, 6, 100),
+        };
+        // C34, C35, C37: the being hostile by nature pursues, the neutral
+        // creature holds its place, a character has no critical distance.
+        let critical_distance = match self {
+            Self::Character => None,
+            Self::BeingHostileByNature => Some(Distance::new(6, 8)),
+            Self::NeutralCreature => Some(Distance::new(1, 1)),
         };
         let mut regards = [Regard::Indifferent; SPECIES];
         if self == Self::BeingHostileByNature {
@@ -54,6 +63,7 @@ impl Species {
             hit_points,
             healing_time,
             regards,
+            critical_distance,
             drives: [Drive::AnswerAThreat, Drive::Roam],
         }
     }
@@ -73,6 +83,8 @@ pub struct Parameters {
     pub(crate) healing_time: NonZeroU64,
     /// C9: its base regard toward each species, by rank.
     pub(crate) regards: [Regard; SPECIES],
+    /// C24: the distance at which it sets out to attack a threat.
+    pub(crate) critical_distance: Option<Distance>,
     /// C21: its drives, the highest-ranked first.
     pub(crate) drives: [Drive; 2],
 }

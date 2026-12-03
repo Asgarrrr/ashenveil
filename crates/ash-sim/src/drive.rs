@@ -6,60 +6,42 @@ use core::num::NonZeroU64;
 use ash_core::draw::{self, Draws, Purpose};
 
 use crate::action::{Action, Offer};
+use crate::controller::Choice;
+use crate::intention;
 use crate::own_state::OwnState;
 use crate::perception::Perception;
-use crate::regard::Regard;
 
 /// C21: a reason to act that can own a turn. A species ranks them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Drive {
-    /// Strike a threat (C21, C25). Spec 0005, S4 gives it a distance and
-    /// an intention.
+    /// Pursue and strike a threat in the critical zone, with an intention
+    /// (C21, C25).
     AnswerAThreat,
     /// A choice among the offers with no target (C22). Always active.
     Roam,
 }
 
 impl Drive {
-    /// The action of this drive when it is active, from what the entity
+    /// The choice of this drive when it is active, from what the entity
     /// perceives, its own state and its offers (ADR 0007). `None` when it
     /// is not active: the next drive chooses. Every draw comes from
-    /// `draws`, the handle of the entity (ADR 0006).
+    /// `draws`, the handle of the entity (ADR 0006). The roam has no
+    /// target, so it holds no intention (C22).
     pub(crate) fn chosen(
         self,
         perception: &Perception<'_>,
         own_state: &OwnState<'_>,
         draws: &mut Draws,
         offers: &[Offer],
-    ) -> Option<Action> {
+    ) -> Option<Choice> {
         match self {
-            Self::AnswerAThreat => answer_a_threat(perception, own_state, draws, offers),
-            Self::Roam => Some(roam(draws, offers)),
+            Self::AnswerAThreat => intention::answer_a_threat(perception, own_state, draws, offers),
+            Self::Roam => Some(Choice {
+                action: roam(draws, offers),
+                intention: None,
+            }),
         }
     }
-}
-
-/// C21, C22: an offered attack on an adjacent entity whose species the
-/// entity regards as a threat. A draw for the purpose target picks among
-/// several, in the order of the offers, clockwise from the north; a pick
-/// among one draws nothing (C27). `None` with no such attack.
-fn answer_a_threat(
-    perception: &Perception<'_>,
-    own_state: &OwnState<'_>,
-    draws: &mut Draws,
-    offers: &[Offer],
-) -> Option<Action> {
-    let from = perception.position(perception.viewer());
-    let on_a_threat = |direction| {
-        perception
-            .occupant(from.step(direction))
-            .is_some_and(|target| own_state.regard(perception.species(target)) == Regard::Threat)
-    };
-    let attacks = offers
-        .iter()
-        .map(|offer| offer.action)
-        .filter(|&action| matches!(action, Action::Attack(direction) if on_a_threat(direction)));
-    pick_evenly(draws, Purpose::Target, attacks)
 }
 
 /// C22: one of `offers`, picked with a draw for the purpose roam. Attacks
@@ -81,11 +63,11 @@ fn roam(draws: &mut Draws, offers: &[Offer]) -> Action {
 /// choices out of 2^64 draws is negligible. A pick among several consumes
 /// one draw for `purpose`; a pick among one consumes none (C22, C25, C27).
 /// `None` when there is no candidate: nothing is drawn.
-fn pick_evenly(
+pub(crate) fn pick_evenly<T>(
     draws: &mut Draws,
     purpose: Purpose,
-    mut candidates: impl Iterator<Item = Action> + Clone,
-) -> Option<Action> {
+    mut candidates: impl Iterator<Item = T> + Clone,
+) -> Option<T> {
     let count = candidates.clone().count();
     let index = match count {
         0 => return None,
@@ -102,7 +84,7 @@ fn pick_evenly(
         }
     };
     match candidates.nth(index) {
-        Some(action) => Some(action),
+        Some(candidate) => Some(candidate),
         None => ash_core::invariant!("the index {index} picks none of {count} candidates"),
     }
 }

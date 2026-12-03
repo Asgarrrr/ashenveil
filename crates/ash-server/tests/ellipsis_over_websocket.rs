@@ -19,7 +19,6 @@ use ash_protocol::message::{
 };
 use ash_sim::action::Action as SimAction;
 use ash_sim::death::Died as SimDied;
-use ash_sim::perception::Disposition as SimDisposition;
 use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange};
 use ash_sim::world::World;
 
@@ -110,17 +109,16 @@ fn reply(socket: &mut Socket) -> Vec<ServerMessage> {
     }
 }
 
-/// R6: the cost of the act of a creature of the skeleton world, at speed 2,
-/// that had `outcome`. The direction of a move or an attack changes no
-/// cost (R5, A5).
-fn cost_of(outcome: Outcome) -> u64 {
+/// R6: the cost of the act of a creature at `speed` that had `outcome`. The
+/// direction of a move or an attack changes no cost (R5, A5).
+fn cost_of(outcome: Outcome, speed: Speed) -> u64 {
     let action = match outcome {
         Outcome::Waited => SimAction::Wait,
         Outcome::Stepped(direction) => SimAction::Move(direction),
         Outcome::Bumped(_) => SimAction::Move(Direction::North),
         Outcome::Hit(_) | Outcome::Missed(_) => SimAction::Attack(Direction::North),
     };
-    action.cost(Speed::new(2)).units()
+    action.cost(speed).units()
 }
 
 fn perceived(change: PerceivedChange) -> ServerMessage {
@@ -133,7 +131,10 @@ struct Session {
     world: World,
     /// The first character the client's controller drove.
     first: EntityId,
-    hostile: EntityId,
+    /// The creatures in their order of creation (F2), with their speeds
+    /// (C34). Both start neutral (C5), so no disposition names them.
+    hostile: (EntityId, Speed),
+    neutral: (EntityId, Speed),
     /// The play of the test on the world of the token.
     commands: Vec<Action>,
 }
@@ -146,19 +147,14 @@ impl Session {
         let commands = play(seed).expect("the world of the token plays the test");
         let world = World::skeleton(seed);
         let first = world.awaited();
-        let hostile = perception::snapshot(&world, first)
-            .entities
-            .iter()
-            .find(|perceived| perceived.disposition == Some(SimDisposition::Hostile))
-            .map(|perceived| perceived.entity)
-            .expect("the skeleton world holds a hostile creature");
         let mut socket = connect(address, 0);
         let greeting = reply(&mut socket);
         let session = Self {
             socket,
             world,
             first,
-            hostile,
+            hostile: (EntityId::new(1), Speed::new(1)),
+            neutral: (EntityId::new(2), Speed::new(2)),
             commands,
         };
         assert_eq!(greeting, [session.snapshot(first), session.awaited(first)]);
@@ -297,7 +293,7 @@ fn the_lethal_reply_holds_the_hit_the_death_the_arrival_10_000_later_and_the_str
         [
             perceived(PerceivedChange {
                 time: Time::new(died),
-                entity: session.hostile,
+                entity: session.hostile.0,
                 kind: ChangeKind::Act(Outcome::Hit(first)),
             }),
             perceived(PerceivedChange {
@@ -313,15 +309,8 @@ fn the_lethal_reply_holds_the_hit_the_death_the_arrival_10_000_later_and_the_str
         ]
     );
     // D19: the world ran meanwhile. Each creature acted when due through
-    // the whole ellipsis: from 50 after the death at the latest, to 25
-    // before the arrival, its last turn before it, never more than 50
-    // apart, the cost of a move at speed 2.
-    let neutral = perception::snapshot(&session.world, stranger)
-        .entities
-        .iter()
-        .find(|perceived| perceived.disposition == Some(SimDisposition::Neutral))
-        .map(|perceived| perceived.entity)
-        .expect("the skeleton world holds a neutral creature");
+    // the ellipsis: from the cost of a move after the death at the latest,
+    // never more than the cost of a move apart, at its speed (R6).
     let span = |entity| {
         let times: Vec<u64> = session
             .world
@@ -340,20 +329,21 @@ fn the_lethal_reply_holds_the_hit_the_death_the_arrival_10_000_later_and_the_str
             .max();
         (times.first().copied(), times.last().copied(), longest)
     };
-    for entity in [session.hostile, neutral] {
-        let (first_act, last_act, longest) = span(entity);
+    for (entity, speed) in [session.hostile, session.neutral] {
+        let (first_act, _, longest) = span(entity);
+        let most = SimAction::Move(Direction::North).cost(speed).units();
         assert!(
-            first_act.is_some_and(|time| time <= died + 50)
-                && last_act == Some(died + ELLIPSIS - 25)
-                && longest.is_some_and(|gap| gap <= 50),
+            first_act.is_some_and(|time| time <= died + most)
+                && longest.is_some_and(|gap| gap <= most),
             "{entity:?}: {:?}",
             span(entity)
         );
     }
     // R6: from its last act at the death at the latest, each act of a
-    // creature follows the one before it by the cost of that one. The
-    // hostile creature struck at the death, so its first act after it comes
-    // the cost of an attack later.
+    // creature follows the one before it by the cost of that one. Its last
+    // act before the arrival leaves it due at the arrival or later, so it
+    // lost no turn before the arrival. The hostile creature struck at the
+    // death, so its first act after it comes the cost of an attack later.
     let acts = |entity| -> Vec<(u64, Outcome)> {
         session
             .world
@@ -366,7 +356,7 @@ fn the_lethal_reply_holds_the_hit_the_death_the_arrival_10_000_later_and_the_str
             })
             .collect()
     };
-    for entity in [session.hostile, neutral] {
+    for (entity, speed) in [session.hostile, session.neutral] {
         let acts = acts(entity);
         let from = acts
             .iter()
@@ -374,14 +364,28 @@ fn the_lethal_reply_holds_the_hit_the_death_the_arrival_10_000_later_and_the_str
             .expect("an act before the death");
         for pair in acts[from..].windows(2) {
             let [(time, outcome), (next, _)] = [pair[0], pair[1]];
-            assert_eq!(next - time, cost_of(outcome), "{entity:?}: {pair:?}");
+            assert_eq!(next - time, cost_of(outcome, speed), "{entity:?}: {pair:?}");
         }
+        let &(last, outcome) = acts
+            .iter()
+            .rev()
+            .find(|&&(time, _)| time < died + ELLIPSIS)
+            .expect("an act before the arrival");
+        assert!(
+            last + cost_of(outcome, speed) >= died + ELLIPSIS,
+            "{entity:?}: {:?}",
+            (last, outcome)
+        );
     }
-    let after_the_death = acts(session.hostile)
+    let (hostile, speed) = session.hostile;
+    let after_the_death = acts(hostile)
         .into_iter()
         .find(|&(time, _)| time > died)
         .map(|(time, _)| time);
-    assert_eq!(after_the_death, Some(died + cost_of(Outcome::Hit(first))));
+    assert_eq!(
+        after_the_death,
+        Some(died + cost_of(Outcome::Hit(first), speed))
+    );
 }
 
 #[test]

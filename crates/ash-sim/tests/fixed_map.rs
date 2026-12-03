@@ -175,8 +175,9 @@ fn the_skeleton_world_starts_its_entities_on_the_named_tiles() {
     );
 }
 
-/// C38, C34: the character perceives the being hostile by nature, hostile
-/// from the start, on its start tile, and the neutral creature on the other.
+/// C38, C34: the character perceives the being hostile by nature on its
+/// start tile and the neutral creature on the other. Both are neutral at
+/// the start: neither holds an intention yet (C5).
 #[test]
 fn the_character_perceives_the_hostile_creature_at_27_2_and_the_neutral_one_at_20_9() {
     let world = World::skeleton(SEED);
@@ -191,7 +192,7 @@ fn the_character_perceives_the_hostile_creature_at_27_2_and_the_neutral_one_at_2
         perceived,
         [
             (at(1, 1), None),
-            (at(27, 2), Some(Disposition::Hostile)),
+            (at(27, 2), Some(Disposition::Neutral)),
             (at(20, 9), Some(Disposition::Neutral)),
         ]
     );

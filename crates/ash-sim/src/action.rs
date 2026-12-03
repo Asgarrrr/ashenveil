@@ -1,16 +1,16 @@
 //! The actions an entity can take, what they cost (R4 to R6), and the rule
 //! that resolves them (ADR 0001, F4).
 
-use alloc::vec::Vec;
-
 use ash_core::draw::Draws;
 use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::Direction;
 use ash_core::time::ActionCost;
 
 use crate::combat;
+use crate::controller::Choice;
 use crate::effect::{Effect, Effects};
 use crate::healing;
+use crate::intention;
 use crate::perception::{ChangeKind, Outcome, PerceivedChange, Perception};
 use crate::scheduler::Entry;
 use crate::world::World;
@@ -74,18 +74,22 @@ pub(crate) fn offered<'p>(
         .filter(move |&action| allowed(perception, actor, action))
 }
 
-/// F4: what `actor` taking `action` changes, or `Refused` when `allowed`
-/// says no. Pure: the refusal reads only `perception`, the outcome reads the
-/// true `world` and cannot fail. Every draw comes from `draws`, the handle
-/// of `actor`, and the effects carry it with the counts it consumed. A
-/// refusal draws nothing (ADR 0006, clause 6).
+/// F4: what the choice of `actor` changes, or `Refused` when `allowed`
+/// says no to its action. Pure: the refusal reads only `perception`, the
+/// outcome reads the true `world` and cannot fail. The write of the choice
+/// comes first, with the changes of disposition it causes, then the effects
+/// of the action (ADR 0007, clause 3, C6). Every draw comes from `draws`,
+/// the handle of `actor`, and the effects carry it with the counts it
+/// consumed. A refusal writes nothing and draws nothing (ADR 0006, clause
+/// 6).
 pub(crate) fn resolve(
     world: &World,
     perception: &Perception<'_>,
     actor: EntityId,
-    action: Action,
+    choice: Choice,
     mut draws: Draws,
 ) -> Result<Effects, Refused> {
+    let Choice { action, intention } = choice;
     // R2, R8: `EndTurn` ends the turn of the scheduler's next entity.
     if world.head().1 != Entry::Turn(actor) {
         ash_core::invariant!("{actor:?} acts out of its turn");
@@ -101,7 +105,7 @@ pub(crate) fn resolve(
         }
         submitted => submitted,
     };
-    let mut in_order = Vec::new();
+    let mut in_order = intention::written(world, actor, intention);
     let outcome = match action {
         Action::Wait => Outcome::Waited,
         Action::Move(direction) => {

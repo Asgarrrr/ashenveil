@@ -390,7 +390,7 @@ server and the client together. A unit test named below is no
   - Checkpoint: `aggression`, `provoked`, `hostility` and `creature` are
     green with their claims unchanged.
 
-### - [ ] S4 — Intention and pursuit
+### - [x] S4 — Intention and pursuit
 
 - Files: `crates/ash-sim/src/{world,action,combat,effect,perception,map,own_state,drive,species}.rs`,
   `crates/ash-sim/src/intention.rs` (new),
@@ -774,8 +774,8 @@ report.
 ### S3 — 2026-12-02, with the slice report
 
 No stop. One `implementer`, one `reviewer`, one mutation run and one fix
-batch. The amendments below are proposed; the human confirms them with
-the slice report.
+batch. The human confirmed amendments 1 to 12 on 2026-12-03, before S4
+started.
 
 1. Files of S3: 19 files name `Controller::Aggression` or
    `Controller::Wander` on `c43535f`, not 16. The new signature of
@@ -831,3 +831,142 @@ the slice report.
     `over_the_long_run_each_count_is_the_number_of_draws_of_its_purpose`:
     a pick among no candidate draws nothing, and a creature next to a
     threat draws no roam. No focused test proves either.
+
+### S4 — 2026-12-03, before the slice
+
+The main session counted the reach of S4 on `0e22d72` before any
+`implementer` started. The human answered on 2026-12-03 (amendment 1).
+Amendments 2 to 18 are proposed; the human confirms them with the slice
+report. Amendments 4 to 17 were written at the end of the slice.
+Amendment 18 was written after the slice report: the human judged the
+slice slow and asked for the fix.
+
+1. S4 stays one slice, one branch and one pull request, in two planned
+   batches. Each batch is one `implementer` in a fresh context. Batch 1:
+   the production code of every crate, `pursuit`, and the tests of
+   `ash-sim`. Batch 2: the tests of `ash-server`, the recorded web
+   fixtures and the web tests whose literals follow them. S1 overflowed
+   on the same shape; its amendment 1 is the same remedy, after the stop.
+2. Between the batches the branch is not green. At the end of batch 1
+   the workspace compiles with its tests, `fmt` and `clippy` pass, and
+   every test of `ash-sim` passes. The tests of `ash-server` and the web
+   tests may fail, by assertion only. `cargo xtask verify` passes at the
+   end of batch 2.
+3. Files of S4: 25 files name `Disposition::Hostile` on `0e22d72`, not
+   17. Three of them hold the wire value, which S4 does not change:
+   `crates/ash-protocol/src/message.rs`,
+   `crates/ash-protocol/tests/decode_any_bytes.rs` and
+   `crates/ash-wasm/src/lib.rs`. 20 files build the skeleton world or
+   the world of the test entry of S2.
+4. The slice took five `implementer` contexts, not two. Batch 1 stopped
+   at `39fc067` when its context ran short: the production code was
+   done, and 21 tests of `ash-sim` failed. A batch 1b finished them.
+   Batch 2 followed, then two fix batches after two `reviewer` runs and
+   one mutation run of 59 bugs. The main session started batch 1b
+   before the human answered.
+5. The intention holds a drive, a target and the time it began. The
+   field "to warn or to attack" waits for S6: nothing forms a warn in
+   S4, and a variant that nothing builds fails the dead-code lint.
+6. A choice is `controller::Choice { action, intention }`, and `resolve`
+   takes it. A command of a player carries no intention (C37).
+   `Effect::Intend` is written only when the intention changes. No
+   change of disposition is emitted toward an entity that is not a
+   character, or that is no longer embodied.
+7. `Perception` gains `time`, `entities` and `perceives`. Under the
+   perception of the whole map, `perceives` means "is embodied"; the
+   creature reads the death of its target through it (C31). S5 replaces
+   it with the senses.
+8. The candidates of the target pick are the nearest threats, in the
+   order of their creation. C27 states no order, and a replay needs
+   one. The count of attacks clockwise from the north leaves with the
+   old rule 13 of `attack.md`:
+   `its_pick_counts_the_attacks_clockwise_from_the_north` becomes
+   `its_target_pick_ranks_the_nearest_threats_in_creation_order`.
+9. The step counts its moves from the tile of the target: moves are
+   symmetric (R11). The zones count from the tile of the creature, as
+   the reading of C23 and C25 says.
+10. Open question for the human, with no slice: a target that the
+    creature can attack across a wall corner keeps its count of moves
+    in the nearest pick. It can tie with a far threat, and the draw can
+    then pick the far one: the creature steps away from an adjacent
+    threat. A threat that no move reaches ranks behind every threat
+    that a move reaches. The code follows the letter of C23 and C27,
+    and `a_hostile_creature_strikes_on_the_diagonal_across_a_wall_corner`
+    pins the draw. C25 only says that such a target is in the critical
+    zone.
+11. Claims of existing tests that changed, with their rule. Only the
+    character that the creature targets perceives it hostile
+    (`provoked`, `regard`; C5). The being hostile by nature is neutral
+    at the start (`fixed_map`, `hostility`; C5, C8). At its arrival a
+    stranger perceives the creature neutral, then the change to hostile
+    right before the first strike (`aggression`, `ellipsis`; C5, C6):
+    D12 shows in the strikes. `provoked` and `hostility` were
+    checkpoint guards of S3.
+12. A turn of a creature walks the map only for a threat that the
+    larger coordinate difference cannot rule out. Before that fix the
+    first batch took `keyed_draws` from 0.50 s to 32.85 s; it takes
+    0.43 s after. No test guards the skipped walks: a deterministic
+    test needs a counter in the production code, as in S2 amendment 9.
+    The `ellipsis` target takes 0.34 s against 0.15 s on `0e22d72`,
+    test profile, five runs each.
+13. Files of S4: 43 files change against `031a75e`. Beyond the list of
+    the slice: `crates/ash-core/src/draw.rs` and its tests (the purpose
+    step), `crates/ash-sim/src/controller.rs`,
+    `crates/ash-sim/src/{action,intention}/tests.rs`,
+    `crates/ash-sim/tests/{keyed_draws,condition}.rs`,
+    `docs/plans/0003-ecs-brainstorm.md` (the F6 entry) and
+    `web/tests/web_model.test.js`. `crates/ash-server/src/` does not
+    change: the world of the test entry takes the parameters of each
+    species, so it holds no copy of a speed.
+14. Fixtures: `walk`, `bump`, `attack` and `death` are re-recorded. The
+    commands of `death`, and of `corpse_over_websocket`, gain a wait:
+    at speed 1 the creature comes later. No first snapshot holds a
+    hostile creature any more, so a new fixture, `reconnected`, records
+    the snapshot of a later connection that does.
+15. Known, with no change: inside one reply, between the arrival and
+    the snapshot of the stranger, the page still holds the view of the
+    dead character and can draw the creature hostile.
+16. Acceptance gains, after the mutation run and the reviews: a draw
+    for the purpose step picks among several steps; a struck neutral
+    creature shows no change between the attack and its next turn; a
+    creature whose target leaves as another comes turns neutral toward
+    the first, then hostile toward the other; a kept intention keeps
+    the time it began; two worlds that differ by an intention are not
+    equal; the death of its target ends the intention at the next turn
+    of the creature; a refused choice writes no intention; a character
+    under the simulation answers no threat; a creature that regards its
+    own species as a threat targets another of it. The last one fails
+    under its bug by a crash, not by an assertion.
+17. Left for later slices. The end "the creature forgets" of C31 has no
+    code: no memory fades before S8. The guard of `intention::written`
+    for an intention that changes and keeps its target cannot fire
+    before S6. `Distance` lives in `intention.rs`; S6 gives it a second
+    user, the alert distance, and decides its module.
+18. A turn of pursuit walked the whole map twice: from the creature
+    for the critical zone, from its target for the step. One walk takes
+    0.71 ms in the test profile and 45 µs in the release profile. Now a
+    creature that keeps its target takes one walk, from the tile of its
+    target, that stops at the exit value. The search of a threat takes
+    one walk, from the tile of the creature, that stops at the enter
+    value. `Map::moves_within` is that walk; it asks the map for a move
+    only toward a tile it has not reached. Two walks of the whole map
+    stay: the arrival tile of D8, and several threats in the zone by an
+    attack alone with none nearer, whose order needs exact counts
+    (amendment 10). No behavior changes: a probe of 320 scripted runs,
+    not committed, gives the same perceived changes before and after.
+    Acceptance gains: a walk that stops at a count reaches the tiles of
+    the whole walk up to it alone; of two threats that the creature can
+    only attack, the nearer in moves is its target, with no draw. Times
+    of the targets, test profile, on `0e22d72`, before and after:
+    `pursuit` none, 0.37 s, 0.03 s; `condition` 0.05 s, 0.33 s, 0.02 s;
+    `death` 0.05 s, 0.38 s, 0.03 s; `web_fixtures` 0.05 s, 0.63 s,
+    0.05 s; `corpse` 0.01 s, 0.83 s, 0.46 s; `attack_over_websocket`
+    0.25 s, 0.91 s, 0.81 s; `hostility_over_websocket` 0.06 s, 0.30 s,
+    0.20 s; `ellipsis` 0.16 s, 0.34 s, 0.30 s. What stays in `corpse`
+    and in the two server targets is the search of a seed, not the
+    walks: the character of these tests chases in a straight line and
+    stops at a wall, and the creature no longer comes to it from afar.
+    The search tries 206 seeds, 134 tokens and 30 tokens, against 1, 30
+    and 1 on `0e22d72`. `ellipsis` finds its first seeds as before; the
+    rest of its time was not measured. No test guards the count of
+    walks, as in amendment 12.

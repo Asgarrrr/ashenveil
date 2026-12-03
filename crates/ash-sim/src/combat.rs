@@ -126,9 +126,8 @@ pub(crate) fn attack(
 
 /// A11: what the attack of `attacker` that ended in `outcome` changes after
 /// its hit or its miss, in order: what a hit does to its target, then the
-/// memory of the harm and the change of disposition it causes. A target
-/// that dies of the attack remembers nothing and keeps its disposition. Any
-/// other outcome changes nothing more: a bump is no harm (C10).
+/// memory of the harm. A target that dies of the attack remembers nothing.
+/// Any other outcome changes nothing more: a bump is no harm (C10).
 pub(crate) fn struck(world: &World, attacker: EntityId, outcome: Outcome) -> Vec<Effect> {
     let (target, mut effects) = match outcome {
         Outcome::Hit(target) => (target, hit(world, target)),
@@ -139,39 +138,24 @@ pub(crate) fn struck(world: &World, attacker: EntityId, outcome: Outcome) -> Vec
         .iter()
         .any(|effect| matches!(effect, Effect::Remove { entity } if *entity == target));
     if !died {
-        effects.extend(harmed(world, attacker, target));
+        effects.push(harmed(world, attacker, target));
     }
     effects
 }
 
-/// C10 to C12, A4: what an attack of `attacker` on `target`, which lives
-/// on, leaves. `target` remembers the harm: the species of `attacker` and
-/// the time. From then on it regards that species as a threat. A creature
-/// neutral to the characters that a character harms turns hostile,
-/// perceived at the time of the attack. Any other harm changes no
-/// disposition, and a character has none (C37).
-fn harmed(world: &World, attacker: EntityId, target: EntityId) -> Vec<Effect> {
-    let species = world.species(attacker);
-    let mut effects = alloc::vec![Effect::Remember {
+/// C10 to C12: what an attack of `attacker` on `target`, which lives on,
+/// leaves. `target` remembers the harm: the species of `attacker` and the
+/// time. From then on it regards that species as a threat. No disposition
+/// changes at the attack: the intention of `target` changes at its next
+/// turn (C7).
+fn harmed(world: &World, attacker: EntityId, target: EntityId) -> Effect {
+    Effect::Remember {
         entity: target,
         memory: MemoryOfAHarm {
-            species,
+            species: world.species(attacker),
             time: world.clock(),
         },
-    }];
-    let neutral =
-        Perception::whole_map(world, attacker).disposition(target) == Some(Disposition::Neutral);
-    if species == Species::Character && neutral {
-        effects.push(Effect::Perceive(PerceivedChange {
-            time: world.clock(),
-            entity: target,
-            kind: ChangeKind::Disposition {
-                toward: attacker,
-                disposition: Disposition::Hostile,
-            },
-        }));
     }
-    effects
 }
 
 /// A6, A8 to A11: what a hit on `target` changes, in order. The target

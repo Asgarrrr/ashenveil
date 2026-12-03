@@ -37,8 +37,9 @@ use strike::strikes;
 /// hit or miss, the claim stands.
 const ANY_SEEDS: core::ops::Range<u64> = 0..32;
 
-/// The waits of the character, 50 each, in a run of the two creatures. They
-/// act at speed 2 and start 19 moves or more from the character.
+/// The waits of the character, 50 each, in a run of the two creatures. The
+/// neutral creature acts at speed 2, the being hostile by nature at speed 1
+/// (C34). Both start 19 moves or more from the character.
 const WAITS: usize = 10;
 
 fn at(x: u32, y: u32) -> TilePosition {
@@ -80,8 +81,9 @@ fn disposition(world: &World, viewer: EntityId, entity: EntityId) -> Option<Disp
 /// Two creatures in the hall, far from the character on the start tile: a
 /// neutral creature at (20, 2), created first, which holds `regard` toward
 /// the being hostile by nature, and a being hostile by nature east of it.
-/// Both at speed 2, so after the character's wait at zero, each acts at
-/// zero, the neutral one first (R8).
+/// The neutral creature acts at speed 2, the being hostile by nature at
+/// speed 1 (C34). After the character's wait at zero, each acts at zero,
+/// the neutral one first (R8).
 fn two_creatures(seed: u64, regard: Regard) -> (World, EntityId, EntityId) {
     let mut world = World::new(seed, Speed::new(1));
     let authored = Species::NeutralCreature
@@ -187,9 +189,10 @@ fn a_bumped_creature_does_not_strike_back() {
 
 /// The narrow passage at (7, 3) holds a neutral creature, with a wall on
 /// both of its sides. The hunter stands north of it and the second
-/// character south: of the creature's attacks, clockwise from the north,
-/// the one on the hunter comes first. The character every world starts
-/// with watches from the start tile.
+/// character south. The hunter is created first, so of the two candidates
+/// of the creature's target pick, in creation order, the hunter comes
+/// first. The character every world starts with watches from the start
+/// tile.
 fn passage(seed: u64) -> (World, [EntityId; 2], EntityId) {
     let mut world = World::new(seed, Speed::new(1));
     let character = Species::Character.parameters();
@@ -201,15 +204,16 @@ fn passage(seed: u64) -> (World, [EntityId; 2], EntityId) {
 }
 
 /// A precondition, not the claim: the first draw of `creature` for the
-/// purpose target designates the second of two attacks.
-fn the_pick_designates_the_second_attack(seed: u64, creature: EntityId) -> bool {
+/// purpose target designates the second of two candidates, in creation
+/// order.
+fn the_draw_targets_the_second_created(seed: u64, creature: EntityId) -> bool {
     draw::draw(seed, Purpose::Target, creature, 0) % 2 == 1
 }
 
 #[test]
 fn a_creature_that_a_character_strikes_regards_every_character_as_a_threat() {
     let (_, _, creature) = passage(0);
-    let seed = seed_where(|seed| the_pick_designates_the_second_attack(seed, creature));
+    let seed = seed_where(|seed| the_draw_targets_the_second_created(seed, creature));
     let (mut world, [hunter, second], creature) = passage(seed);
     let watcher = world.awaited();
 
@@ -220,7 +224,7 @@ fn a_creature_that_a_character_strikes_regards_every_character_as_a_threat() {
     assert_eq!(world.submit(Action::Attack(Direction::South)), Ok(()));
 
     // C11: it recognizes no individual. It strikes the second character,
-    // which never struck it, and every character perceives it hostile.
+    // which never struck it. C5: only its target perceives it hostile.
     let outcomes = outcomes_of(&world, creature);
     assert!(
         outcomes
@@ -228,10 +232,14 @@ fn a_creature_that_a_character_strikes_regards_every_character_as_a_threat() {
             .is_some_and(|&outcome| attacks(outcome, second)),
         "{outcomes:?}"
     );
-    for viewer in [watcher, hunter, second] {
+    for (viewer, expected) in [
+        (watcher, Disposition::Neutral),
+        (hunter, Disposition::Neutral),
+        (second, Disposition::Hostile),
+    ] {
         assert_eq!(
             disposition(&world, viewer, creature),
-            Some(Disposition::Hostile),
+            Some(expected),
             "{viewer:?}"
         );
     }

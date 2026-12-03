@@ -176,6 +176,12 @@ are saved, in the stores: a species and a time each (C11). The regard is
 derivable from the base regard and the memories, and the disposition from
 the regard (C5, C12). The speed and the healing time are now parameters.
 
+2026-12-03, spec 0005 S4: the intention of each entity is saved, in the
+stores: a drive, a target and the time it began, or none (C4). Only the
+choice of the entity writes it (C39, ADR 0007, clause 3). The disposition
+is now derivable from the intention, toward each character, and no longer
+from the regard (C5). The critical distance is a parameter (C24).
+
 - A test restores a world while it awaits a controller. The next offers
   and the order of perceived changes must match the original run (R19).
 - A new field must be classified before it merges. Any in-flight exchange

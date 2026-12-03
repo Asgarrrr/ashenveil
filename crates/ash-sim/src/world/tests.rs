@@ -4,6 +4,8 @@ use ash_core::draw;
 
 use super::*;
 use crate::combat::Condition;
+use crate::controller::Choice;
+use crate::drive::Drive;
 use crate::healing;
 use crate::perception::{Disposition, Outcome};
 use crate::regard::Regard;
@@ -86,7 +88,7 @@ fn apply_installs_every_index_a_handle_consumed_for_one_purpose() {
         });
         assert_eq!(
             Purpose::ALL.map(|purpose| world.draw_count(subject, purpose)),
-            [installed, 0, 0]
+            [installed, 0, 0, 0]
         );
     }
 }
@@ -499,7 +501,10 @@ fn assert_bump(mut world: World, mover: EntityId, direction: Direction, target: 
         &world,
         &perception,
         mover,
-        Action::Move(direction),
+        Choice {
+            action: Action::Move(direction),
+            intention: None,
+        },
         world.draws_of(mover),
     ) else {
         panic!("{controller:?}: the rules refuse the move");
@@ -545,7 +550,8 @@ fn the_move_of_a_creature_into_a_character_is_a_bump_whatever_its_disposition() 
         let mut world = World::new(0, Speed::new(1));
         let character = world.awaited();
         let east = TilePosition { x: 2, y: 1, z: 0 };
-        let creature = world.create_entity(species.parameters(), east, Controller::Simulation);
+        let parameters = species.parameters().with_speed(Speed::new(2));
+        let creature = world.create_entity(parameters, east, Controller::Simulation);
         assert_bump(world, creature, Direction::West, character);
     }
 }
@@ -558,7 +564,8 @@ fn the_move_of_a_creature_into_a_hostile_creature_is_a_bump_whatever_its_disposi
         let mut world = World::new(0, Speed::new(1));
         let at = |x| TilePosition { x, y: 1, z: 0 };
         let simulation = Controller::Simulation;
-        let mover = world.create_entity(species.parameters(), at(3), simulation);
+        let parameters = species.parameters().with_speed(Speed::new(2));
+        let mover = world.create_entity(parameters, at(3), simulation);
         let hostile = Species::BeingHostileByNature.parameters();
         let target = world.create_entity(hostile, at(4), simulation);
         assert_bump(world, mover, Direction::East, target);
@@ -616,11 +623,11 @@ fn heal_by_waiting(world: &mut World, entity: EntityId) {
 }
 
 /// H2: the healing time a creation names stays through a change of
-/// disposition, which writes the memory of a harm alone, and the waiting
-/// time adds up across it (H4). The creature waits at speed 2, 25 each
-/// (R6), so 40 waits make 1000. A guard: no code writes the parameters
-/// after the creation, so a harm changes no parameter, the healing time
-/// included (C39).
+/// disposition, which writes the memory of a harm and the intention, and
+/// the waiting time adds up across it (H4). The creature waits at speed 2,
+/// 25 each (R6), so 40 waits make 1000. A guard: no code writes the
+/// parameters after the creation, so a harm changes no parameter, the
+/// healing time included (C39).
 #[test]
 fn a_creature_keeps_its_healing_numbers_through_a_change_of_disposition() {
     let mut world = World::new(0, Speed::new(1));
@@ -642,6 +649,17 @@ fn a_creature_keeps_its_healing_numbers_through_a_change_of_disposition() {
         }],
         draws: None,
     });
+    world.apply(Effects {
+        in_order: alloc::vec![Effect::Intend {
+            entity: creature,
+            intention: Some(Intention {
+                drive: Drive::AnswerAThreat,
+                target: character,
+                began: world.clock(),
+            }),
+        }],
+        draws: None,
+    });
     assert_eq!(
         Perception::whole_map(&world, character).disposition(creature),
         Some(Disposition::Hostile)
@@ -658,10 +676,11 @@ fn a_creature_keeps_its_healing_numbers_through_a_change_of_disposition() {
     assert_eq!(world.waiting_time(creature), 0);
 }
 
-/// C10, C11, C6: past zero, at 50, the character strikes the neutral
-/// creature east of it. The creature remembers the harm by the species
-/// of the characters at 50, and the change of disposition is stamped
-/// 50, hit or miss.
+/// C10, C11: past zero, at 50, the character strikes the neutral creature
+/// east of it, created at 50. The creature remembers the harm by the
+/// species of the characters at 50, hit or miss. C6, C7: its change of
+/// disposition comes at its own turn, due at 50 after the strike, so it is
+/// stamped 50 too.
 #[test]
 fn a_harm_past_zero_is_remembered_and_perceived_at_the_time_of_the_strike() {
     let mut world = World::new(0, Speed::new(1));
@@ -1186,4 +1205,32 @@ fn an_entity_created_after_a_wait_is_due_at_the_clock_after_the_awaited_characte
     );
     assert_eq!(world.clock(), Time::new(100));
     assert_eq!(world.awaited(), character);
+}
+
+/// F6, spec 0005 S4: the intention is saved world state. Two worlds that
+/// differ by one intention alone differ.
+#[test]
+fn two_worlds_that_differ_by_one_intention_differ() {
+    let mut world = World::new(0, Speed::new(1));
+    let character = world.awaited();
+    let creature = world.create_entity(
+        Species::BeingHostileByNature.parameters(),
+        TilePosition { x: 20, y: 6, z: 0 },
+        Controller::Simulation,
+    );
+    let mut intending = world.clone();
+
+    intending.apply(Effects {
+        in_order: alloc::vec![Effect::Intend {
+            entity: creature,
+            intention: Some(Intention {
+                drive: Drive::AnswerAThreat,
+                target: character,
+                began: world.clock(),
+            }),
+        }],
+        draws: None,
+    });
+
+    assert_ne!(intending, world);
 }

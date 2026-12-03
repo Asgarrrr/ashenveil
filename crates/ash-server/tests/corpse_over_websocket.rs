@@ -2,15 +2,15 @@
 //! corpse, and the snapshot of a later connection holds it (D2, D4).
 //!
 //! The client plays the commands of the web fixture `death.json` on the
-//! near entry of the server: on the world of this token, the second of two
-//! strikes kills the hostile creature. A play of those commands on the
-//! simulation gives the tile of the death.
+//! near entry of the server, up to the lethal strike: on the world of this
+//! token, the second of two strikes kills the hostile creature. A play of
+//! those commands on the simulation gives the tile of the death.
 
 use ash_core::entity::EntityId;
 use ash_core::tile::TilePosition;
 use ash_protocol::message::{
-    Action, ClientMessage, Died, Direction, Disposition, PerceivedChange, PerceivedCorpse,
-    ResumeToken, ServerMessage, Snapshot,
+    Action, ClientMessage, Died, Direction, PerceivedChange, PerceivedCorpse, ResumeToken,
+    ServerMessage, Snapshot,
 };
 use ash_sim::perception::{self, ChangeKind};
 
@@ -34,11 +34,12 @@ mod token;
 #[path = "websocket/turn.rs"]
 mod turn;
 
-/// Two steps toward the hostile creature, then two strikes: both hit, and
-/// the second kills it.
-const COMMANDS: [Action; 4] = [
+/// Two steps toward the hostile creature, a wait while it comes next to
+/// the character, then two strikes: both hit, and the second kills it.
+const COMMANDS: [Action; 5] = [
     Action::Move(Direction::East),
     Action::Move(Direction::SouthEast),
+    Action::Wait,
     Action::Attack(Direction::SouthEast),
     Action::Attack(Direction::SouthEast),
 ];
@@ -98,13 +99,10 @@ fn the_snapshot_of_a_later_connection_holds_the_corpse_of_the_killed_creature() 
 
     let first = snapshot(receive(&mut socket));
     assert_eq!(first.corpses, []);
-    let hostile = first
-        .entities
-        .iter()
-        .find(|perceived| perceived.disposition == Some(Disposition::Hostile))
-        .map(|perceived| perceived.entity)
-        .expect("the world holds a hostile creature");
-    assert_eq!(hostile, killed);
+    // F2: the hostile creature is the second entity created. It starts
+    // neutral (C5), so its disposition does not name it.
+    let hostile = killed;
+    assert_eq!(first.entities[1].entity, hostile);
 
     let mut turn = receive(&mut socket);
     for action in COMMANDS {
