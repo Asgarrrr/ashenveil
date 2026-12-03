@@ -291,6 +291,7 @@ fn the_snapshot_of_a_character_holds_its_own_hit_points_and_the_condition_of_the
         at(4, 4),
         Controller::Player,
     );
+    let world = world.start();
     let own = PerceivedHealth::HitPoints {
         current: 10,
         max: 10,

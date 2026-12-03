@@ -95,7 +95,8 @@ pub struct World {
 /// entity (D6). So a world's setup and its command log are its whole replay
 /// input, and a creation during play does not compile (issue #40).
 ///
-/// It reads as its world (`Deref`). Its only write is `create_entity`.
+/// It exposes no `World`: a `&mut World` reached from it would let a
+/// command run before a creation. Its only write is `create_entity`.
 ///
 /// ```
 /// use ash_core::entity::Speed;
@@ -113,7 +114,11 @@ pub struct World {
 /// assert_eq!(world.submit(Action::Wait), Ok(()));
 /// ```
 ///
-/// The same lines with the creation after the first command:
+/// Each block below is the one above plus one line, which must not
+/// compile: stable rustdoc cannot pin an error code, so the compiling twin
+/// shows that the added line is the only error.
+///
+/// A creation after a command:
 ///
 /// ```compile_fail
 /// use ash_core::entity::Speed;
@@ -123,12 +128,32 @@ pub struct World {
 /// use ash_sim::species::Species;
 /// use ash_sim::world::Setup;
 ///
-/// let setup = Setup::new(0, Speed::new(1));
+/// let mut setup = Setup::new(0, Speed::new(1));
 /// let tile = TilePosition { x: 3, y: 1, z: 0 };
 /// let neutral = Species::NeutralCreature.parameters();
+/// setup.create_entity(neutral, tile, Controller::Simulation);
 /// let mut world = setup.start();
 /// assert_eq!(world.submit(Action::Wait), Ok(()));
 /// world.create_entity(neutral, tile, Controller::Simulation);
+/// ```
+///
+/// A command before the end of the setup:
+///
+/// ```compile_fail
+/// use ash_core::entity::Speed;
+/// use ash_core::tile::TilePosition;
+/// use ash_sim::action::Action;
+/// use ash_sim::controller::Controller;
+/// use ash_sim::species::Species;
+/// use ash_sim::world::Setup;
+///
+/// let mut setup = Setup::new(0, Speed::new(1));
+/// let tile = TilePosition { x: 3, y: 1, z: 0 };
+/// let neutral = Species::NeutralCreature.parameters();
+/// assert_eq!(setup.submit(Action::Wait), Ok(()));
+/// setup.create_entity(neutral, tile, Controller::Simulation);
+/// let mut world = setup.start();
+/// assert_eq!(world.submit(Action::Wait), Ok(()));
 /// ```
 #[derive(Debug)]
 pub struct Setup {
@@ -171,17 +196,19 @@ impl Setup {
         self.world.create_entity(parameters, position, controller)
     }
 
+    /// The character the world will await first (R8).
+    pub fn awaited(&self) -> EntityId {
+        self.world.awaited()
+    }
+
+    /// Where `entity`, which is embodied, stands.
+    pub fn position(&self, entity: EntityId) -> TilePosition {
+        self.world.position(entity)
+    }
+
     /// The world, ready for its first turn.
     pub fn start(self) -> World {
         self.world
-    }
-}
-
-impl core::ops::Deref for Setup {
-    type Target = World;
-
-    fn deref(&self) -> &World {
-        &self.world
     }
 }
 
