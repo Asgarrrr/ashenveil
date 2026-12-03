@@ -17,6 +17,7 @@
 use std::net::TcpListener;
 use std::thread;
 
+use ash_core::draw::Purpose;
 use ash_core::entity::EntityId;
 use ash_core::tile::{Direction, TilePosition};
 use ash_core::time::{ActionCost, Time};
@@ -321,39 +322,64 @@ fn a_turn_the_client_never_read_reaches_it_on_reconnect() {
     assert_eq!(receive(&mut socket), Some(expected_awaited(&replay)));
 }
 
-/// The entry `serve`, not a test entry: no test knows the seed of its
-/// worlds (issue #79), so every claim here holds on every seed. The world
-/// draws nothing before the first turn of the character, at 0, and nothing
-/// stands east of the start tile then.
+/// Issue #79, under the entry `serve`, which no other test runs: what a
+/// client perceives differs from what it predicts with the seed it derives
+/// from its token.
+///
+/// A false failure needs the secret seed to repeat every pick of the
+/// derived world. Each roam draw of the derived world picks among at least
+/// two actions, and each action is a different perceived act. Under a
+/// random key, Threefry draws as independent uniform values, so each pick
+/// repeats with a probability of at most 1/2 + 2^-64. After `ROAMS` roam
+/// draws, a false failure has a probability below 2^-39.
+///
+/// Every other claim holds on every seed. The greeting draws nothing. The
+/// character waits at most `MAX_WAITS` times, until 2000. The hostile
+/// creature starts 26 tiles away and moves for 100 at speed 1, so it
+/// strikes at 2500 at the earliest.
 #[test]
-fn the_entry_serve_keeps_a_world_whose_seed_no_test_knows_across_connections() {
+fn the_entry_serve_starts_no_world_a_client_derives_from_its_token() {
+    const ROAMS: u64 = 40;
+    /// The derived world of `token` draws `ROAMS` times in 23 waits. The
+    /// bound keeps a broken count from hanging the test.
+    const MAX_WAITS: u64 = 40;
     let listener = TcpListener::bind("127.0.0.1:0").expect("a free local port");
     let address = listener.local_addr().expect("a bound address");
     thread::spawn(move || ash_server::serve(listener));
     let token = ResumeToken(0x5eed);
-    let start = World::skeleton(0);
-    let character = start.awaited();
+    let mut derived = World::skeleton(ash_server::world_seed(token));
+    let character = derived.awaited();
+    let entities: Vec<_> = perception::snapshot(&derived, character)
+        .entities
+        .iter()
+        .map(|perceived| perceived.entity)
+        .collect();
+    let roams = |world: &World| {
+        entities
+            .iter()
+            .map(|&entity| world.draw_count(entity, Purpose::Roam))
+            .sum::<u64>()
+    };
+
     let mut socket = connect(address, token, 0);
-    assert_eq!(receive(&mut socket), Some(expected_snapshot(&start)));
-    assert_eq!(receive(&mut socket), Some(expected_awaited(&start)));
-
-    send(&mut socket, command(character, Action::Move(East)));
-    let (changes, awaited) = receive_turn(&mut socket);
-    assert_eq!(
-        changes.first(),
-        Some(&PerceivedChange {
-            time: Time::ZERO,
-            entity: character,
-            kind: ChangeKind::Act(Outcome::Stepped(East)),
-        })
+    assert_eq!(receive(&mut socket), Some(expected_snapshot(&derived)));
+    assert_eq!(receive(&mut socket), Some(expected_awaited(&derived)));
+    let mut perceived = Vec::new();
+    let mut waits = 0;
+    while roams(&derived) < ROAMS {
+        assert!(waits < MAX_WAITS, "the derived world stopped roaming");
+        send(&mut socket, command(character, Action::Wait));
+        let (changes, awaited) = receive_turn(&mut socket);
+        assert!(
+            matches!(awaited, Some(ServerMessage::Awaited { entity, .. }) if entity == character),
+            "expected the next turn of the character, got {awaited:?}"
+        );
+        perceived.extend(changes);
+        assert_eq!(derived.submit(action::to_sim(Action::Wait)), Ok(()));
+        waits += 1;
+    }
+    assert!(
+        perceived != wire_changes(&derived),
+        "the client predicts its world from its token"
     );
-
-    // R19: the token finds the same world, not a new one.
-    drop(socket);
-    let received = u64::try_from(changes.len()).expect("a small count");
-    let mut socket = connect(address, token, received);
-    let snapshot = receive(&mut socket);
-    let (_, entry) = snapshot_parts(&snapshot, character);
-    assert_eq!(entry.map(|perceived| perceived.position), Some(at(2, 1)));
-    assert_eq!(receive(&mut socket), awaited);
 }

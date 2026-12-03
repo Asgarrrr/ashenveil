@@ -55,23 +55,27 @@ fn a_quarantined_world_stays_registered_and_replays_from_its_seed_and_log() {
     assert_eq!(replay, world);
 }
 
+/// The world `registry` starts for `token`. A world at its creation differs
+/// from another only by its seed. Compare two with `assert!`, never with
+/// `assert_ne!`: the `Debug` of a world prints its seed.
+fn created(registry: &Registry, token: ResumeToken) -> World {
+    let Ok(world) = registry
+        .world(token)
+        .run(|controlled| controlled.world.clone())
+    else {
+        panic!("a new world is in quarantine");
+    };
+    world
+}
+
 /// Issue #79, ADR 0006, clause 5: a client knows its token, so a seed that
-/// derives from the token gives it every draw of its world in advance. A
-/// world at its creation differs from another only by its seed. The claim
-/// holds on every token, so the token is a literal.
+/// derives from the token gives it every draw of its world in advance. The
+/// claim holds on every token, so the token is a literal.
 #[test]
 fn no_client_derives_the_seed_of_its_world_from_its_token() {
     let token = ResumeToken(7);
-    let [first, second] = [Registry::default(), Registry::default()].map(|registry| {
-        let Ok(world) = registry
-            .world(token)
-            .run(|controlled| controlled.world.clone())
-        else {
-            panic!("a new world is in quarantine");
-        };
-        world
-    });
-    // `assert!`, not `assert_ne!`: the `Debug` of a world prints its map.
+    let [first, second] =
+        [Registry::default(), Registry::default()].map(|registry| created(&registry, token));
     // The derivation that the test entries keep: a client computes it.
     assert!(
         first != World::skeleton(world_seed(token)),
@@ -79,6 +83,16 @@ fn no_client_derives_the_seed_of_its_world_from_its_token() {
     );
     // Any function of the token gives both registries one seed.
     assert!(first != second, "the seed is a function of the token");
+}
+
+/// Spec 0001, S7: each world gets its own seed, so worlds differ. A seed
+/// drawn once per registry would give every world of a server the same
+/// draws. The claim holds on every token, so the tokens are literals.
+#[test]
+fn each_world_of_a_registry_starts_from_its_own_seed() {
+    let registry = Registry::default();
+    let [one, two] = [ResumeToken(1), ResumeToken(2)].map(|token| created(&registry, token));
+    assert!(one != two, "two worlds of one registry share a seed");
 }
 
 /// The claim holds on every seed, so the tokens are literals.

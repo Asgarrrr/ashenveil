@@ -40,12 +40,16 @@ enum Seeds {
 impl Seeds {
     fn seed(self, token: ResumeToken) -> u64 {
         match self {
-            // Std keys `RandomState` from the secure randomness of the host,
-            // and the keyed hash of nothing hides the key. Std promises
-            // neither: its keys are "best-effort" and its algorithm is "not
-            // specified". Recheck both at each toolchain bump, and move to
-            // `std::random` once it is stable (rust-lang/rust#130703). A
-            // crate of randomness would be a new dependency.
+            // Three assumptions, which std does not promise: its keys are
+            // "best-effort" and its algorithm "not specified". Std draws the
+            // keys of `RandomState` from the secure randomness of the host
+            // once per thread, then adds one to a key at each `new`. Each
+            // connection runs on its own thread and starts at most one
+            // world, so no two seeds share the keys of a thread. The keyed
+            // hash of nothing hides its keys. Recheck the three at each
+            // toolchain bump, and move to `std::random` once it is stable
+            // (rust-lang/rust#130703). A crate of randomness would be a new
+            // dependency.
             Self::Secret => RandomState::new().hash_one(()),
             Self::OfToken => world_seed(token),
         }
