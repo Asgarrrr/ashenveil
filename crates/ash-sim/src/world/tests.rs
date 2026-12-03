@@ -4,6 +4,7 @@ use ash_core::draw;
 
 use super::*;
 use crate::combat::Condition;
+use crate::controller::Choice;
 use crate::healing;
 use crate::perception::{Disposition, Outcome};
 use crate::regard::Regard;
@@ -499,7 +500,10 @@ fn assert_bump(mut world: World, mover: EntityId, direction: Direction, target: 
         &world,
         &perception,
         mover,
-        Action::Move(direction),
+        Choice {
+            action: Action::Move(direction),
+            intention: None,
+        },
         world.draws_of(mover),
     ) else {
         panic!("{controller:?}: the rules refuse the move");

@@ -18,6 +18,7 @@ pub mod death;
 mod drive;
 mod effect;
 mod healing;
+mod intention;
 mod map;
 mod own_state;
 pub mod perception;

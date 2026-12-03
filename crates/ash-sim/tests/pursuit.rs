@@ -378,7 +378,8 @@ fn a_struck_neutral_creature_turns_hostile_and_strikes_at_its_next_turn_and_neut
 
         // At zero the watcher waits and the character strikes. The creature
         // acts at zero and 50; the character steps back west at 100, then
-        // the watcher waits and the creature acts at 100.
+        // the watcher waits and the creature acts at 100. A roam that waits
+        // at 100 lets it act again at 125, which the claim does not read.
         assert_eq!(world.submit(Action::Wait), Ok(()));
         let seen = changes_of(&world, character).len();
         assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
@@ -388,7 +389,7 @@ fn a_struck_neutral_creature_turns_hostile_and_strikes_at_its_next_turn_and_neut
         assert_eq!(world.submit(Action::Wait), Ok(()));
 
         let outcomes = outcomes_of(&world, creature);
-        assert_eq!(outcomes.len(), 3, "seed {seed}: {outcomes:?}");
+        assert!(outcomes.len() >= 3, "seed {seed}: {outcomes:?}");
         let (first, second, roam) = (outcomes[0], outcomes[1], outcomes[2]);
         let own = outcomes_of(&world, character)[0];
         assert!(attacks(own, creature), "seed {seed}: {own:?}");
@@ -434,12 +435,24 @@ fn a_struck_neutral_creature_turns_hostile_and_strikes_at_its_next_turn_and_neut
             turned(100, creature, character, Disposition::Neutral),
             change(100, creature, ChangeKind::Act(roam)),
         ]);
+        let changes = changes_of(&world, character);
         assert_eq!(
-            changes_of(&world, character)[seen..],
+            changes[seen..changes.len().min(seen + expected.len())],
             expected,
             "seed {seed}"
         );
-        assert_eq!(world.draw_count(creature, Purpose::Roam), 1, "seed {seed}");
+        // Each of its later turns roams or strikes: none steps.
+        let roams = outcomes[2..]
+            .iter()
+            .filter(|&&outcome| !attacks(outcome, character))
+            .count();
+        assert!(!attacks(roam, character), "seed {seed}: {roam:?}");
+        assert_eq!(
+            world.draw_count(creature, Purpose::Roam),
+            u64::try_from(roams).expect("a count"),
+            "seed {seed}"
+        );
+        assert_eq!(world.draw_count(creature, Purpose::Step), 0, "seed {seed}");
     }
 }
 

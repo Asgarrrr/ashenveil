@@ -3,6 +3,7 @@ use ash_core::tile::TilePosition;
 
 use super::*;
 use crate::action::{self, Action};
+use crate::controller::Choice;
 use crate::controller::Controller;
 
 /// A7. The numbers are the design's: a changed one must fail here.
@@ -128,7 +129,10 @@ fn the_resolution_of_a_hit_across_a_threshold_returns_the_condition_change() {
         &world,
         &perception,
         attacker,
-        Action::Attack(Direction::East),
+        Choice {
+            action: Action::Attack(Direction::East),
+            intention: None,
+        },
         draws,
     ) else {
         panic!("the rules refuse the attack");

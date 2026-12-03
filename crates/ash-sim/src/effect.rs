@@ -11,6 +11,7 @@ use ash_core::time::Time;
 use crate::combat::Health;
 use crate::controller::Controller;
 use crate::death::Corpse;
+use crate::intention::Intention;
 use crate::perception::PerceivedChange;
 use crate::regard::MemoryOfAHarm;
 use crate::species::Parameters;
@@ -50,6 +51,12 @@ pub(crate) enum Effect {
     Remember {
         entity: EntityId,
         memory: MemoryOfAHarm,
+    },
+    /// The choice of `entity` leaves it this intention, or none (C4, ADR
+    /// 0007, clause 3). Never written by a rule of its own (C39).
+    Intend {
+        entity: EntityId,
+        intention: Option<Intention>,
     },
     /// A death leaves this corpse, after every corpse of an earlier death
     /// (D2). No effect removes or moves a corpse.

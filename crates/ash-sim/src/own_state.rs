@@ -2,23 +2,31 @@
 //! that apply to it (C39, ADR 0007).
 
 use crate::drive::Drive;
+use crate::intention::{Distance, Intention};
 use crate::regard::{self, MemoryOfAHarm, Regard};
 use crate::species::{Parameters, Species};
 
 /// ADR 0007, clause 1: the closed, read-only view of one entity that its
 /// controller reads. It holds no world and no id, so it gives no access by
-/// entity id (clause 2). No choice writes any of its fields yet (clause 3).
+/// entity id (clause 2). The choice writes the intention alone (clause 3).
 pub(crate) struct OwnState<'e> {
     parameters: &'e Parameters,
     memories: &'e [MemoryOfAHarm],
+    intention: Option<Intention>,
 }
 
 impl<'e> OwnState<'e> {
-    /// The view of the entity with `parameters`, which holds `memories`.
-    pub(crate) fn new(parameters: &'e Parameters, memories: &'e [MemoryOfAHarm]) -> Self {
+    /// The view of the entity with `parameters`, which holds `memories` and
+    /// `intention`.
+    pub(crate) fn new(
+        parameters: &'e Parameters,
+        memories: &'e [MemoryOfAHarm],
+        intention: Option<Intention>,
+    ) -> Self {
         Self {
             parameters,
             memories,
+            intention,
         }
     }
 
@@ -34,6 +42,17 @@ impl<'e> OwnState<'e> {
             self.parameters.base_regard(species),
             self.memory_of_a_harm(species),
         )
+    }
+
+    /// C24: the critical distance of the entity. `None` for a character: it
+    /// holds none (C37).
+    pub(crate) fn critical_distance(&self) -> Option<Distance> {
+        self.parameters.critical_distance
+    }
+
+    /// C4: the intention the entity holds, written by its last choice.
+    pub(crate) fn intention(&self) -> Option<Intention> {
+        self.intention
     }
 
     /// C11: the memory of a harm by `species`, when the entity holds one.

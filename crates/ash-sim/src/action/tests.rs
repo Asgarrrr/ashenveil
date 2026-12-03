@@ -1,6 +1,7 @@
 use ash_core::tile::TilePosition;
 
 use super::*;
+use crate::controller::Choice;
 use crate::controller::Controller;
 use crate::species::Species;
 
@@ -18,7 +19,10 @@ fn an_entity_out_of_its_turn_crashes() {
         &world,
         &perception,
         other,
-        Action::Wait,
+        Choice {
+            action: Action::Wait,
+            intention: None,
+        },
         world.draws_of(other),
     );
 }

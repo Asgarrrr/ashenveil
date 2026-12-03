@@ -4,6 +4,7 @@
 use ash_core::draw::Draws;
 
 use crate::action::{Action, Offer};
+use crate::intention::Intention;
 use crate::own_state::OwnState;
 use crate::perception::Perception;
 
@@ -17,8 +18,17 @@ pub enum Controller {
     Simulation,
 }
 
+/// ADR 0007, clause 3: a choice is an action, with the new value of the
+/// field a choice writes: the intention (C4, C39). It names no entity to
+/// write: the rule that resolves it writes to the entity that chose.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Choice {
+    pub(crate) action: Action,
+    pub(crate) intention: Option<Intention>,
+}
+
 /// C1, C21: the choice of the simulation for the entity that `perception`
-/// names as its viewer: the action of its highest-ranked active drive. It
+/// names as its viewer: the choice of its highest-ranked active drive. It
 /// reads the perception, the own state and the offers of that entity, and
 /// draws from its handle (ADR 0006, ADR 0007). The roam is always active,
 /// so a ranking without it crashes through `invariant!`.
@@ -27,13 +37,13 @@ pub(crate) fn choose(
     own_state: &OwnState<'_>,
     draws: &mut Draws,
     offers: &[Offer],
-) -> Action {
+) -> Choice {
     let chosen = own_state
         .drives()
         .iter()
         .find_map(|drive| drive.chosen(perception, own_state, draws, offers));
     match chosen {
-        Some(action) => action,
+        Some(choice) => choice,
         None => ash_core::invariant!("no drive of {:?} is active", perception.viewer()),
     }
 }
