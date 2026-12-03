@@ -14,12 +14,16 @@ const SIM_SRC: &str = "crates/ash-sim/src";
 /// The world itself names `World`; every other module of the crate is in
 /// reach of a rule, or may become so.
 const WORLD: &str = "crates/ash-sim/src/world.rs";
+/// In a child of `world`, `super::*` brings `World` into scope unnamed.
+const WORLD_CHILDREN: &str = "crates/ash-sim/src/world";
 const STORE: &str = "crates/ash-sim/src/world/store.rs";
+const STORE_CHILDREN: &str = "crates/ash-sim/src/world/store";
 const DRAWS: &str = "crates/ash-sim/src/world/draws.rs";
 
 /// What the world holds outside its store (ADR 0008, clause 2). The command
-/// log is a list of `Action`, so a log under another name is refused too. A
-/// later saved field that needs one of these names amends this list.
+/// log is a list of `Action`, and a `Choice` or an `Offer` holds one, so a
+/// log under another name or type is refused too. A later saved field that
+/// needs one of these names amends this list.
 const NOT_IN_THE_STORE: &[&str] = &[
     "Seed",
     "seed",
@@ -30,6 +34,8 @@ const NOT_IN_THE_STORE: &[&str] = &[
     "ChangeCount",
     "command_log",
     "Action",
+    "Choice",
+    "Offer",
 ];
 
 pub fn check(root: &Path) -> io::Result<Vec<Violation>> {
@@ -45,16 +51,32 @@ pub fn check(root: &Path) -> io::Result<Vec<Violation>> {
         }));
     };
     for file in rust_files(&root.join(SIM_SRC))? {
-        let exempt = file.file_name().is_some_and(|name| name == "tests.rs")
-            || relative(root, &file) == Path::new(WORLD);
-        if !exempt {
-            report(&file, world_problems(&code_of(root, &file)?));
+        let path = relative(root, &file);
+        if is_tests(&file) || path == Path::new(WORLD) {
+            continue;
         }
+        let code = code_of(root, &file)?;
+        let mut problems = world_problems(&code);
+        if path.starts_with(WORLD_CHILDREN) && imports_all_of(&code, "super") {
+            problems.push(
+                "imports `super::*` in a child of `world`, which brings `World` into scope \
+                 (ADR 0008, clause 4); import each item by name"
+                    .into(),
+            );
+        }
+        report(&file, problems);
     }
     // No existence check: a missing source, store or handle file fails the
     // label `files` with an I/O error that names it; it escapes no rule.
-    let store = root.join(STORE);
-    report(&store, store_problems(&code_of(root, &store)?));
+    let mut store_files = vec![root.join(STORE)];
+    store_files.extend(
+        rust_files(&root.join(STORE_CHILDREN))?
+            .into_iter()
+            .filter(|file| !is_tests(file)),
+    );
+    for file in store_files {
+        report(&file, store_problems(&code_of(root, &file)?));
+    }
     let draws = root.join(DRAWS);
     report(&draws, draw_problems(&code_of(root, &draws)?));
     Ok(violations)
@@ -80,7 +102,7 @@ fn world_problems(code: &str) -> Vec<String> {
 }
 
 fn store_problems(code: &str) -> Vec<String> {
-    let mut problems: Vec<String> = NOT_IN_THE_STORE
+    NOT_IN_THE_STORE
         .iter()
         .filter(|name| names(code, name))
         .map(|name| {
@@ -89,15 +111,7 @@ fn store_problems(code: &str) -> Vec<String> {
                  a saved field that needs this name amends the list of spec 0006 S3"
             )
         })
-        .collect();
-    if imports_all_of(code, "super") {
-        problems.push(
-            "imports `super::*`: the store holds nothing of the world (ADR 0008, clause 4); \
-             import each item by name"
-                .into(),
-        );
-    }
-    problems
+        .collect()
 }
 
 /// `Draws::next` consumes the index of the one draw it makes. Another call
@@ -136,6 +150,10 @@ fn rust_files(dir: &Path) -> io::Result<Vec<PathBuf>> {
     }
     files.sort();
     Ok(files)
+}
+
+fn is_tests(file: &Path) -> bool {
+    file.file_name().is_some_and(|name| name == "tests.rs")
 }
 
 fn code_of(root: &Path, path: &Path) -> io::Result<String> {
