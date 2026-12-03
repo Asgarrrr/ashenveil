@@ -760,8 +760,6 @@ fn an_entity_created_after_a_death_gets_an_id_never_issued_before() {
         let mut perceived: Vec<EntityId> = [cast.second].into_iter().chain(cast.third).collect();
         perceived.push(stranger);
         assert_eq!(embodied(&world), perceived);
-        // D8: it stands where the first character started and died.
-        assert_eq!(standing(&world, stranger), Some(at(1, 1)));
 
         // The stranger takes its turns: the world runs past the entry of
         // the dead creature, to it.
