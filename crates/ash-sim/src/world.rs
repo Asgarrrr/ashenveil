@@ -71,6 +71,23 @@ enum Lookup {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ChangeCount(usize);
 
+/// The seed of a world (ADR 0006). Private to the world and its children:
+/// no rule names it or reads its value.
+///
+/// Its equality stays: two worlds of different seeds differ, and a replay
+/// equals its world only from the same seed. No `Hash`, `Ord` or `Display`:
+/// each would hand the value to code that holds a world.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Seed(u64);
+
+/// No value: a rule holds `&World` and can print it, and every derived
+/// `Debug` that holds a world prints this (ADR 0006, clause 5).
+impl core::fmt::Debug for Seed {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_tuple("Seed").finish_non_exhaustive()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct World {
     map: Map,
@@ -83,7 +100,7 @@ pub struct World {
     scheduler: Scheduler,
     /// F6, ADR 0006: every draw of this world derives from it. No rule and
     /// no controller reads it: they receive a handle (`draws_of`).
-    seed: u64,
+    seed: Seed,
     /// F6, ADR 0006, clause 3: the count of draws each subject consumed for
     /// each purpose, its next index. A purpose a subject never drew for has
     /// no entry: its count is zero.
@@ -180,7 +197,7 @@ impl Setup {
                 ids: EntityIds::default(),
                 entities: Vec::new(),
                 scheduler: Scheduler::default(),
-                seed,
+                seed: Seed(seed),
                 draw_counts: Vec::new(),
                 corpses: Vec::new(),
                 strangers: Vec::new(),
@@ -470,7 +487,7 @@ impl World {
     /// clause 5). Private: a rule holds the world, and a second handle of
     /// its own subject would let it read a draw before it consumes it.
     fn draws_of(&self, subject: EntityId) -> Draws {
-        Draws::new(self.seed, subject, |purpose| {
+        Draws::new(self.seed.0, subject, |purpose| {
             self.draw_count(subject, purpose)
         })
     }
