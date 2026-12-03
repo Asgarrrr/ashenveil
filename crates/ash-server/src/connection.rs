@@ -54,7 +54,9 @@ fn control(
 ) -> End {
     let greeting = hosted.run(|controlled| {
         controlled.take(controller);
-        report(&controlled.world, hosted.character, received, None)
+        let world = &controlled.world;
+        let changes = perception::changes_since(world, hosted.character, received);
+        report(world, hosted.character, changes, None)
     });
     let Ok(greeting) = greeting else {
         return End::Quarantined;
@@ -88,18 +90,19 @@ fn control(
 }
 
 /// The one rule of a greeting and of a reply, for the controller of
-/// `first`: its changes after the first `seen` (R17, D11), then the
-/// snapshot of the character it drives now, unless it already drove it
-/// (`drove`) (R16), then that character's pending turn (R9). During an
-/// ellipsis that character is dead: the changes come alone (D17).
+/// `character`, a character it drove: its `changes` it does not hold yet
+/// (R17, D11), then the snapshot of the character it drives now, unless
+/// it already drove it (`drove`) (R16), then that character's pending turn
+/// (R9). During an ellipsis that character is dead: the changes come alone
+/// (D17).
 fn report(
     world: &World,
-    first: EntityId,
-    seen: usize,
+    character: EntityId,
+    changes: impl Iterator<Item = ServerMessage>,
     drove: Option<EntityId>,
 ) -> Vec<ServerMessage> {
-    let driven = perception::driven(world, first);
-    let mut report: Vec<_> = perception::changes_since(world, first, seen).collect();
+    let driven = perception::driven(world, character);
+    let mut report: Vec<_> = changes.collect();
     if !world.is_embodied(driven) {
         return report;
     }
@@ -126,7 +129,10 @@ fn step(
     if entity != driven || world.awaited() != driven {
         return vec![ServerMessage::Refused];
     }
-    let seen = perception::changes_since(world, hosted.character, 0).count();
+    // R17: the reply holds the changes after this count alone. Reading
+    // only those keeps the cost of a command to what it changed, never to
+    // the whole history of the world.
+    let earlier = world.change_count();
     if world.submit(action::to_sim(action)).is_err() {
         return vec![ServerMessage::Refused];
     }
@@ -136,7 +142,8 @@ fn step(
     if let Some(striker) = hosted.striker {
         registry::strike(world, striker);
     }
-    report(world, hosted.character, seen, Some(driven))
+    let changes = perception::changes_after(world, driven, earlier);
+    report(world, driven, changes, Some(driven))
 }
 
 /// Sends `message`, then closes the WebSocket. It writes through a new

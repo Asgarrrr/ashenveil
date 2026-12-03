@@ -436,6 +436,17 @@ fn the_changes_of_an_id_the_world_never_issued_crash_as_never_issued() {
     let _ = world.perceived_changes_of(EntityId::new(1));
 }
 
+/// A count past every change of the world was never a count of this
+/// world: it crashes, never comes back as no change.
+#[test]
+#[should_panic(expected = "this world holds fewer than 1 changes")]
+fn the_changes_after_a_count_past_every_change_crash() {
+    let world = World::new(0, Speed::new(1));
+    let character = world.awaited();
+    assert_eq!(world.perceived_changes, []);
+    let _ = world.perceived_changes_of_after(character, ChangeCount(1));
+}
+
 /// F3: a write names which of the two failures it met.
 #[test]
 #[should_panic(expected = "this world never issued")]
@@ -1122,6 +1133,89 @@ fn the_ellipsis_lasts_10_000_whatever_the_numbers_of_the_dead_character() {
     );
 }
 
+/// D5, D11, issue #61: the changes of a character after a count read
+/// none of the changes before it. Each earlier change is rewritten as an
+/// arrival or a death of the character asked about, which a search from
+/// the start of the list would take for its own: the answer stays. The
+/// counts stand before the death of the victim and after it; the
+/// stranger dies before its first turn (D1).
+#[test]
+fn the_changes_after_a_count_read_none_of_the_earlier_changes() {
+    let mut world = World::new(0, Speed::new(1));
+    let striker = world.awaited();
+    let east = TilePosition { x: 2, y: 1, z: 0 };
+    let dying = Health {
+        current: 1,
+        max: 10,
+    };
+    let victim = create(
+        &mut world,
+        Species::Character.parameters(),
+        east,
+        Controller::Player,
+        dying,
+    );
+    for _ in 0..4 {
+        assert_eq!(world.submit(Action::Wait), Ok(()));
+    }
+    assert_eq!(world.awaited(), striker);
+    let before_the_death = world.change_count();
+    strike_to_death_at_zero(&mut world, victim);
+    let after_the_death = world.change_count();
+    let arrived_and_awaited = |world: &World| {
+        world
+            .stranger_of(victim)
+            .is_some_and(|stranger| world.awaited() == stranger)
+    };
+    wait_until(&mut world, arrived_and_awaited);
+    let stranger = world.awaited();
+    world.apply(Effects {
+        in_order: death::effects(&world, stranger),
+        draws: None,
+    });
+
+    let of = |world: &World, character, earlier| {
+        world
+            .perceived_changes_of_after(character, earlier)
+            .collect::<Vec<_>>()
+    };
+    let ended = |changes: &[PerceivedChange], character| {
+        changes.last().map(|change| (change.entity, change.kind))
+            == Some((character, ChangeKind::Death))
+    };
+    let victim_lived = of(&world, victim, before_the_death);
+    assert!(ended(&victim_lived, victim), "{victim_lived:?}");
+    assert_eq!(of(&world, victim, after_the_death), []);
+    let stranger_lived = of(&world, stranger, before_the_death);
+    assert!(
+        matches!(stranger_lived.first(), Some(change) if change.kind == ChangeKind::Arrival(east))
+            && ended(&stranger_lived, stranger),
+        "{stranger_lived:?}"
+    );
+    for earlier in [before_the_death, after_the_death] {
+        assert_ne!(earlier, ChangeCount(0));
+        for character in [striker, victim, stranger] {
+            let mut rewritten = world.clone();
+            for (index, change) in rewritten.perceived_changes[..earlier.0]
+                .iter_mut()
+                .enumerate()
+            {
+                change.entity = character;
+                change.kind = if index % 2 == 0 {
+                    ChangeKind::Arrival(east)
+                } else {
+                    ChangeKind::Death
+                };
+            }
+            assert_eq!(
+                of(&rewritten, character, earlier),
+                of(&world, character, earlier),
+                "{character:?} after {earlier:?}"
+            );
+        }
+    }
+}
+
 /// With no character embodied and no arrival pending, no entry would
 /// ever stop the clock. The check comes before any entry runs: it fires
 /// here before the dropped entry of the character empties the
@@ -1162,6 +1256,28 @@ fn with_no_character_embodied_a_pending_arrival_brings_the_stranger() {
     assert!(stranger.is_some(), "no stranger arrived");
     assert_eq!(world.awaited(), stranger.expect("asserted above"));
     assert_eq!(world.clock(), Time::new(10_000));
+}
+
+/// F2: after a removal, each creation issues an id never issued before. A
+/// count of the embodied entities would give the id of the removed one.
+#[test]
+fn two_entities_created_after_a_removal_get_ids_never_issued_before() {
+    let mut world = World::new(0, Speed::new(1));
+    let neutral = Species::NeutralCreature.parameters();
+    let at = |x| TilePosition { x, y: 1, z: 0 };
+    let removed = world.create_entity(neutral, at(3), Controller::Simulation);
+    world.apply(Effects {
+        in_order: alloc::vec![Effect::Remove { entity: removed }],
+        draws: None,
+    });
+
+    let first = world.create_entity(neutral, at(3), Controller::Simulation);
+    let second = world.create_entity(neutral, at(4), Controller::Simulation);
+
+    let issued = [world.awaited(), removed, first, second];
+    for (index, id) in issued.iter().enumerate() {
+        assert!(!issued[..index].contains(id), "{id:?} twice in {issued:?}");
+    }
 }
 
 /// R8: an entity created after time zero is due now, at the time of

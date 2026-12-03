@@ -27,7 +27,7 @@ use ash_sim::perception::{
     self, ChangeKind, Disposition, Outcome, PerceivedChange, PerceivedHealth, Turn,
 };
 use ash_sim::species::Species;
-use ash_sim::world::World;
+use ash_sim::world::{Setup, World};
 
 #[path = "draw/seed.rs"]
 mod seed;
@@ -59,7 +59,7 @@ impl Pair {
     }
 
     fn on(seed: u64) -> Self {
-        let mut world = World::new(seed, Speed::new(1));
+        let mut world = Setup::new(seed, Speed::new(1));
         let first = world.awaited();
         let second = world.create_entity(
             Species::Character.parameters(),
@@ -67,7 +67,7 @@ impl Pair {
             Controller::Player,
         );
         Self {
-            world,
+            world: world.start(),
             first,
             second,
         }
@@ -336,14 +336,14 @@ const MOST_TURNS: usize = 500;
 /// The character on the start tile, and a neutral creature at speed 2 east
 /// of it: a wait costs it 25 (R6).
 fn creature_world(seed: u64) -> (World, EntityId, EntityId) {
-    let mut world = World::new(seed, Speed::new(1));
+    let mut world = Setup::new(seed, Speed::new(1));
     let character = world.awaited();
     let creature = world.create_entity(
         Species::NeutralCreature.parameters(),
         EAST_OF_START,
         Controller::Simulation,
     );
-    (world, character, creature)
+    (world.start(), character, creature)
 }
 
 /// The waits of `creature` among `changes`, in order.

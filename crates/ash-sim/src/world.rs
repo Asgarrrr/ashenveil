@@ -64,6 +64,13 @@ enum Lookup {
     NotEmbodied,
 }
 
+/// R17: how many changes one world held at one moment, as that world
+/// issued it (`World::change_count`). The changes after it are those that
+/// happened since. Never a count of the changes one character perceives,
+/// such as the count of `Hello`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ChangeCount(usize);
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct World {
     map: Map,
@@ -93,25 +100,132 @@ pub struct World {
     command_log: Vec<Action>,
 }
 
-impl World {
+/// A world before its first command: the only time an entity can be
+/// created from outside the rules. During play, only the rules create an
+/// entity (D6). So a world's setup and its command log are its whole replay
+/// input, and a creation during play does not compile (issue #40).
+///
+/// It exposes no `World`: a `&mut World` reached from it would let a
+/// command run before a creation. Its only write is `create_entity`.
+///
+/// ```
+/// use ash_core::entity::Speed;
+/// use ash_core::tile::TilePosition;
+/// use ash_sim::action::Action;
+/// use ash_sim::controller::Controller;
+/// use ash_sim::species::Species;
+/// use ash_sim::world::Setup;
+///
+/// let mut setup = Setup::new(0, Speed::new(1));
+/// let tile = TilePosition { x: 3, y: 1, z: 0 };
+/// let neutral = Species::NeutralCreature.parameters();
+/// setup.create_entity(neutral, tile, Controller::Simulation);
+/// let mut world = setup.start();
+/// assert_eq!(world.submit(Action::Wait), Ok(()));
+/// ```
+///
+/// Each block below is the one above plus one line, which must not
+/// compile: stable rustdoc cannot pin an error code, so the compiling twin
+/// shows that the added line is the only error.
+///
+/// A creation after a command:
+///
+/// ```compile_fail
+/// use ash_core::entity::Speed;
+/// use ash_core::tile::TilePosition;
+/// use ash_sim::action::Action;
+/// use ash_sim::controller::Controller;
+/// use ash_sim::species::Species;
+/// use ash_sim::world::Setup;
+///
+/// let mut setup = Setup::new(0, Speed::new(1));
+/// let tile = TilePosition { x: 3, y: 1, z: 0 };
+/// let neutral = Species::NeutralCreature.parameters();
+/// setup.create_entity(neutral, tile, Controller::Simulation);
+/// let mut world = setup.start();
+/// assert_eq!(world.submit(Action::Wait), Ok(()));
+/// world.create_entity(neutral, tile, Controller::Simulation);
+/// ```
+///
+/// A command before the end of the setup:
+///
+/// ```compile_fail
+/// use ash_core::entity::Speed;
+/// use ash_core::tile::TilePosition;
+/// use ash_sim::action::Action;
+/// use ash_sim::controller::Controller;
+/// use ash_sim::species::Species;
+/// use ash_sim::world::Setup;
+///
+/// let mut setup = Setup::new(0, Speed::new(1));
+/// let tile = TilePosition { x: 3, y: 1, z: 0 };
+/// let neutral = Species::NeutralCreature.parameters();
+/// assert_eq!(setup.submit(Action::Wait), Ok(()));
+/// setup.create_entity(neutral, tile, Controller::Simulation);
+/// let mut world = setup.start();
+/// assert_eq!(world.submit(Action::Wait), Ok(()));
+/// ```
+#[derive(Debug)]
+pub struct Setup {
+    world: World,
+}
+
+impl Setup {
     /// The fixed map holding one character, due at time zero. A player
     /// connection controls it, so the world awaits it at once (R2).
     pub fn new(seed: u64, character_speed: Speed) -> Self {
-        let mut world = Self {
-            map: Map::skeleton(),
-            ids: EntityIds::default(),
-            entities: Vec::new(),
-            scheduler: Scheduler::default(),
-            seed,
-            draw_counts: Vec::new(),
-            corpses: Vec::new(),
-            strangers: Vec::new(),
-            perceived_changes: Vec::new(),
-            command_log: Vec::new(),
+        let mut setup = Self {
+            world: World {
+                map: Map::skeleton(),
+                ids: EntityIds::default(),
+                entities: Vec::new(),
+                scheduler: Scheduler::default(),
+                seed,
+                draw_counts: Vec::new(),
+                corpses: Vec::new(),
+                strangers: Vec::new(),
+                perceived_changes: Vec::new(),
+                command_log: Vec::new(),
+            },
         };
         let character = Species::Character.parameters().with_speed(character_speed);
-        world.create_entity(character, CHARACTER_START, Controller::Player);
-        world
+        setup.create_entity(character, CHARACTER_START, Controller::Player);
+        setup
+    }
+
+    /// Creates an entity at `position` with its own copy of `parameters`
+    /// and all its hit points, due at time zero: after every entity created
+    /// before it (C2, R8). A position off the floor, or already occupied,
+    /// crashes through `invariant!`.
+    pub fn create_entity(
+        &mut self,
+        parameters: Parameters,
+        position: TilePosition,
+        controller: Controller,
+    ) -> EntityId {
+        self.world.create_entity(parameters, position, controller)
+    }
+
+    /// The character the world will await first (R8).
+    pub fn awaited(&self) -> EntityId {
+        self.world.awaited()
+    }
+
+    /// Where `entity`, which is embodied, stands.
+    pub fn position(&self, entity: EntityId) -> TilePosition {
+        self.world.position(entity)
+    }
+
+    /// The world, ready for its first turn.
+    pub fn start(self) -> World {
+        self.world
+    }
+}
+
+impl World {
+    /// The world of `Setup::new`, with no other entity.
+    pub fn new(seed: u64, character_speed: Speed) -> Self {
+        Setup::new(seed, character_speed).start()
     }
 
     /// The world of the skeleton, from `seed`: the character, then the
@@ -119,21 +233,21 @@ impl World {
     /// of their species (C34), under the simulation (C1). A replay of a
     /// world's accepted commands starts from it too.
     pub fn skeleton(seed: u64) -> Self {
-        let mut world = Self::new(seed, Speed::new(1));
+        let mut setup = Setup::new(seed, Speed::new(1));
         for (species, start) in [
             (Species::BeingHostileByNature, HOSTILE_START),
             (Species::NeutralCreature, NEUTRAL_START),
         ] {
-            world.create_entity(species.parameters(), start, Controller::Simulation);
+            setup.create_entity(species.parameters(), start, Controller::Simulation);
         }
-        world
+        setup.start()
     }
 
-    /// Creates an entity at `position` with its own copy of `parameters`
-    /// and all its hit points, due now: after every entity created before
-    /// it (C2, R8). A position off the floor, or already occupied, crashes
-    /// through `invariant!`.
-    pub fn create_entity(
+    /// `Setup::create_entity`. A unit test may also create an entity during
+    /// play: it is due now, at the time of the turn being played, after
+    /// every entity due then (R8). No rule holds a `&mut World`, so no rule
+    /// can call it.
+    pub(crate) fn create_entity(
         &mut self,
         parameters: Parameters,
         position: TilePosition,
@@ -284,20 +398,47 @@ impl World {
         &self,
         character: EntityId,
     ) -> impl Iterator<Item = PerceivedChange> + '_ {
+        self.perceived_changes_of_after(character, ChangeCount(0))
+    }
+
+    /// R17: the count of the changes this world holds now.
+    pub fn change_count(&self) -> ChangeCount {
+        ChangeCount(self.perceived_changes.len())
+    }
+
+    /// D5, D11: the changes `character` perceives among those of its world
+    /// after `earlier`, in order: the end of `perceived_changes_of`. It
+    /// reads those later changes alone, so a controller that holds the
+    /// changes up to `earlier` never walks them again. A count past every
+    /// change of this world, or an id it never issued, crashes through
+    /// `invariant!` at the call.
+    pub fn perceived_changes_of_after(
+        &self,
+        character: EntityId,
+        earlier: ChangeCount,
+    ) -> impl Iterator<Item = PerceivedChange> + '_ {
         if !self.ids.has_issued(character) {
             ash_core::invariant!("this world never issued {character:?}");
         }
+        let Some(later) = self.perceived_changes.get(earlier.0..) else {
+            ash_core::invariant!("this world holds fewer than {} changes", earlier.0)
+        };
         let arrived = |change: &PerceivedChange| {
             change.entity == character && matches!(change.kind, ChangeKind::Arrival(_))
         };
         let died = |change: &PerceivedChange| {
             change.entity == character && change.kind == ChangeKind::Death
         };
-        // Only a stranger has an arrival (D10).
-        let since = self.perceived_changes.iter().position(arrived).unwrap_or(0);
-        let from_arrival = &self.perceived_changes[since..];
+        // Only a stranger has an arrival (D10). One among the earlier
+        // changes leaves every later change after it.
+        let since = later.iter().position(arrived).unwrap_or(0);
+        let from_arrival = &later[since..];
         let lived = match from_arrival.iter().position(died) {
             Some(death) => &from_arrival[..=death],
+            // D1: the death that took `character` out of the world is a
+            // change of the same effects, so it is among the earlier ones.
+            // `death::effects` alone removes an entity.
+            None if !self.is_embodied(character) => &[],
             None => from_arrival,
         };
         lived
@@ -335,8 +476,8 @@ impl World {
     }
 
     /// The accepted commands of player connections, in order: replaying them
-    /// on a world with the same seed and entities gives the same state. The
-    /// creatures need no log: their draws derive from the seed.
+    /// on the world of the same `Setup` gives the same state. The creatures
+    /// need no log: their draws derive from the seed.
     pub fn command_log(&self) -> &[Action] {
         &self.command_log
     }

@@ -1,0 +1,28 @@
+//! What a perceived change from the server says, for the tests that compare
+//! the changes of two clients or of two runs apart from their times.
+
+use ash_core::entity::EntityId;
+use ash_protocol::message::{ChangeKind, Outcome, PerceivedChange};
+
+/// A12, R18: everything a change says besides its time: the entity it
+/// names and, for an act, the outcome. The patterns name every field, so a
+/// new one, such as odds, fails to compile here.
+pub fn change_parts(change: &PerceivedChange) -> (EntityId, Option<Outcome>) {
+    let PerceivedChange {
+        time: _,
+        entity,
+        kind,
+    } = *change;
+    let outcome = match kind {
+        ChangeKind::Act(outcome) => Some(outcome),
+        ChangeKind::Death => None,
+        // A condition is a kind, never a number (A10).
+        ChangeKind::Condition(_) => None,
+        // A disposition is a kind, never a number (A4).
+        ChangeKind::Disposition(_) => None,
+        ChangeKind::Arrival(_) => None,
+        // A9: hit points reach their own character alone.
+        ChangeKind::HitPoints { .. } => None,
+    };
+    (entity, outcome)
+}

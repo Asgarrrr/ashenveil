@@ -22,6 +22,7 @@ use Direction::{East, South};
 
 use connection::{Socket, send};
 use message::receive;
+use tile::at;
 
 #[path = "websocket/change.rs"]
 mod change;
@@ -29,6 +30,8 @@ mod change;
 mod connection;
 #[path = "websocket/message.rs"]
 mod message;
+#[path = "websocket/tile.rs"]
+mod tile;
 #[path = "websocket/token.rs"]
 mod token;
 
@@ -88,10 +91,6 @@ fn closed(socket: &mut Socket) -> bool {
             Err(_) => return true,
         }
     }
-}
-
-fn at(x: u32, y: u32) -> TilePosition {
-    TilePosition { x, y, z: 0 }
 }
 
 /// The snapshot and pending turn that greet a connection, after the changes

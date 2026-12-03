@@ -24,10 +24,10 @@ use ash_sim::action::Action as SimAction;
 use ash_sim::controller::Controller;
 use ash_sim::perception;
 use ash_sim::species::Species;
-use ash_sim::world::World;
+use ash_sim::world::{Setup, World};
 
 use connection::{Socket, send};
-use message::receive;
+use reply_or_refusal::reply;
 use struck::start_struck_server;
 
 #[path = "websocket/action.rs"]
@@ -38,6 +38,8 @@ mod change;
 mod connection;
 #[path = "websocket/message.rs"]
 mod message;
+#[path = "websocket/reply_or_refusal.rs"]
+mod reply_or_refusal;
 #[path = "websocket/strike.rs"]
 mod strike;
 #[path = "websocket/struck.rs"]
@@ -76,23 +78,6 @@ fn connect(address: SocketAddr, received: usize) -> Socket {
     connection::connect(address, token(), received)
 }
 
-/// Every message of one greeting or one reply: up to the turn of the
-/// client's character or a refusal, both included. An ended connection or
-/// bytes that do not decode end it early.
-fn reply(socket: &mut Socket) -> Vec<ServerMessage> {
-    let mut messages = Vec::new();
-    loop {
-        match receive(socket) {
-            Some(message @ (ServerMessage::Awaited { .. } | ServerMessage::Refused)) => {
-                messages.push(message);
-                return messages;
-            }
-            Some(message) => messages.push(message),
-            None => return messages,
-        }
-    }
-}
-
 /// The perceived changes `messages` hold, in order.
 fn changes(messages: &[ServerMessage]) -> Vec<PerceivedChange> {
     messages
@@ -121,7 +106,7 @@ impl Session {
     /// its turn.
     fn open() -> Self {
         let address = start_server();
-        let mut world = World::new(ash_server::world_seed(token()), Speed::new(1));
+        let mut world = Setup::new(ash_server::world_seed(token()), Speed::new(1));
         let first = world.awaited();
         let second = world.create_entity(
             Species::Character.parameters(),
@@ -132,7 +117,7 @@ impl Session {
         let mut session = Self {
             address,
             socket: connect(address, 0),
-            world,
+            world: world.start(),
             first,
             second,
             received: Vec::new(),

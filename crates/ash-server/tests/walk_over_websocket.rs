@@ -19,7 +19,7 @@ use std::thread;
 
 use ash_core::draw::Purpose;
 use ash_core::entity::EntityId;
-use ash_core::tile::{Direction, TilePosition};
+use ash_core::tile::Direction;
 use ash_core::time::{ActionCost, Time};
 use ash_protocol::message::{
     Action, ChangeKind, ClientMessage, Offer, Outcome, PerceivedChange, PerceivedEntity,
@@ -33,6 +33,7 @@ use Direction::{East, North, South, SouthEast};
 use connection::{Socket, connect, send};
 use message::receive;
 use server::start_server;
+use tile::at;
 use turn::receive_turn;
 
 #[path = "websocket/action.rs"]
@@ -49,6 +50,8 @@ mod health;
 mod message;
 #[path = "websocket/server.rs"]
 mod server;
+#[path = "websocket/tile.rs"]
+mod tile;
 #[path = "websocket/turn.rs"]
 mod turn;
 
@@ -59,10 +62,6 @@ const TOKEN: ResumeToken = ResumeToken(0x0123_4567_89ab_cdef);
 
 fn command(entity: EntityId, action: Action) -> ClientMessage {
     ClientMessage::Command { entity, action }
-}
-
-fn at(x: u32, y: u32) -> TilePosition {
-    TilePosition { x, y, z: 0 }
 }
 
 fn offer(action: Action, cost: u64) -> Offer {
