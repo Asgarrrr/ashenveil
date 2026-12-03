@@ -26,7 +26,8 @@ use crate::species::{Parameters, Species};
 mod draws;
 pub(crate) use draws::Draws;
 mod store;
-use store::{Entity, Lookup, Store, Stranger};
+pub(crate) use store::Store;
+use store::{Entity, Lookup, Stranger};
 
 /// R17: how many changes one world held at one moment, as that world
 /// issued it (`World::change_count`). The changes after it are those that
