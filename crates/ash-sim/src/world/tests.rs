@@ -1207,3 +1207,31 @@ fn an_entity_created_after_a_wait_is_due_at_the_clock_after_the_awaited_characte
     assert_eq!(world.clock(), Time::new(100));
     assert_eq!(world.awaited(), character);
 }
+
+/// F6, spec 0005 S4: the intention is saved world state. Two worlds that
+/// differ by one intention alone differ.
+#[test]
+fn two_worlds_that_differ_by_one_intention_differ() {
+    let mut world = World::new(0, Speed::new(1));
+    let character = world.awaited();
+    let creature = world.create_entity(
+        Species::BeingHostileByNature.parameters(),
+        TilePosition { x: 20, y: 6, z: 0 },
+        Controller::Simulation,
+    );
+    let mut intending = world.clone();
+
+    intending.apply(Effects {
+        in_order: alloc::vec![Effect::Intend {
+            entity: creature,
+            intention: Some(Intention {
+                drive: Drive::AnswerAThreat,
+                target: character,
+                began: world.clock(),
+            }),
+        }],
+        draws: None,
+    });
+
+    assert_ne!(intending, world);
+}

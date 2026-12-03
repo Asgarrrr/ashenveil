@@ -12,7 +12,9 @@
 //! The character every world starts with watches from the start tile
 //! (1, 1), out of the critical zone of every creature here, and waits.
 
-use ash_core::draw::Purpose;
+use core::num::NonZeroU64;
+
+use ash_core::draw::{self, Purpose};
 use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::{Direction, TilePosition};
 use ash_core::time::Time;
@@ -641,5 +643,167 @@ fn the_run_replays_identically() {
             assert_eq!(replay.submit(action), Ok(()), "seed {seed}: {action:?}");
         }
         assert_eq!(replay, world, "seed {seed}");
+    }
+}
+
+#[test]
+fn among_several_steps_of_a_shortest_path_the_draw_for_the_step_picks_one() {
+    // C25, C42: in rows 5 to 7 of the hall, the character stands 5 moves
+    // west of the creature. The steps south-west, west and north-west each
+    // leave 4 moves: that is their order among the offers, clockwise from
+    // the north (R14). For each rank, a seed whose first draw of the
+    // creature for the step designates it.
+    let setup = |seed| {
+        one_character(
+            seed,
+            (at(12, 6), Speed::new(1)),
+            Species::BeingHostileByNature,
+            at(17, 6),
+        )
+    };
+    let (_, _, creature) = setup(0);
+    let shortest = [Direction::SouthWest, Direction::West, Direction::NorthWest];
+    let three = NonZeroU64::new(3).expect("3 is not zero");
+    for (rank, direction) in (0..).zip(shortest) {
+        let seed = seed_where(|seed| {
+            draw::below(draw::draw(seed, Purpose::Step, creature, 0), three) == rank
+        });
+        let (mut world, _, creature) = setup(seed);
+
+        // The watcher, then the character, wait at zero. The creature acts
+        // once before the watcher's next turn at 50.
+        for _ in 0..2 {
+            assert_eq!(world.submit(Action::Wait), Ok(()));
+        }
+
+        assert_eq!(
+            outcomes_of(&world, creature),
+            [Outcome::Stepped(direction)],
+            "seed {seed}"
+        );
+        assert_eq!(world.draw_count(creature, Purpose::Step), 1, "seed {seed}");
+    }
+}
+
+#[test]
+fn a_struck_neutral_creature_shows_no_change_between_the_attack_and_its_next_turn() {
+    // C7: the watcher, the striker at (3, 1), a second character at (1, 3),
+    // then the neutral creature at (4, 1), all due at zero in that order
+    // (R8). The watcher waits and the striker strikes. The world then
+    // awaits the second character, before the creature's turn.
+    for seed in ANY_SEEDS {
+        let mut world = World::new(seed, Speed::new(1));
+        let character = Species::Character.parameters();
+        let striker = world.create_entity(character, at(3, 1), Controller::Player);
+        let second = world.create_entity(character, at(1, 3), Controller::Player);
+        let neutral = Species::NeutralCreature.parameters();
+        let creature = world.create_entity(neutral, at(4, 1), Controller::Simulation);
+        assert_eq!(world.submit(Action::Wait), Ok(()));
+        let seen = changes_of(&world, striker).len();
+
+        assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
+
+        assert_eq!(world.awaited(), second, "seed {seed}");
+        let own = outcomes_of(&world, striker)[0];
+        let mut expected = vec![change(0, striker, ChangeKind::Act(own))];
+        if matches!(own, Outcome::Hit(_)) {
+            expected.push(change(
+                0,
+                creature,
+                ChangeKind::Condition(ash_sim::combat::Condition::Wounded),
+            ));
+        }
+        assert_eq!(changes_of(&world, striker)[seen..], expected, "seed {seed}");
+        assert_eq!(
+            disposition(&world, striker, creature),
+            Some(Disposition::Neutral),
+            "seed {seed}"
+        );
+
+        // C6: the change comes at its turn, right after the wait of the
+        // second character.
+        assert_eq!(world.submit(Action::Wait), Ok(()));
+        assert_eq!(
+            dispositions_perceived(&world, striker),
+            [turned(0, creature, striker, Disposition::Hostile)],
+            "seed {seed}"
+        );
+    }
+}
+
+#[test]
+fn when_its_target_leaves_as_another_character_comes_next_to_it_it_turns_neutral_toward_the_first_then_hostile_toward_the_other()
+ {
+    // C5, C6, C32: in the hall, the striker strikes the neutral creature
+    // east of it at zero. The other character waits 2 moves east of it, out
+    // of its critical zone of 1. The creature targets the striker at zero
+    // and strikes it again at 50, after the other character steps next to
+    // it. At 100 the striker steps back west, and the creature, at its turn
+    // at 100, ends that intention and targets the other one at once.
+    for seed in ANY_SEEDS {
+        let mut world = World::new(seed, Speed::new(1));
+        let watcher = world.awaited();
+        let character = Species::Character.parameters();
+        let striker = world.create_entity(character, at(19, 6), Controller::Player);
+        let other = world.create_entity(character, at(22, 6), Controller::Player);
+        let neutral = Species::NeutralCreature.parameters();
+        let creature = world.create_entity(neutral, at(20, 6), Controller::Simulation);
+        for (awaited, action) in [
+            (watcher, Action::Wait),
+            (striker, Action::Attack(Direction::East)),
+            (other, Action::Wait),
+            (watcher, Action::Wait),
+            (other, Action::Move(Direction::West)),
+            (striker, Action::Move(Direction::West)),
+        ] {
+            assert_eq!(world.awaited(), awaited, "seed {seed}: {action:?}");
+            assert_eq!(world.submit(action), Ok(()), "seed {seed}: {action:?}");
+        }
+        assert_eq!(world.awaited(), watcher, "seed {seed}");
+        let seen = world.perceived_changes().len();
+
+        assert_eq!(world.submit(Action::Wait), Ok(()));
+
+        let strike = *outcomes_of(&world, creature)
+            .last()
+            .expect("the creature acted");
+        assert!(attacks(strike, other), "seed {seed}: {strike:?}");
+        let mut expected = vec![
+            change(100, watcher, ChangeKind::Act(Outcome::Waited)),
+            turned(100, creature, striker, Disposition::Neutral),
+            turned(100, creature, other, Disposition::Hostile),
+            change(100, creature, ChangeKind::Act(strike)),
+        ];
+        if matches!(strike, Outcome::Hit(_)) {
+            expected.extend([
+                change(
+                    100,
+                    other,
+                    ChangeKind::HitPoints {
+                        current: 7,
+                        max: 10,
+                    },
+                ),
+                change(
+                    100,
+                    other,
+                    ChangeKind::Condition(ash_sim::combat::Condition::Wounded),
+                ),
+            ]);
+        }
+        assert_eq!(world.perceived_changes()[seen..], expected, "seed {seed}");
+        assert_eq!(
+            dispositions_perceived(&world, striker),
+            [
+                turned(0, creature, striker, Disposition::Hostile),
+                turned(100, creature, striker, Disposition::Neutral),
+            ],
+            "seed {seed}"
+        );
+        assert_eq!(
+            dispositions_perceived(&world, other),
+            [turned(100, creature, other, Disposition::Hostile)],
+            "seed {seed}"
+        );
     }
 }

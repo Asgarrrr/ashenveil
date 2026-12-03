@@ -244,3 +244,6 @@ pub(crate) fn written(world: &World, entity: EntityId, chosen: Option<Intention>
     }
     effects
 }
+
+#[cfg(test)]
+mod tests;
