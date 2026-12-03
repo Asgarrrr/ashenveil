@@ -313,29 +313,31 @@ impl World {
         if !self.ids.has_issued(character) {
             ash_core::invariant!("this world never issued {character:?}");
         }
-        if earlier.0 > self.perceived_changes.len() {
+        let Some(later) = self.perceived_changes.get(earlier.0..) else {
             ash_core::invariant!("this world holds fewer than {} changes", earlier.0)
-        }
+        };
         let arrived = |change: &PerceivedChange| {
             change.entity == character && matches!(change.kind, ChangeKind::Arrival(_))
         };
         let died = |change: &PerceivedChange| {
             change.entity == character && change.kind == ChangeKind::Death
         };
-        // Only a stranger has an arrival (D10).
-        let since = self.perceived_changes.iter().position(arrived).unwrap_or(0);
-        let from_arrival = &self.perceived_changes[since..];
+        // Only a stranger has an arrival (D10). One among the earlier
+        // changes leaves every later change after it.
+        let since = later.iter().position(arrived).unwrap_or(0);
+        let from_arrival = &later[since..];
         let lived = match from_arrival.iter().position(died) {
             Some(death) => &from_arrival[..=death],
+            // D1: the death that took `character` out of the world is a
+            // change of the same effects, so it is among the earlier ones.
+            // `death::effects` alone removes an entity.
+            None if !self.is_embodied(character) => &[],
             None => from_arrival,
         };
         lived
             .iter()
-            .zip(since..)
-            .filter(move |&(change, index)| {
-                index >= earlier.0 && perception::perceives(character, change)
-            })
-            .map(|(change, _)| *change)
+            .filter(move |change| perception::perceives(character, change))
+            .copied()
     }
 
     /// D4, D11: the rank of the first corpse `character` recognizes, as
