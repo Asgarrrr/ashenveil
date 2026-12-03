@@ -54,6 +54,32 @@ fn a_quarantined_world_stays_registered_and_replays_from_its_seed_and_log() {
     assert_eq!(replay, world);
 }
 
+/// Issue #79, ADR 0006, clause 5: a client knows its token, so a seed that
+/// derives from the token gives it every draw of its world in advance. A
+/// world at its creation differs from another only by its seed. The claim
+/// holds on every token, so the token is a literal.
+#[test]
+fn no_client_derives_the_seed_of_its_world_from_its_token() {
+    let token = ResumeToken(7);
+    let [first, second] = [Registry::default(), Registry::default()].map(|registry| {
+        let Ok(world) = registry
+            .world(token)
+            .run(|controlled| controlled.world.clone())
+        else {
+            panic!("a new world is in quarantine");
+        };
+        world
+    });
+    // `assert!`, not `assert_ne!`: the `Debug` of a world prints its map.
+    // The derivation that the test entries keep: a client computes it.
+    assert!(
+        first != World::skeleton(world_seed(token)),
+        "the client derives the seed of its world"
+    );
+    // Any function of the token gives both registries one seed.
+    assert!(first != second, "the seed is a function of the token");
+}
+
 /// The claim holds on every seed, so the tokens are literals.
 #[test]
 fn only_the_world_of_the_near_entry_holds_its_creatures_on_their_tiles_before_s2() {
