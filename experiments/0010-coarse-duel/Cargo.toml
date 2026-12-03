@@ -1,0 +1,18 @@
+# Throwaway experiment of docs/plans/0010-design-analysis.md: a duel
+# resolved without a map, on the keyed draws of the full simulation.
+# Outside the workspace, like `fuzz/`.
+
+[package]
+name = "coarse-duel"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[dependencies]
+ash-core = { path = "../../crates/ash-core" }
+ash-sim = { path = "../../crates/ash-sim" }
+
+[profile.release]
+overflow-checks = true
+
+[workspace]
