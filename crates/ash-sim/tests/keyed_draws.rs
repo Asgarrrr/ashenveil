@@ -7,7 +7,7 @@ use ash_sim::action::{Action, Refused};
 use ash_sim::controller::Controller;
 use ash_sim::perception::{self, ChangeKind, Outcome};
 use ash_sim::species::Species;
-use ash_sim::world::World;
+use ash_sim::world::{Setup, World};
 
 #[path = "perception/is_attack.rs"]
 mod is_attack;
@@ -34,14 +34,14 @@ const RUN_UNITS: u64 = 5_000;
 /// creature (R6, A5). The creature has one character to strike, so it draws
 /// only for the purpose attack.
 fn fight(seed: u64) -> (World, EntityId, EntityId) {
-    let mut world = World::new(seed, Speed::new(2));
+    let mut world = Setup::new(seed, Speed::new(2));
     let character = world.awaited();
     let creature = world.create_entity(
         Species::BeingHostileByNature.parameters(),
         at(2, 1),
         Controller::Simulation,
     );
-    (world, character, creature)
+    (world.start(), character, creature)
 }
 
 /// The entities of `crowd` created before the last one.
@@ -60,7 +60,7 @@ struct Earlier {
 /// target and attack, the neutral one for the purpose roam. With `last`, a
 /// second neutral creature, created last, stands at (1, 4).
 fn crowd(seed: u64, last: bool) -> (World, Earlier, Option<EntityId>) {
-    let mut world = World::new(seed, Speed::new(2));
+    let mut world = Setup::new(seed, Speed::new(2));
     let first = world.awaited();
     let second = world.create_entity(
         Species::Character.parameters().with_speed(Speed::new(2)),
@@ -90,7 +90,7 @@ fn crowd(seed: u64, last: bool) -> (World, Earlier, Option<EntityId>) {
         hostile,
         neutral,
     };
-    (world, earlier, last)
+    (world.start(), earlier, last)
 }
 
 /// The outcomes of the acts of `entity` stamped before `time`, in order.

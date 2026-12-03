@@ -22,7 +22,7 @@ use ash_sim::combat::Condition;
 use ash_sim::controller::Controller;
 use ash_sim::perception::{ChangeKind, Outcome, PerceivedChange, PerceivedHealth};
 use ash_sim::species::Species;
-use ash_sim::world::World;
+use ash_sim::world::{Setup, World};
 
 #[path = "perception/perceived.rs"]
 mod perceived;
@@ -46,7 +46,7 @@ use seed::seeds_where;
 use strike::strikes;
 use strike_or_chase::strike_or_chase;
 use tile::at;
-use world_with_creatures::world_with_creatures;
+use world_with_creatures::{setup_with_creatures, world_with_creatures};
 
 /// Character turns after which a hunt that has not hit its target fails.
 const HUNT_TURNS: usize = 2_000;
@@ -225,12 +225,13 @@ fn the_lethal_hit_adds_no_condition_change() {
 
 #[test]
 fn the_snapshot_of_a_character_holds_its_own_hit_points_and_the_condition_of_the_others() {
-    let (mut world, first, creatures) = world_with_creatures(0);
+    let (mut world, first, creatures) = setup_with_creatures(0);
     let second = world.create_entity(
         Species::Character.parameters(),
         at(4, 4),
         Controller::Player,
     );
+    let world = world.start();
     let own = PerceivedHealth::HitPoints {
         current: 10,
         max: 10,
@@ -257,13 +258,14 @@ fn each_hit_on_a_character_shows_its_next_condition_to_the_other_and_its_hit_poi
     let mut misses = 0;
     for seed in 0..8 {
         // The attacker strikes the character east of it, which waits.
-        let mut world = World::new(seed, Speed::new(1));
+        let mut world = Setup::new(seed, Speed::new(1));
         let attacker = world.awaited();
         let target = world.create_entity(
             Species::Character.parameters().with_speed(Speed::new(2)),
             at(2, 1),
             Controller::Player,
         );
+        let mut world = world.start();
 
         // A6, A7, A10: 10 hit points, less 3 at each hit. 7 is below full,
         // 4 is below half, 1 is below a quarter.

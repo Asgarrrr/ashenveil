@@ -24,7 +24,7 @@ use ash_sim::action::Action as SimAction;
 use ash_sim::controller::Controller;
 use ash_sim::perception;
 use ash_sim::species::Species;
-use ash_sim::world::World;
+use ash_sim::world::{Setup, World};
 
 use connection::{Socket, send};
 use reply_or_refusal::reply;
@@ -106,7 +106,7 @@ impl Session {
     /// its turn.
     fn open() -> Self {
         let address = start_server();
-        let mut world = World::new(ash_server::world_seed(token()), Speed::new(1));
+        let mut world = Setup::new(ash_server::world_seed(token()), Speed::new(1));
         let first = world.awaited();
         let second = world.create_entity(
             Species::Character.parameters(),
@@ -117,7 +117,7 @@ impl Session {
         let mut session = Self {
             address,
             socket: connect(address, 0),
-            world,
+            world: world.start(),
             first,
             second,
             received: Vec::new(),

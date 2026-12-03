@@ -23,7 +23,7 @@ use ash_sim::action::Action as SimAction;
 use ash_sim::controller::Controller;
 use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange};
 use ash_sim::species::Species;
-use ash_sim::world::World;
+use ash_sim::world::{Setup, World};
 
 use connection::{Socket, send};
 use message::receive;
@@ -100,7 +100,7 @@ fn reply(socket: &mut Socket) -> Vec<ServerMessage> {
 /// The world of the test entry, replayed: the client's character on the
 /// start tile, then the second character east of it, both at speed 1.
 fn replay() -> (World, EntityId, EntityId) {
-    let mut world = World::new(ash_server::world_seed(token()), Speed::new(1));
+    let mut world = Setup::new(ash_server::world_seed(token()), Speed::new(1));
     let first = world.awaited();
     let second = world.create_entity(
         Species::Character.parameters(),
@@ -108,7 +108,7 @@ fn replay() -> (World, EntityId, EntityId) {
         Controller::Player,
     );
     assert_eq!(second, SECOND);
-    (world, first, second)
+    (world.start(), first, second)
 }
 
 /// The rule of the test entry: while the world awaits `second`, or the last

@@ -26,7 +26,7 @@ use ash_sim::perception::{
     PerceivedHealth,
 };
 use ash_sim::species::Species;
-use ash_sim::world::World;
+use ash_sim::world::{Setup, World};
 
 #[path = "perception/act.rs"]
 mod act;
@@ -89,14 +89,14 @@ fn first_pick_of_two(seed: u64, creature: EntityId) -> u64 {
 /// The character on the start tile and a neutral creature east of it, at
 /// speed 2.
 fn provoked_neighbour(seed: u64) -> (World, EntityId, EntityId) {
-    let mut world = World::new(seed, Speed::new(1));
+    let mut world = Setup::new(seed, Speed::new(1));
     let character = world.awaited();
     let creature = world.create_entity(
         Species::NeutralCreature.parameters(),
         at(2, 1),
         Controller::Simulation,
     );
-    (world, character, creature)
+    (world.start(), character, creature)
 }
 
 /// The awaited character waits until the world awaits `character`.
@@ -116,7 +116,7 @@ fn a_hostile_creature_next_to_the_character_strikes_on_each_of_its_turns() {
     // waits for 50 each time.
     for (speed, cost) in [(2, 50), (1, 100)] {
         let next_to_the_character = |seed| {
-            let mut world = World::new(seed, Speed::new(1));
+            let mut world = Setup::new(seed, Speed::new(1));
             let creature = world.create_entity(
                 Species::BeingHostileByNature
                     .parameters()
@@ -124,7 +124,7 @@ fn a_hostile_creature_next_to_the_character_strikes_on_each_of_its_turns() {
                 at(2, 1),
                 Controller::Simulation,
             );
-            (world, creature)
+            (world.start(), creature)
         };
         // Its first attack hits, its second misses (A6).
         let (_, creature) = next_to_the_character(0);
@@ -191,13 +191,13 @@ fn times_of_the_acts_of(world: &World, entity: EntityId) -> Vec<u64> {
 #[test]
 fn next_to_one_character_a_turn_of_the_creature_draws_the_attack_alone() {
     let next_to_the_character = |seed| {
-        let mut world = World::new(seed, Speed::new(1));
+        let mut world = Setup::new(seed, Speed::new(1));
         let creature = world.create_entity(
             Species::BeingHostileByNature.parameters(),
             at(2, 1),
             Controller::Simulation,
         );
-        (world, creature)
+        (world.start(), creature)
     };
     // Its first draw for the purpose attack hits, its second misses (A6).
     let (_, creature) = next_to_the_character(0);
@@ -214,7 +214,7 @@ fn next_to_one_character_a_turn_of_the_creature_draws_the_attack_alone() {
 
 /// Two characters stand west and east of a hostile creature.
 fn two_characters_around_a_creature(seed: u64) -> (World, [EntityId; 2], EntityId) {
-    let mut world = World::new(seed, Speed::new(1));
+    let mut world = Setup::new(seed, Speed::new(1));
     let west = world.awaited();
     let east = world.create_entity(
         Species::Character.parameters(),
@@ -226,7 +226,7 @@ fn two_characters_around_a_creature(seed: u64) -> (World, [EntityId; 2], EntityI
         at(2, 1),
         Controller::Simulation,
     );
-    (world, [west, east], creature)
+    (world.start(), [west, east], creature)
 }
 
 /// For each character of `two_characters_around_a_creature`, a seed whose
@@ -311,7 +311,7 @@ fn its_target_pick_ranks_the_nearest_threats_in_creation_order() {
     // one first. The draw for the target designates the first rank, the
     // draw for the attack hits. The watcher stands 2 moves away.
     let cast = |seed| {
-        let mut world = World::new(seed, Speed::new(1));
+        let mut world = Setup::new(seed, Speed::new(1));
         let east = world.create_entity(
             Species::Character.parameters(),
             at(4, 3),
@@ -327,7 +327,7 @@ fn its_target_pick_ranks_the_nearest_threats_in_creation_order() {
             at(3, 3),
             Controller::Simulation,
         );
-        (world, east, north, creature)
+        (world.start(), east, north, creature)
     };
     let (.., creature) = cast(0);
     let seed =
@@ -397,7 +397,7 @@ fn with_no_character_in_its_critical_zone_a_hostile_creature_next_to_a_neutral_o
         // puts a neutral one in its place. Both first creatures act at speed
         // 2, so the two worlds keep one timing.
         let world_with = |species: Species| {
-            let mut world = World::new(seed, Speed::new(1));
+            let mut world = Setup::new(seed, Speed::new(1));
             let first = world.create_entity(
                 species.parameters().with_speed(Speed::new(2)),
                 at(20, 6),
@@ -408,6 +408,7 @@ fn with_no_character_in_its_critical_zone_a_hostile_creature_next_to_a_neutral_o
                 at(21, 6),
                 Controller::Simulation,
             );
+            let mut world = world.start();
             assert_eq!(world.submit(Action::Wait), Ok(()));
             (world, first, neutral)
         };
@@ -445,12 +446,13 @@ fn with_no_character_in_its_critical_zone_a_hostile_creature_next_to_a_neutral_o
 #[test]
 fn a_neutral_creature_next_to_a_character_never_attacks_until_provoked() {
     for seed in 0..32 {
-        let mut world = World::new(seed, Speed::new(1));
+        let mut world = Setup::new(seed, Speed::new(1));
         let creature = world.create_entity(
             Species::NeutralCreature.parameters(),
             at(2, 1),
             Controller::Simulation,
         );
+        let mut world = world.start();
         assert_eq!(world.submit(Action::Wait), Ok(()));
         let outcomes = outcomes_of(&world, creature);
         assert!(
@@ -503,7 +505,7 @@ fn a_hostile_creature_strikes_on_the_diagonal_across_a_wall_corner() {
     // away as the cornered one: the draw for the target designates the
     // cornered one, the second created (C27).
     let cast = |seed| {
-        let mut world = World::new(seed, Speed::new(1));
+        let mut world = Setup::new(seed, Speed::new(1));
         let cornered = world.create_entity(
             Species::Character.parameters(),
             at(5, 3),
@@ -514,7 +516,7 @@ fn a_hostile_creature_strikes_on_the_diagonal_across_a_wall_corner() {
             at(6, 2),
             Controller::Simulation,
         );
-        (world, cornered, creature)
+        (world.start(), cornered, creature)
     };
     let (.., creature) = cast(0);
     let seed =

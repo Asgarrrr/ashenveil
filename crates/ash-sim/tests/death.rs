@@ -23,7 +23,7 @@ use ash_sim::combat::Condition;
 use ash_sim::controller::Controller;
 use ash_sim::perception::{self, ChangeKind, Disposition, Outcome, PerceivedChange};
 use ash_sim::species::Species;
-use ash_sim::world::World;
+use ash_sim::world::{Setup, World};
 
 #[path = "perception/deaths.rs"]
 mod deaths;
@@ -46,7 +46,7 @@ use standing::standing;
 use strike::strikes;
 use strike_or_chase::strike_or_chase;
 use tile::at;
-use world_with_creatures::world_with_creatures;
+use world_with_creatures::{setup_with_creatures, world_with_creatures};
 
 /// Character turns after which a hunt that has not killed its target fails.
 const HUNT_TURNS: usize = 2_000;
@@ -179,7 +179,7 @@ fn ambush(seed: u64, lethal: Action, with_third: bool) -> (World, Ambush) {
 
 /// The world of `ambush`, before any turn.
 fn ambush_cast(seed: u64, with_third: bool) -> (World, Ambush) {
-    let mut world = World::new(seed, Speed::new(1));
+    let mut world = Setup::new(seed, Speed::new(1));
     let cast = Ambush {
         first: world.awaited(),
         second: world.create_entity(
@@ -200,7 +200,7 @@ fn ambush_cast(seed: u64, with_third: bool) -> (World, Ambush) {
             )
         }),
     };
-    (world, cast)
+    (world.start(), cast)
 }
 
 /// The first character of `cast` strikes the creature east of it, then the
@@ -215,13 +215,14 @@ fn strike_twice(world: &mut World, cast: &Ambush, lethal: Action) {
 /// The first character strikes the second, which stands east of it and
 /// waits, until `hits` strikes have hit.
 fn strike_a_character(seed: u64, hits: usize) -> (World, EntityId) {
-    let mut world = World::new(seed, Speed::new(1));
+    let mut world = Setup::new(seed, Speed::new(1));
     let attacker = world.awaited();
     let target = world.create_entity(
         Species::Character.parameters().with_speed(Speed::new(2)),
         at(2, 1),
         Controller::Player,
     );
+    let mut world = world.start();
     let landed = |world: &World| {
         world
             .perceived_changes()
@@ -322,13 +323,13 @@ fn a_creature_dies_at_its_second_hit_and_its_death_is_perceived_right_after() {
 #[test]
 fn each_kill_in_one_world_removes_the_creature_it_names_and_is_perceived() {
     let cast = |seed| {
-        let (mut world, character, [hostile, neutral]) = world_with_creatures(seed);
-        let third = world.create_entity(
+        let (mut setup, character, [hostile, neutral]) = setup_with_creatures(seed);
+        let third = setup.create_entity(
             Species::NeutralCreature.parameters(),
             at(7, 1),
             Controller::Simulation,
         );
-        (world, character, [hostile, neutral, third])
+        (setup.start(), character, [hostile, neutral, third])
     };
     // A seed where the character kills the three creatures before one of
     // them kills it (A13).
@@ -494,7 +495,7 @@ fn at_a_tie_with_a_living_creature_the_entry_of_the_dead_creature_draws_nothing(
     // Due at time zero in creation order (R8): two characters, the creature
     // they kill, a second creature, then a third character.
     let cast = |seed| {
-        let mut world = World::new(seed, Speed::new(1));
+        let mut world = Setup::new(seed, Speed::new(1));
         let first = world.awaited();
         let second = world.create_entity(
             Species::Character.parameters(),
@@ -516,7 +517,7 @@ fn at_a_tie_with_a_living_creature_the_entry_of_the_dead_creature_draws_nothing(
             at(4, 1),
             Controller::Player,
         );
-        (world, [first, second, dead, living, third])
+        (world.start(), [first, second, dead, living, third])
     };
     let (_, [first, second, ..]) = cast(0);
     for seed in seeds_of_two_hits::<64>(first, second) {
@@ -650,9 +651,10 @@ fn the_tile_of_the_dead_creature_is_free() {
 #[test]
 fn an_entity_created_after_a_death_gets_an_id_never_issued_before() {
     let [seed] = ambush_seeds();
-    // F2: the dead creature is the last entity created, then not the last.
-    // A count of the entities would give the id of the dead creature, then
-    // the id of the third character.
+    // F2: the entity created after the death is the stranger of the first
+    // character (D6), which the second kills after the creature. A count of
+    // the entities at its arrival would give the id of the second
+    // character, then, with the third, the id of the dead creature.
     for with_third in [false, true] {
         let (mut world, cast) = ambush(seed, Action::Attack(Direction::West), with_third);
         let living: Vec<EntityId> = [cast.first, cast.second]
@@ -661,43 +663,58 @@ fn an_entity_created_after_a_death_gets_an_id_never_issued_before() {
             .collect();
         assert_eq!(embodied(&world), living);
 
-        // The newcomer stands where the creature died.
-        let neutral = Species::NeutralCreature.parameters();
-        let newcomer = world.create_entity(neutral, at(2, 1), Controller::Simulation);
-        let another = world.create_entity(neutral, at(6, 1), Controller::Simulation);
+        // The second character steps onto the tile of the dead creature,
+        // then strikes the first until it dies; the others wait.
+        let mut turns = 0;
+        while world.stranger_of(cast.first).is_none() {
+            assert!(
+                turns < HUNT_TURNS,
+                "third {with_third}: no stranger after {HUNT_TURNS} turns"
+            );
+            turns += 1;
+            let action = match world.awaited() {
+                second if second == cast.second && world.is_embodied(cast.first) => {
+                    if world.position(second) == at(2, 1) {
+                        Action::Attack(Direction::West)
+                    } else {
+                        Action::Move(Direction::West)
+                    }
+                }
+                _ => Action::Wait,
+            };
+            assert_eq!(world.submit(action), Ok(()), "{action:?}");
+        }
+        let stranger = world.stranger_of(cast.first).expect("the stranger arrived");
 
         let mut issued = living.clone();
-        issued.extend([cast.creature, newcomer, another]);
+        issued.extend([cast.creature, stranger]);
         for (index, id) in issued.iter().enumerate() {
             assert!(
                 !issued[..index].contains(id),
                 "third {with_third}: {id:?} is issued twice in {issued:?}"
             );
         }
-        let mut perceived = living;
-        perceived.extend([newcomer, another]);
+        let mut perceived: Vec<EntityId> = [cast.second].into_iter().chain(cast.third).collect();
+        perceived.push(stranger);
         assert_eq!(embodied(&world), perceived);
-        assert_eq!(standing(&world, newcomer), Some(at(2, 1)));
 
-        // The newcomers take their turns: the world runs past the entry of
-        // the dead creature, to them.
-        let mut turns = 0;
-        while world.clock().units() < 200 {
+        // The stranger takes its turns: the world runs past the entry of
+        // the dead creature, to it.
+        while world.awaited() != stranger {
             assert!(
                 turns < HUNT_TURNS,
-                "the clock is below 200 after {HUNT_TURNS} turns"
+                "third {with_third}: {stranger:?} never awaited"
             );
             turns += 1;
             assert_eq!(world.submit(Action::Wait), Ok(()));
         }
-        for creature in [newcomer, another] {
-            assert!(
-                world.perceived_changes().iter().any(|change| {
-                    change.entity == creature && matches!(change.kind, ChangeKind::Act(_))
-                }),
-                "third {with_third}: {creature:?} never acts"
-            );
-        }
+        assert_eq!(world.submit(Action::Wait), Ok(()));
+        assert!(
+            world.perceived_changes().iter().any(|change| {
+                change.entity == stranger && matches!(change.kind, ChangeKind::Act(_))
+            }),
+            "third {with_third}: {stranger:?} never acts"
+        );
         // The dead creature is named by the two hits, the change of
         // condition after the first (A10) and the death, then never again.
         assert!(

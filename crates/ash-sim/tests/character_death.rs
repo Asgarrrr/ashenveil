@@ -28,7 +28,7 @@ use ash_sim::perception::{
     PerceivedHealth, Snapshot,
 };
 use ash_sim::species::Species;
-use ash_sim::world::World;
+use ash_sim::world::{Setup, World};
 
 #[path = "perception/change.rs"]
 mod change;
@@ -149,7 +149,7 @@ struct Duel {
 }
 
 fn duel(seed: u64) -> Duel {
-    let mut world = World::new(seed, Speed::new(1));
+    let mut world = Setup::new(seed, Speed::new(1));
     let victim = world.awaited();
     let striker = world.create_entity(
         Species::Character.parameters(),
@@ -157,7 +157,7 @@ fn duel(seed: u64) -> Duel {
         Controller::Player,
     );
     Duel {
-        world,
+        world: world.start(),
         victim,
         striker,
     }
@@ -275,7 +275,7 @@ fn the_entities_due_at_the_time_of_the_arrival_act_before_the_stranger() {
     // it, bumps into it for 100. A third character waits for 50. All are due
     // at time zero in creation order (R8).
     let seed = seed_of_hits(World::new(0, Speed::new(2)).awaited(), 4);
-    let mut world = World::new(seed, Speed::new(2));
+    let mut world = Setup::new(seed, Speed::new(2));
     let striker = world.awaited();
     let victim = world.create_entity(
         Species::Character.parameters(),
@@ -287,6 +287,7 @@ fn the_entities_due_at_the_time_of_the_arrival_act_before_the_stranger() {
         at(4, 1),
         Controller::Player,
     );
+    let mut world = world.start();
 
     let mut seen = 0;
     play(
@@ -355,13 +356,14 @@ fn with_no_other_entity_due_at_the_time_of_the_arrival_the_world_awaits_the_stra
     // into it for 100. After the fourth hit, at 150, the striker and the
     // entry of the victim are both due at 200.
     let seed = seed_of_hits(World::new(0, Speed::new(2)).awaited(), 4);
-    let mut world = World::new(seed, Speed::new(2));
+    let mut world = Setup::new(seed, Speed::new(2));
     let striker = world.awaited();
     let victim = world.create_entity(
         Species::Character.parameters(),
         at(2, 1),
         Controller::Player,
     );
+    let mut world = world.start();
 
     play(
         &mut world,
@@ -415,14 +417,14 @@ fn with_no_other_entity_due_at_the_time_of_the_arrival_the_world_awaits_the_stra
 fn a_stranger_has_the_speed_of_a_character_whatever_the_speed_of_the_dead_or_the_striker() {
     // The victim and the striker both have speed 2.
     let (mut world, victim, striker) = on_four_hits(|seed| {
-        let mut world = World::new(seed, Speed::new(2));
+        let mut world = Setup::new(seed, Speed::new(2));
         let victim = world.awaited();
         let striker = world.create_entity(
             Species::Character.parameters().with_speed(Speed::new(2)),
             at(2, 1),
             Controller::Player,
         );
-        (world, victim, striker)
+        (world.start(), victim, striker)
     });
 
     strike_to_death(&mut world, striker, Direction::West, victim);
@@ -463,15 +465,15 @@ struct Crowd {
 }
 
 fn crowd(seed: u64) -> Crowd {
-    let mut world = World::new(seed, Speed::new(1));
-    let character = |world: &mut World, x, y| {
+    let mut world = Setup::new(seed, Speed::new(1));
+    let character = |world: &mut Setup, x, y| {
         world.create_entity(
             Species::Character.parameters(),
             at(x, y),
             Controller::Player,
         )
     };
-    let creature = |world: &mut World, x, y| {
+    let creature = |world: &mut Setup, x, y| {
         world.create_entity(
             Species::NeutralCreature.parameters(),
             at(x, y),
@@ -488,7 +490,7 @@ fn crowd(seed: u64) -> Crowd {
     let third = creature(&mut world, 7, 4);
     let west_of_third = character(&mut world, 6, 4);
     Crowd {
-        world,
+        world: world.start(),
         victim,
         striker,
         west_of_first,
@@ -785,7 +787,7 @@ fn the_stranger_takes_the_nearest_free_floor_tile_in_row_order() {
         // The first character holds the start tile. The victim dies far
         // from it, south of the striker.
         let (mut world, victim, striker) = on_four_hits(|seed| {
-            let mut world = World::new(seed, Speed::new(1));
+            let mut world = Setup::new(seed, Speed::new(1));
             for &tile in &held_around_the_start[..held] {
                 world.create_entity(Species::Character.parameters(), tile, Controller::Player);
             }
@@ -799,7 +801,7 @@ fn the_stranger_takes_the_nearest_free_floor_tile_in_row_order() {
                 at(4, 3),
                 Controller::Player,
             );
-            (world, victim, striker)
+            (world.start(), victim, striker)
         });
 
         strike_to_death(&mut world, striker, Direction::South, victim);
@@ -826,7 +828,7 @@ fn the_stranger_takes_the_tile_of_the_death_when_it_is_the_nearest_free_one() {
     // it, the first tile one move away in row order, and is struck from
     // the east.
     let (mut world, victim, striker) = on_four_hits(|seed| {
-        let mut world = World::new(seed, Speed::new(1));
+        let mut world = Setup::new(seed, Speed::new(1));
         let victim = world.create_entity(
             Species::Character.parameters(),
             at(2, 1),
@@ -837,7 +839,7 @@ fn the_stranger_takes_the_tile_of_the_death_when_it_is_the_nearest_free_one() {
             at(3, 1),
             Controller::Player,
         );
-        (world, victim, striker)
+        (world.start(), victim, striker)
     });
 
     strike_to_death(&mut world, striker, Direction::West, victim);
@@ -855,7 +857,7 @@ fn the_stranger_arrives_on_the_start_tile_after_the_first_character_walked_away(
     // (2, 1).
     let away = at(3, 1);
     let (mut world, victim, striker) = on_four_hits(|seed| {
-        let mut world = World::new(seed, Speed::new(1));
+        let mut world = Setup::new(seed, Speed::new(1));
         let victim = world.create_entity(
             Species::Character.parameters(),
             at(4, 4),
@@ -866,7 +868,7 @@ fn the_stranger_arrives_on_the_start_tile_after_the_first_character_walked_away(
             at(4, 3),
             Controller::Player,
         );
-        (world, victim, striker)
+        (world.start(), victim, striker)
     });
     let first = world.awaited();
 
@@ -920,7 +922,7 @@ fn the_stranger_takes_the_tile_fewest_moves_away_not_the_nearest_in_a_straight_l
         at(4, 6),
     ];
     let (mut world, victim, striker) = on_four_hits(|seed| {
-        let mut world = World::new(seed, Speed::new(1));
+        let mut world = Setup::new(seed, Speed::new(1));
         for tile in within_five_moves {
             world.create_entity(Species::Character.parameters(), tile, Controller::Player);
         }
@@ -934,7 +936,7 @@ fn the_stranger_takes_the_tile_fewest_moves_away_not_the_nearest_in_a_straight_l
             at(7, 3),
             Controller::Player,
         );
-        (world, victim, striker)
+        (world.start(), victim, striker)
     });
 
     strike_to_death(&mut world, striker, Direction::South, victim);

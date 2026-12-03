@@ -112,7 +112,7 @@ fn only_the_world_of_the_near_entry_holds_its_creatures_on_their_tiles_before_s2
     };
     // Spec 0005, S2, amendment 1: the skeleton world, except that the
     // creatures stand where they stood on the map before S2.
-    let mut expected = World::new(world_seed(near), Speed::new(1));
+    let mut expected = Setup::new(world_seed(near), Speed::new(1));
     expected.create_entity(
         Species::BeingHostileByNature.parameters(),
         at(7, 4),
@@ -123,7 +123,7 @@ fn only_the_world_of_the_near_entry_holds_its_creatures_on_their_tiles_before_s2
         at(1, 4),
         Controller::Simulation,
     );
-    assert_eq!(world(near), expected);
+    assert_eq!(world(near), expected.start());
     assert_eq!(world(other), World::skeleton(world_seed(other)));
 }
 
