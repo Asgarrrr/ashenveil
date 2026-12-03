@@ -172,7 +172,7 @@ Counts, measured on `0977c9c`:
   `perception::snapshot` and `perception::turn`, in about 30 files
   (decision c). No other site, under decision (a).
 
-### - [ ] S1 — The store holds the saved state
+### - [x] S1 — The store holds the saved state
 
 - Files: `crates/ash-sim/src/world/store.rs` (new),
   `crates/ash-sim/src/world.rs`, `crates/ash-sim/src/world/tests.rs`,
@@ -361,7 +361,24 @@ Merging it is the human's approval of the batch.
    about 55 call sites, in about 30 files, to S2. S2 is cut in two, the
    branch green between them: S2a, then S2b. The Slices section holds
    both.
-2. Proposed, not confirmed. S2a needs an acceptance of its own. The main
-   session proposes the probe
-   `the_readers_of_the_server_are_methods_of_the_world`, as S2a states
-   it. The human confirms before S2a starts.
+2. Confirmed by the human, 2026-12-03. S2a needs an acceptance of its
+   own: the probe `the_readers_of_the_server_are_methods_of_the_world`,
+   as S2a states it.
+
+### S1 — 2026-12-03, delivered by #113
+
+1. The acceptance test builds its two worlds with the seeds `0` and
+   `u64::MAX`. With `0` and `1`, a store field equal to `seed >> 1`
+   passed.
+2. The acceptance test proves "no seed in the store" only through the
+   equality of the store. A second unit test,
+   `world::tests::two_stores_that_differ_by_one_field_differ`, fails when
+   that equality skips the issued ids, the entities, the scheduler, the
+   draw counts, the corpses or the strangers. It does not cover the map:
+   `Map` has one constructor.
+3. `Store::stranger_of`, `Store::draw_count` and
+   `Store::first_recognized_corpse` are `pub(super)`: only the world
+   calls them. S2a moves `perceived_corpses` to `world.rs`, so it still
+   reaches `first_recognized_corpse`.
+4. Not guarded before S3: a store that mirrors the perceived changes or
+   the command log passes every test.
