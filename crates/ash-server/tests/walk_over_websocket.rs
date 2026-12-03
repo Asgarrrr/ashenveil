@@ -14,6 +14,9 @@
 //! 5 ####.####
 //! ```
 
+use std::net::TcpListener;
+use std::thread;
+
 use ash_core::entity::EntityId;
 use ash_core::tile::{Direction, TilePosition};
 use ash_core::time::{ActionCost, Time};
@@ -316,4 +319,41 @@ fn a_turn_the_client_never_read_reaches_it_on_reconnect() {
     assert_eq!(changes, wire_changes(&replay));
     assert_eq!(snapshot, Some(expected_snapshot(&replay)));
     assert_eq!(receive(&mut socket), Some(expected_awaited(&replay)));
+}
+
+/// The entry `serve`, not a test entry: no test knows the seed of its
+/// worlds (issue #79), so every claim here holds on every seed. The world
+/// draws nothing before the first turn of the character, at 0, and nothing
+/// stands east of the start tile then.
+#[test]
+fn the_entry_serve_keeps_a_world_whose_seed_no_test_knows_across_connections() {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a free local port");
+    let address = listener.local_addr().expect("a bound address");
+    thread::spawn(move || ash_server::serve(listener));
+    let token = ResumeToken(0x5eed);
+    let start = World::skeleton(0);
+    let character = start.awaited();
+    let mut socket = connect(address, token, 0);
+    assert_eq!(receive(&mut socket), Some(expected_snapshot(&start)));
+    assert_eq!(receive(&mut socket), Some(expected_awaited(&start)));
+
+    send(&mut socket, command(character, Action::Move(East)));
+    let (changes, awaited) = receive_turn(&mut socket);
+    assert_eq!(
+        changes.first(),
+        Some(&PerceivedChange {
+            time: Time::ZERO,
+            entity: character,
+            kind: ChangeKind::Act(Outcome::Stepped(East)),
+        })
+    );
+
+    // R19: the token finds the same world, not a new one.
+    drop(socket);
+    let received = u64::try_from(changes.len()).expect("a small count");
+    let mut socket = connect(address, token, received);
+    let snapshot = receive(&mut socket);
+    let (_, entry) = snapshot_parts(&snapshot, character);
+    assert_eq!(entry.map(|perceived| perceived.position), Some(at(2, 1)));
+    assert_eq!(receive(&mut socket), awaited);
 }
