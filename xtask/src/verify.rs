@@ -9,6 +9,7 @@ pub mod dependency_matrix;
 mod file_names;
 mod line_caps;
 pub mod lint_inheritance;
+mod rule_reach;
 mod sections;
 mod sim_purity;
 pub mod toolchain;
@@ -34,6 +35,7 @@ pub fn verify(root: &Path) -> io::Result<Vec<Violation>> {
     violations.extend(sections::check(root)?);
     violations.extend(file_names::check(root)?);
     violations.extend(sim_purity::check(root)?);
+    violations.extend(rule_reach::check(root)?);
     Ok(violations)
 }
 
