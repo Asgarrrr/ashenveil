@@ -553,7 +553,14 @@ impl World {
         rule: impl FnOnce(&Self, &mut Draws) -> Result<Vec<Effect>, Refused>,
     ) -> Result<(), Refused> {
         let mut draws = self.draws_of(entity);
-        let in_order = rule(self, &mut draws)?;
+        let Ok(in_order) = rule(self, &mut draws) else {
+            // ADR 0006, clause 6: a refusal consumes no index, so nothing
+            // installs the draws of a rule that refused after drawing.
+            if draws.consumed().any(|(_, consumed)| !consumed.is_empty()) {
+                ash_core::invariant!("{entity:?} drew for a refused choice");
+            }
+            return Err(Refused);
+        };
         self.apply(Effects {
             in_order,
             draws: Some(draws),

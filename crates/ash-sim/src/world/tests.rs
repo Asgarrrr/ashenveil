@@ -130,6 +130,21 @@ fn a_turn_whose_rule_returns_no_handle_draws_no_key_twice() {
     assert_eq!(world.draw_count(creature, Purpose::Attack), 1);
 }
 
+/// ADR 0006, clause 6, issue #98: a refusal consumes no index, so the world
+/// installs nothing for it. A rule that drew before it refused would leave
+/// those keys to a later turn, and a refused command would read a draw for
+/// free: it crashes.
+#[test]
+#[should_panic(expected = "invariant violated")]
+fn a_refusal_whose_rule_drew_crashes() {
+    let mut world = World::new(0, Speed::new(1));
+    let subject = world.awaited();
+    let _ = world.take_turn(subject, |_, draws| {
+        draws.next(Purpose::Attack);
+        Err(Refused)
+    });
+}
+
 #[test]
 #[should_panic(expected = "invariant violated")]
 fn an_entity_created_on_another_crashes() {
