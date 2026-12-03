@@ -807,6 +807,39 @@ fn the_move_of_a_creature_into_a_hostile_creature_is_a_bump_whatever_its_disposi
     }
 }
 
+/// A1, A13: only a character's move into a creature it perceives as
+/// hostile is an attack. A creature's move into a creature hostile toward
+/// it is a bump, whatever the species of the mover.
+#[test]
+fn the_move_of_a_creature_into_a_creature_hostile_toward_it_is_a_bump() {
+    for species in [Species::NeutralCreature, Species::BeingHostileByNature] {
+        let mut world = World::new(0, Speed::new(1));
+        let at = |x| TilePosition { x, y: 1, z: 0 };
+        let simulation = Controller::Simulation;
+        let parameters = species.parameters().with_speed(Speed::new(2));
+        let mover = world.create_entity(parameters, at(3), simulation);
+        let hostile = Species::BeingHostileByNature.parameters();
+        let target = world.create_entity(hostile, at(4), simulation);
+        world.apply(Effects {
+            in_order: alloc::vec![Effect::Intend {
+                entity: target,
+                intention: Some(Intention {
+                    drive: Drive::AnswerAThreat,
+                    target: mover,
+                    began: world.clock(),
+                }),
+            }],
+            draws: None,
+        });
+        assert_eq!(
+            Perception::whole_map(world.store(), mover).disposition(target),
+            Some(Disposition::Hostile),
+            "{species:?}"
+        );
+        assert_bump(world, mover, Direction::East, target);
+    }
+}
+
 /// A new entity at `position`, with `parameters`, as a creation writes
 /// it, then left `health` by a damage (A6). The maximum of `health` is
 /// the hit points of `parameters`.
