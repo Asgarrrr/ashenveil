@@ -16,28 +16,30 @@
 //! ```
 
 use ash_core::entity::{EntityId, Speed};
-use ash_core::tile::{Direction, TilePosition};
+use ash_core::tile::Direction;
 use ash_sim::action::{Action, Refused};
 use ash_sim::combat::Condition;
 use ash_sim::controller::Controller;
-use ash_sim::perception::{self, ChangeKind, Disposition, Outcome, PerceivedChange};
+use ash_sim::perception::{ChangeKind, Disposition, Outcome, PerceivedChange};
 use ash_sim::species::Species;
 use ash_sim::world::World;
 
+#[path = "perception/disposition.rs"]
+mod disposition;
 #[path = "draw/seed.rs"]
 mod seed;
 #[path = "draw/strike.rs"]
 mod strike;
+#[path = "world/tile.rs"]
+mod tile;
 
+use disposition::disposition;
 use seed::seed_where;
 use strike::strikes;
+use tile::at;
 
 /// Turns after which a fight that has not ended fails.
 const MOST_TURNS: usize = 2_000;
-
-fn at(x: u32, y: u32) -> TilePosition {
-    TilePosition { x, y, z: 0 }
-}
 
 /// The narrow passage at (7, 3) holds a neutral creature. A wall stands on
 /// both of its sides, and R11 refuses each diagonal out of it. The hunter
@@ -116,15 +118,6 @@ fn changes_of_the_action(world: &World, seen: usize) -> Vec<PerceivedChange> {
         .iter()
         .take_while(|change| !matches!(change.kind, ChangeKind::Act(_)));
     changes[..1].iter().chain(rest).copied().collect()
-}
-
-/// The disposition `viewer` perceives of `creature` (A4).
-fn disposition(world: &World, viewer: EntityId, creature: EntityId) -> Option<Disposition> {
-    perception::snapshot(world, viewer)
-        .entities
-        .iter()
-        .find(|perceived| perceived.entity == creature)
-        .and_then(|perceived| perceived.disposition)
 }
 
 /// The changes of disposition every character perceived, in order.

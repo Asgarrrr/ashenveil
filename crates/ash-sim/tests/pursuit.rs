@@ -17,17 +17,31 @@ use core::num::NonZeroU64;
 use ash_core::draw::{self, Purpose};
 use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::{Direction, TilePosition};
-use ash_core::time::Time;
 use ash_sim::action::Action;
 use ash_sim::controller::Controller;
-use ash_sim::perception::{self, ChangeKind, Disposition, Outcome, PerceivedChange};
+use ash_sim::perception::{ChangeKind, Disposition, Outcome, PerceivedChange};
 use ash_sim::species::Species;
 use ash_sim::world::World;
 
+#[path = "perception/attacks.rs"]
+mod attacks;
+#[path = "perception/change.rs"]
+mod change;
+#[path = "perception/outcomes.rs"]
+mod outcomes;
+#[path = "perception/perceived_disposition.rs"]
+mod perceived_disposition;
 #[path = "draw/seed.rs"]
 mod seed;
+#[path = "world/tile.rs"]
+mod tile;
 
+use attacks::attacks;
+use change::change;
+use outcomes::outcomes_of;
+use perceived_disposition::disposition;
 use seed::seed_where;
+use tile::at;
 
 /// The seeds of a claim that holds on every seed: whatever the draws pick,
 /// hit or miss, step or roam, the claim stands.
@@ -36,46 +50,10 @@ const ANY_SEEDS: core::ops::Range<u64> = 0..16;
 /// The commands a run may take before it fails its test.
 const COMMANDS: usize = 200;
 
-fn at(x: u32, y: u32) -> TilePosition {
-    TilePosition { x, y, z: 0 }
-}
-
 /// The moves between two tiles of rows 5 to 7 of the hall, which hold no
 /// wall.
 fn moves_in_the_open(from: TilePosition, to: TilePosition) -> u32 {
     from.x.abs_diff(to.x).max(from.y.abs_diff(to.y))
-}
-
-/// The acts of `entity`, in order.
-fn outcomes_of(world: &World, entity: EntityId) -> Vec<Outcome> {
-    world
-        .perceived_changes()
-        .iter()
-        .filter(|change| change.entity == entity)
-        .filter_map(|change| match change.kind {
-            ChangeKind::Act(outcome) => Some(outcome),
-            ChangeKind::Death
-            | ChangeKind::Condition(_)
-            | ChangeKind::Disposition { .. }
-            | ChangeKind::Arrival(_)
-            | ChangeKind::HitPoints { .. } => None,
-        })
-        .collect()
-}
-
-/// Whether `outcome` is an attack on `target`, a hit or a miss.
-fn attacks(outcome: Outcome, target: EntityId) -> bool {
-    matches!(outcome, Outcome::Hit(struck) | Outcome::Missed(struck) if struck == target)
-}
-
-/// The disposition that `viewer` perceives of `entity`.
-fn disposition(world: &World, viewer: EntityId, entity: EntityId) -> Option<Disposition> {
-    perception::snapshot(world, viewer)
-        .entities
-        .into_iter()
-        .find(|perceived| perceived.entity == entity)
-        .unwrap_or_else(|| panic!("{viewer:?} does not perceive {entity:?}"))
-        .disposition
 }
 
 /// Every change `character` perceived, in order.
@@ -89,14 +67,6 @@ fn dispositions_perceived(world: &World, character: EntityId) -> Vec<PerceivedCh
         .perceived_changes_of(character)
         .filter(|change| matches!(change.kind, ChangeKind::Disposition { .. }))
         .collect()
-}
-
-fn change(time: u64, entity: EntityId, kind: ChangeKind) -> PerceivedChange {
-    PerceivedChange {
-        time: Time::new(time),
-        entity,
-        kind,
-    }
 }
 
 /// The change of disposition of `creature` toward `toward`, at `time`.

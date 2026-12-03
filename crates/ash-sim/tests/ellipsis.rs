@@ -24,19 +24,36 @@ use ash_sim::combat::Condition;
 use ash_sim::controller::Controller;
 use ash_sim::death::Died;
 use ash_sim::perception::{
-    self, ChangeKind, Disposition, Outcome, PerceivedChange, PerceivedCorpse, PerceivedEntity,
-    PerceivedHealth,
+    self, ChangeKind, Disposition, Outcome, PerceivedChange, PerceivedCorpse, PerceivedHealth,
 };
 use ash_sim::species::Species;
 use ash_sim::world::World;
 
+#[path = "perception/act.rs"]
+mod act;
+#[path = "perception/change.rs"]
+mod change;
+#[path = "perception/deaths.rs"]
+mod deaths;
+#[path = "chase/move_toward.rs"]
+mod move_toward;
+#[path = "perception/perceived.rs"]
+mod perceived;
 #[path = "draw/seed.rs"]
 mod seed;
 #[path = "draw/strike.rs"]
 mod strike;
+#[path = "world/tile.rs"]
+mod tile;
 
+use act::act;
+use change::change;
+use deaths::deaths;
+use move_toward::{direction_to, move_toward};
+use perceived::perceived;
 use seed::seed_where;
 use strike::strikes;
+use tile::at;
 
 /// D18: a stranger has 10 hit points and a healing time of 1000.
 const ELLIPSIS: u64 = 10_000;
@@ -46,22 +63,6 @@ const MOST_TURNS: usize = 2_000;
 
 /// Where the first character of every world starts (D8).
 const START: TilePosition = TilePosition { x: 1, y: 1, z: 0 };
-
-fn at(x: u32, y: u32) -> TilePosition {
-    TilePosition { x, y, z: 0 }
-}
-
-fn change(time: u64, entity: EntityId, kind: ChangeKind) -> PerceivedChange {
-    PerceivedChange {
-        time: Time::new(time),
-        entity,
-        kind,
-    }
-}
-
-fn act(time: u64, entity: EntityId, outcome: Outcome) -> PerceivedChange {
-    change(time, entity, ChangeKind::Act(outcome))
-}
 
 /// The time of the death of `entity`.
 fn death_time(world: &World, entity: EntityId) -> u64 {
@@ -73,31 +74,12 @@ fn death_time(world: &World, entity: EntityId) -> u64 {
         .unwrap_or_else(|| panic!("{entity:?} never died"))
 }
 
-/// The entities whose death the characters perceived, in order.
-fn deaths(world: &World) -> Vec<EntityId> {
-    world
-        .perceived_changes()
-        .iter()
-        .filter(|change| change.kind == ChangeKind::Death)
-        .map(|change| change.entity)
-        .collect()
-}
-
 /// R17, D11: the changes the controller of `first` perceived: those of
 /// each character it drove, in turn.
 fn controller(world: &World, first: EntityId) -> Vec<PerceivedChange> {
     std::iter::successors(Some(first), |&character| world.stranger_of(character))
         .flat_map(|character| world.perceived_changes_of(character))
         .collect()
-}
-
-/// What `viewer` perceives of `entity`, which is in the world.
-fn perceived(world: &World, viewer: EntityId, entity: EntityId) -> PerceivedEntity {
-    perception::snapshot(world, viewer)
-        .entities
-        .into_iter()
-        .find(|perceived| perceived.entity == entity)
-        .unwrap_or_else(|| panic!("{viewer:?} does not perceive {entity:?}"))
 }
 
 /// Submits `choose` for the awaited entity, turn after turn, until `done`.
@@ -114,39 +96,6 @@ fn play(
         assert_eq!(world.submit(action), Ok(()), "{action:?}");
     }
     panic!("not done after {MOST_TURNS} turns");
-}
-
-/// The direction from the awaited character to `target` when it stands
-/// next to it.
-fn direction_to(world: &World, target: TilePosition) -> Option<Direction> {
-    let from = world.position(world.awaited());
-    Direction::ALL
-        .into_iter()
-        .find(|&direction| from.step(direction) == target)
-}
-
-/// The offered move that brings the awaited character closest to `target`.
-/// A wait when no move is offered, or when it stands next to `target`.
-fn move_toward(world: &World, target: TilePosition) -> Action {
-    let from = world.position(world.awaited());
-    if direction_to(world, target).is_some() {
-        return Action::Wait;
-    }
-    let distance = |position: TilePosition| {
-        position
-            .x
-            .abs_diff(target.x)
-            .max(position.y.abs_diff(target.y))
-    };
-    world
-        .offers()
-        .into_iter()
-        .filter_map(|offer| match offer.action {
-            Action::Move(direction) => Some(direction),
-            Action::Wait | Action::Attack(_) => None,
-        })
-        .min_by_key(|&direction| distance(from.step(direction)))
-        .map_or(Action::Wait, Action::Move)
 }
 
 /// The awaited character strikes `target` when it stands next to it, and
