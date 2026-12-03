@@ -1,12 +1,11 @@
 //! What drives an entity: a player connection or the simulation (C1). Every
 //! controller chooses under the same rules (R3).
 
-use ash_core::draw::Draws;
-
 use crate::action::{Action, Offer};
 use crate::intention::Intention;
 use crate::own_state::OwnState;
 use crate::perception::Perception;
+use crate::world::Draws;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Controller {
