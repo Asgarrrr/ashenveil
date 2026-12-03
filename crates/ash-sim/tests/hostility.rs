@@ -20,7 +20,7 @@ use ash_core::tile::{Direction, TilePosition};
 use ash_core::time::{ActionCost, Time};
 use ash_sim::action::{Action, Refused};
 use ash_sim::controller::Controller;
-use ash_sim::perception::{self, ChangeKind, Disposition, Outcome, PerceivedChange};
+use ash_sim::perception::{ChangeKind, Disposition, Outcome, PerceivedChange};
 use ash_sim::species::Species;
 use ash_sim::world::{Setup, World};
 
@@ -290,7 +290,8 @@ fn a_character_perceives_the_disposition_of_each_creature() {
     after_the_first_turn_of(&mut world, cast.hostile);
 
     // A4: a kind for each creature. A character has no disposition.
-    let dispositions: Vec<_> = perception::snapshot(&world, cast.character)
+    let dispositions: Vec<_> = world
+        .snapshot(cast.character)
         .entities
         .iter()
         .map(|perceived| (perceived.entity, perceived.disposition))

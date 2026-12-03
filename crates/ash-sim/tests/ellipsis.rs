@@ -24,7 +24,7 @@ use ash_sim::combat::Condition;
 use ash_sim::controller::Controller;
 use ash_sim::death::Died;
 use ash_sim::perception::{
-    self, ChangeKind, Disposition, Outcome, PerceivedChange, PerceivedCorpse, PerceivedHealth,
+    ChangeKind, Disposition, Outcome, PerceivedChange, PerceivedCorpse, PerceivedHealth,
 };
 use ash_sim::species::Species;
 use ash_sim::world::{Setup, World};
@@ -119,7 +119,8 @@ fn conditions_of(world: &World, entity: EntityId) -> Vec<PerceivedChange> {
 
 /// The creature that `viewer` perceives on `tile`.
 fn creature_on(world: &World, viewer: EntityId, tile: TilePosition) -> EntityId {
-    perception::snapshot(world, viewer)
+    world
+        .snapshot(viewer)
         .entities
         .iter()
         .find(|perceived| perceived.position == tile)
@@ -620,7 +621,8 @@ fn a_stranger_recognizes_no_corpse_of_a_death_during_the_ellipsis() {
     // D4, D11: the stranger perceived alive only the late creature. The
     // striker perceived all three.
     let corpses = |viewer| {
-        perception::snapshot(&world, viewer)
+        world
+            .snapshot(viewer)
             .corpses
             .into_iter()
             .map(|corpse: PerceivedCorpse| (corpse.died, corpse.entity))

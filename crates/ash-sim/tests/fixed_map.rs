@@ -36,7 +36,7 @@ use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::{Direction, Terrain, TilePosition};
 use ash_sim::action::{Action, Refused};
 use ash_sim::controller::Controller;
-use ash_sim::perception::{self, ChangeKind, Disposition};
+use ash_sim::perception::{ChangeKind, Disposition};
 use ash_sim::species::Species;
 use ash_sim::world::{Setup, World};
 
@@ -95,7 +95,7 @@ fn moves_to(to: TilePosition) -> usize {
 fn the_map_is_30_by_20_and_the_start_tile_reaches_its_406_floor_tiles() {
     let world = World::new(SEED, Speed::new(1));
     let character = world.awaited();
-    let snapshot = perception::snapshot(&world, character);
+    let snapshot = world.snapshot(character);
 
     assert_eq!(snapshot.width, 30);
     assert_eq!(snapshot.terrain.len(), 30 * 20);
@@ -147,7 +147,7 @@ const C38: [&str; 20] = [
 #[test]
 fn the_map_is_the_layout_of_c38_tile_for_tile() {
     let world = World::new(SEED, Speed::new(1));
-    let snapshot = perception::snapshot(&world, world.awaited());
+    let snapshot = world.snapshot(world.awaited());
 
     let rows: Vec<String> = snapshot
         .terrain
@@ -182,12 +182,12 @@ fn the_skeleton_world_starts_its_entities_on_the_named_tiles() {
 #[test]
 fn the_character_perceives_the_hostile_creature_at_27_2_and_the_neutral_one_at_20_9() {
     let world = World::skeleton(SEED);
-    let perceived: Vec<(TilePosition, Option<Disposition>)> =
-        perception::snapshot(&world, world.awaited())
-            .entities
-            .into_iter()
-            .map(|entity| (entity.position, entity.disposition))
-            .collect();
+    let perceived: Vec<(TilePosition, Option<Disposition>)> = world
+        .snapshot(world.awaited())
+        .entities
+        .into_iter()
+        .map(|entity| (entity.position, entity.disposition))
+        .collect();
 
     assert_eq!(
         perceived,

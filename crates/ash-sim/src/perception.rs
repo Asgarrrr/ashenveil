@@ -7,9 +7,8 @@ use ash_core::tile::{Direction, Terrain, TilePosition};
 use ash_core::time::Time;
 
 use crate::action::Offer;
-use crate::combat::{Condition, Health};
+use crate::combat::Condition;
 use crate::death::Died;
-use crate::healing;
 use crate::map::Map;
 use crate::species::Species;
 use crate::world::World;
@@ -220,58 +219,6 @@ pub struct Snapshot {
     pub corpses: Vec<PerceivedCorpse>,
 }
 
-/// R16: the whole map, every entity and every corpse as `character`
-/// perceives them, stamped with the clock. Hit points for `character` alone
-/// (A9); a position, a disposition and a condition for the others: no
-/// speed, cost, next turn or hit points (R18).
-pub fn snapshot(world: &World, character: EntityId) -> Snapshot {
-    // Read first: a `character` that is not embodied crashes here (F3),
-    // instead of leaving a snapshot with no hit points.
-    let Health { current, max } = world.health(character);
-    let perception = Perception::whole_map(world, character);
-    Snapshot {
-        time: world.clock(),
-        width: world.terrain_width(),
-        terrain: world.terrain().to_vec(),
-        entities: world
-            .entities()
-            .map(|entity| PerceivedEntity {
-                entity,
-                position: perception.position(entity),
-                disposition: perception.disposition(entity),
-                health: if entity == character {
-                    PerceivedHealth::HitPoints { current, max }
-                } else {
-                    PerceivedHealth::Condition(perception.condition(entity))
-                },
-            })
-            .collect(),
-        corpses: perceived_corpses(world, character),
-    }
-}
-
-/// D4, R16: every corpse, in the order of the deaths, as `character`
-/// perceives it. It recognizes the corpse of an entity it perceived alive:
-/// one that died after its creation or its arrival. A stranger recognizes
-/// the corpses of the deaths after its arrival alone (D11), from the rank
-/// recorded then. A character that no death created recognizes every
-/// corpse. Read from saved state, never from the perceived changes (F6).
-fn perceived_corpses(world: &World, character: EntityId) -> Vec<PerceivedCorpse> {
-    let first_recognized = world.first_recognized_corpse(character);
-    world
-        .corpses()
-        .into_iter()
-        .zip(0_u64..)
-        .map(|(corpse, rank)| PerceivedCorpse {
-            position: corpse.position,
-            died: corpse.died,
-            entity: first_recognized
-                .is_none_or(|first| rank >= first)
-                .then_some(corpse.entity),
-        })
-        .collect()
-}
-
 /// The turn of the awaited character, for its own controller alone (R9,
 /// R18, H7): its offers and its healing numbers, in time units.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -284,18 +231,3 @@ pub struct Turn {
     /// H10: the waiting that brings it to its maximum hit points.
     pub time_to_full_hit_points: u64,
 }
-
-/// R9, H7, H10: the turn of `character`. `None` when the world awaits
-/// another entity: its costs and its healing numbers go only to its own
-/// controller (R18).
-pub fn turn(world: &World, character: EntityId) -> Option<Turn> {
-    (world.awaited() == character).then(|| Turn {
-        offers: world.offers(),
-        healing_time: world.healing_time(character).get(),
-        waiting_time: world.waiting_time(character),
-        time_to_full_hit_points: healing::time_to_full_hit_points(world, character),
-    })
-}
-
-#[cfg(test)]
-mod tests;

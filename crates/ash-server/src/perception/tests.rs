@@ -205,7 +205,7 @@ fn the_wire_snapshot_keeps_the_corpses_in_the_order_of_the_deaths() {
 
     let mut died = 0;
     for _ in 0..STRIKE_TURNS {
-        died = perception::snapshot(&world, viewer).corpses.len();
+        died = world.snapshot(viewer).corpses.len();
         if died == 2 {
             break;
         }
@@ -221,7 +221,8 @@ fn the_wire_snapshot_keeps_the_corpses_in_the_order_of_the_deaths() {
     let ServerMessage::Snapshot(wire) = snapshot(&world, viewer) else {
         panic!("a snapshot message")
     };
-    let expected: Vec<PerceivedCorpse> = perception::snapshot(&world, viewer)
+    let expected: Vec<PerceivedCorpse> = world
+        .snapshot(viewer)
         .corpses
         .into_iter()
         .map(|corpse| PerceivedCorpse {

@@ -25,7 +25,6 @@ use ash_protocol::message::{
     Action, ChangeKind, ClientMessage, Offer, Outcome, PerceivedChange, PerceivedEntity,
     PerceivedHealth, ResumeToken, ServerMessage, Snapshot,
 };
-use ash_sim::perception;
 use ash_sim::world::World;
 
 use Direction::{East, North, South, SouthEast};
@@ -83,7 +82,7 @@ fn wire_changes(world: &World) -> Vec<PerceivedChange> {
 
 /// What the server must send for `world`, built from the simulation alone.
 fn expected_snapshot(world: &World) -> ServerMessage {
-    let snapshot = ash_sim::perception::snapshot(world, world.awaited());
+    let snapshot = world.snapshot(world.awaited());
     ServerMessage::Snapshot(Snapshot {
         time: snapshot.time,
         width: snapshot.width,
@@ -111,7 +110,7 @@ const FULL: PerceivedHealth = PerceivedHealth::HitPoints {
 };
 
 fn expected_awaited(world: &World) -> ServerMessage {
-    let turn = perception::turn(world, world.awaited()).expect("the world awaits it");
+    let turn = world.turn(world.awaited()).expect("the world awaits it");
     ServerMessage::Awaited {
         time: world.clock(),
         entity: world.awaited(),
@@ -348,7 +347,8 @@ fn the_entry_serve_starts_no_world_a_client_derives_from_its_token() {
     let token = ResumeToken(0x5eed);
     let mut derived = World::skeleton(ash_server::world_seed(token));
     let character = derived.awaited();
-    let entities: Vec<_> = perception::snapshot(&derived, character)
+    let entities: Vec<_> = derived
+        .snapshot(character)
         .entities
         .iter()
         .map(|perceived| perceived.entity)

@@ -21,7 +21,7 @@ use ash_core::time::Time;
 use ash_sim::action::Action;
 use ash_sim::combat::Condition;
 use ash_sim::controller::Controller;
-use ash_sim::perception::{self, ChangeKind, Disposition, Outcome, PerceivedChange};
+use ash_sim::perception::{ChangeKind, Disposition, Outcome, PerceivedChange};
 use ash_sim::species::Species;
 use ash_sim::world::{Setup, World};
 
@@ -56,7 +56,8 @@ const HUNT_TURNS: usize = 2_000;
 /// The entities the awaited character perceives, in the order of the
 /// snapshot.
 fn embodied(world: &World) -> Vec<EntityId> {
-    perception::snapshot(world, world.awaited())
+    world
+        .snapshot(world.awaited())
         .entities
         .iter()
         .map(|perceived| perceived.entity)
@@ -598,7 +599,8 @@ fn a_lethal_hit_made_by_a_move_kills_like_an_explicit_attack() {
             assert_eq!(world.submit(Action::Wait), Ok(()));
         }
         assert_eq!(
-            perception::snapshot(&world, cast.second)
+            world
+                .snapshot(cast.second)
                 .entities
                 .iter()
                 .find(|perceived| perceived.entity == cast.creature)

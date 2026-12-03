@@ -13,9 +13,13 @@ use crate::combat::Health;
 use crate::controller::{self, Choice, Controller};
 use crate::death::{self, Corpse};
 use crate::effect::{Effect, Effects};
+use crate::healing;
 use crate::map::{CHARACTER_START, HOSTILE_START, Map, NEUTRAL_START};
 use crate::own_state::OwnState;
-use crate::perception::{self, ChangeKind, PerceivedChange, Perception};
+use crate::perception::{
+    self, ChangeKind, PerceivedChange, PerceivedCorpse, PerceivedEntity, PerceivedHealth,
+    Perception, Snapshot, Turn,
+};
 use crate::scheduler::{Entry, Scheduler};
 use crate::species::{Parameters, Species};
 
@@ -265,6 +269,70 @@ impl World {
                 cost: action::becomes(self, &perception, entity, action).1,
             })
             .collect()
+    }
+
+    /// R16: the whole map, every entity and every corpse as `character`
+    /// perceives them, stamped with the clock. Hit points for `character`
+    /// alone (A9); a position, a disposition and a condition for the
+    /// others: no speed, cost, next turn or hit points (R18).
+    pub fn snapshot(&self, character: EntityId) -> Snapshot {
+        // Read first: a `character` that is not embodied crashes here (F3),
+        // instead of leaving a snapshot with no hit points.
+        let Health { current, max } = self.health(character);
+        let perception = Perception::whole_map(self, character);
+        Snapshot {
+            time: self.clock(),
+            width: self.terrain_width(),
+            terrain: self.terrain().to_vec(),
+            entities: self
+                .entities()
+                .map(|entity| PerceivedEntity {
+                    entity,
+                    position: perception.position(entity),
+                    disposition: perception.disposition(entity),
+                    health: if entity == character {
+                        PerceivedHealth::HitPoints { current, max }
+                    } else {
+                        PerceivedHealth::Condition(perception.condition(entity))
+                    },
+                })
+                .collect(),
+            corpses: self.perceived_corpses(character),
+        }
+    }
+
+    /// D4, R16: every corpse, in the order of the deaths, as `character`
+    /// perceives it. It recognizes the corpse of an entity it perceived
+    /// alive: one that died after its creation or its arrival. A stranger
+    /// recognizes the corpses of the deaths after its arrival alone (D11),
+    /// from the rank recorded then. A character that no death created
+    /// recognizes every corpse. Read from saved state, never from the
+    /// perceived changes (F6).
+    fn perceived_corpses(&self, character: EntityId) -> Vec<PerceivedCorpse> {
+        let first_recognized = self.first_recognized_corpse(character);
+        self.corpses()
+            .into_iter()
+            .zip(0_u64..)
+            .map(|(corpse, rank)| PerceivedCorpse {
+                position: corpse.position,
+                died: corpse.died,
+                entity: first_recognized
+                    .is_none_or(|first| rank >= first)
+                    .then_some(corpse.entity),
+            })
+            .collect()
+    }
+
+    /// R9, H7, H10: the turn of `character`. `None` when the world awaits
+    /// another entity: its costs and its healing numbers go only to its own
+    /// controller (R18).
+    pub fn turn(&self, character: EntityId) -> Option<Turn> {
+        (self.awaited() == character).then(|| Turn {
+            offers: self.offers(),
+            healing_time: self.healing_time(character).get(),
+            waiting_time: self.waiting_time(character),
+            time_to_full_hit_points: healing::time_to_full_hit_points(self, character),
+        })
     }
 
     /// The map, which every character perceives whole (R16).

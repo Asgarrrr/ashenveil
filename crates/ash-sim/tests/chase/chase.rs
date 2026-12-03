@@ -5,7 +5,6 @@ use std::collections::VecDeque;
 
 use ash_core::tile::{Direction, Terrain, TilePosition};
 use ash_sim::action::Action;
-use ash_sim::perception;
 use ash_sim::world::World;
 
 /// The offered move that leaves the awaited character the fewest straight
@@ -34,7 +33,7 @@ pub fn chase(world: &World, target: TilePosition) -> Action {
 /// The count of straight moves from each floor tile to `target` on the
 /// terrain the awaited character perceives (R16), entities ignored.
 fn straight_moves_to(world: &World, target: TilePosition) -> impl Fn(TilePosition) -> u32 {
-    let snapshot = perception::snapshot(world, world.awaited());
+    let snapshot = world.snapshot(world.awaited());
     let width = snapshot.width;
     // A step off the west or north side crashes in `step`, off the south
     // side on the terrain. A step off the east side would wrap to the next

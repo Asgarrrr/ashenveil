@@ -19,7 +19,7 @@ use ash_protocol::message::{
 };
 use ash_sim::action::Action as SimAction;
 use ash_sim::death::Died as SimDied;
-use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange};
+use ash_sim::perception::{ChangeKind, Outcome, PerceivedChange};
 use ash_sim::world::World;
 
 use connection::{Socket, send};
@@ -188,7 +188,7 @@ impl Session {
 
     /// The snapshot of `character` as the server must send it.
     fn snapshot(&self, character: EntityId) -> ServerMessage {
-        let snapshot = perception::snapshot(&self.world, character);
+        let snapshot = self.world.snapshot(character);
         ServerMessage::Snapshot(Snapshot {
             time: snapshot.time,
             width: snapshot.width,
@@ -221,7 +221,7 @@ impl Session {
     /// The turn of `character` as the server must send it.
     fn awaited(&self, character: EntityId) -> ServerMessage {
         assert_eq!(self.world.awaited(), character);
-        let turn = perception::turn(&self.world, character).expect("the world awaits it");
+        let turn = self.world.turn(character).expect("the world awaits it");
         ServerMessage::Awaited {
             time: self.world.clock(),
             entity: character,

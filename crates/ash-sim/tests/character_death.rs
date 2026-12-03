@@ -24,7 +24,7 @@ use ash_sim::combat::Condition;
 use ash_sim::controller::Controller;
 use ash_sim::death::Died;
 use ash_sim::perception::{
-    self, ChangeKind, Disposition, Outcome, PerceivedChange, PerceivedCorpse, PerceivedEntity,
+    ChangeKind, Disposition, Outcome, PerceivedChange, PerceivedCorpse, PerceivedEntity,
     PerceivedHealth, Snapshot,
 };
 use ash_sim::species::Species;
@@ -225,7 +225,7 @@ fn a_character_struck_to_death_leaves_a_character_corpse_and_a_stranger_on_the_s
     // D2, D4: the corpse of the victim says a character, in the snapshot of
     // the striker. D8: the victim died on the start tile and left it free,
     // so the stranger stands there.
-    let seen_by_striker = perception::snapshot(&world, striker);
+    let seen_by_striker = world.snapshot(striker);
     assert_eq!(
         seen_by_striker.corpses,
         [corpse(Died::Character, victim, START)]
@@ -247,7 +247,8 @@ fn a_character_struck_to_death_leaves_a_character_corpse_and_a_stranger_on_the_s
     );
     // A7: the stranger has 10 hit points of 10. R6: at speed 1, its wait
     // costs 50.
-    let own = perception::snapshot(&world, stranger)
+    let own = world
+        .snapshot(stranger)
         .entities
         .into_iter()
         .find(|perceived| perceived.entity == stranger)
@@ -564,16 +565,12 @@ fn crowd_to_the_death(seed: u64) -> Option<(Crowd, Before)> {
                 // Every character, as it perceives the world before this
                 // strike, which may be the lethal one.
                 seen = world.perceived_changes().len();
-                before = perception::snapshot(world, striker)
+                before = world
+                    .snapshot(striker)
                     .entities
                     .iter()
                     .filter(|perceived| perceived.disposition.is_none())
-                    .map(|perceived| {
-                        (
-                            perceived.entity,
-                            perception::snapshot(world, perceived.entity),
-                        )
-                    })
+                    .map(|perceived| (perceived.entity, world.snapshot(perceived.entity)))
                     .collect();
                 Action::Attack(Direction::West)
             } else {
@@ -695,14 +692,14 @@ fn the_death_of_a_character_changes_nothing_else() {
             continue;
         }
         assert_eq!(
-            perception::snapshot(&world, viewer),
+            world.snapshot(viewer),
             with_death(seen_before, victim, START),
             "seen by {viewer:?}"
         );
     }
     // The preconditions of that claim: what stays is not what a world
     // begins with.
-    let seen_by_striker = perception::snapshot(&world, striker);
+    let seen_by_striker = world.snapshot(striker);
     assert_eq!(
         seen_by_striker.corpses[0],
         corpse(Died::Creature, first, at(5, 1))
@@ -756,7 +753,8 @@ fn the_death_of_a_character_changes_nothing_else() {
     through_the_ellipsis(&mut world, victim);
     let strangers =
         [north_of_second, west_of_third, victim].map(|dead| stranger_after(&world, dead));
-    let characters: Vec<EntityId> = perception::snapshot(&world, strangers[2])
+    let characters: Vec<EntityId> = world
+        .snapshot(strangers[2])
         .entities
         .iter()
         .filter(|perceived| perceived.disposition.is_none())
@@ -765,7 +763,7 @@ fn the_death_of_a_character_changes_nothing_else() {
     assert_eq!(characters, strangers);
     let expected = [START, at(2, 1), at(1, 2)];
     for viewer in characters {
-        let snapshot = perception::snapshot(&world, viewer);
+        let snapshot = world.snapshot(viewer);
         let positions = strangers.map(|stranger| {
             snapshot
                 .entities
@@ -813,7 +811,7 @@ fn the_stranger_takes_the_nearest_free_floor_tile_in_row_order() {
         // D2: the corpse lies where the victim died, not where its stranger
         // arrives.
         assert_eq!(
-            perception::snapshot(&world, striker).corpses,
+            world.snapshot(striker).corpses,
             [corpse(Died::Character, victim, at(4, 4))],
             "{held} held"
         );
@@ -1019,7 +1017,7 @@ fn a_stranger_dies_in_turn_and_a_second_stranger_arrives() {
     // D2, D4: both corpses say a character, in the order of the deaths, in
     // the snapshot of the striker.
     assert_eq!(
-        perception::snapshot(&world, striker).corpses,
+        world.snapshot(striker).corpses,
         [
             corpse(Died::Character, victim, START),
             corpse(Died::Character, first, START),
