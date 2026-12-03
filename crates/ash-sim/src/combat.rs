@@ -138,7 +138,7 @@ pub(crate) fn struck(world: &World, attacker: EntityId, outcome: Outcome) -> Vec
         .iter()
         .any(|effect| matches!(effect, Effect::Remove { entity } if *entity == target));
     if !died {
-        effects.extend(harmed(world, attacker, target));
+        effects.push(harmed(world, attacker, target));
     }
     effects
 }
@@ -148,14 +148,14 @@ pub(crate) fn struck(world: &World, attacker: EntityId, outcome: Outcome) -> Vec
 /// time. From then on it regards that species as a threat. No disposition
 /// changes at the attack: the intention of `target` changes at its next
 /// turn (C7).
-fn harmed(world: &World, attacker: EntityId, target: EntityId) -> Vec<Effect> {
-    alloc::vec![Effect::Remember {
+fn harmed(world: &World, attacker: EntityId, target: EntityId) -> Effect {
+    Effect::Remember {
         entity: target,
         memory: MemoryOfAHarm {
             species: world.species(attacker),
             time: world.clock(),
         },
-    }]
+    }
 }
 
 /// A6, A8 to A11: what a hit on `target` changes, in order. The target
