@@ -1,5 +1,6 @@
 //! The hunt of a target by the awaited character: strike it when it stands
-//! next to it, chase it otherwise.
+//! next to it, chase it otherwise. A test that mounts it mounts `chase.rs`
+//! too.
 
 use ash_core::tile::{Direction, TilePosition};
 use ash_sim::action::Action;

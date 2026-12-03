@@ -1,5 +1,5 @@
 //! The walk of the awaited character to a target tile, which stops next
-//! to it.
+//! to it. A test that mounts it mounts `chase.rs` too.
 
 use ash_core::tile::{Direction, TilePosition};
 use ash_sim::action::Action;

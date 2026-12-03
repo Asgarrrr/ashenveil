@@ -1,5 +1,6 @@
 //! The walk of a character to the hostile creature, for the tests that
-//! keep a character next to it until it dies.
+//! keep a character next to it until it dies. A test that mounts it mounts
+//! `action.rs` and `chase.rs` too.
 
 use ash_core::entity::EntityId;
 use ash_protocol::message::Action;

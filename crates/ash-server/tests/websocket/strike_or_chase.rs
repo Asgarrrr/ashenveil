@@ -1,5 +1,6 @@
 //! The hunt of a target on the simulation, for the tests that plan a
-//! session where the character strikes a creature.
+//! session where the character strikes a creature. A test that mounts it
+//! mounts `chase.rs` too.
 
 use ash_core::tile::TilePosition;
 use ash_sim::action::Action as SimAction;
