@@ -152,9 +152,9 @@ impl Session {
         messages
     }
 
-    /// D6: the character the client's controller drives now.
-    fn driven(&self) -> EntityId {
-        let mut character = self.first;
+    /// D6: the character the controller of `first` drives now.
+    fn driven(&self, first: EntityId) -> EntityId {
+        let mut character = first;
         while let Some(stranger) = self.world.stranger_of(character) {
             character = stranger;
         }
@@ -177,7 +177,7 @@ impl Session {
     /// Asserts the reply holds the controller's new changes, then the
     /// snapshot of a stranger that arrived meanwhile, then the next turn.
     fn command(&mut self, action: Action) -> Vec<ServerMessage> {
-        let drove = self.driven();
+        let drove = self.driven(self.first);
         let seen = self.controller_changes().len();
         send(
             &mut self.socket,
@@ -188,7 +188,7 @@ impl Session {
         );
         let reply = self.read();
         assert_eq!(self.world.submit(action::to_sim(action)), Ok(()));
-        while self.world.awaited() == self.second {
+        while self.world.awaited() == self.driven(self.second) {
             let attack = SimAction::Attack(Direction::West);
             let offered = self
                 .world
@@ -206,7 +206,7 @@ impl Session {
             "{reply:?}"
         );
         let rest = &reply[expected.len().min(reply.len())..];
-        let driven = self.driven();
+        let driven = self.driven(self.first);
         let turn = self.awaited(driven);
         if driven == drove {
             assert_eq!(rest, [turn], "{reply:?}");
