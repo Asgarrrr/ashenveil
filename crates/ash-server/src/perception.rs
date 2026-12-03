@@ -1,5 +1,6 @@
 //! What the controller of a character learns, as protocol messages: the
-//! perception `ash_sim::perception` computes (R15 to R18), translated.
+//! perception the world computes (R15 to R18), in the types of
+//! `ash_sim::perception`, translated.
 
 use ash_core::entity::EntityId;
 use ash_core::time::Time;
