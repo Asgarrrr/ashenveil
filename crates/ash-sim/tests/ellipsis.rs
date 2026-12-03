@@ -428,10 +428,11 @@ fn a_creature_wounded_before_the_death_heals_during_the_ellipsis() {
         (died + 1..died + ELLIPSIS).contains(&conditions[1].time.units()),
         "{conditions:?}"
     );
-    // C31, C32: its intention ended at its first turn after the death. A
-    // precondition, not the claim: at the arrival it stands more than 6
-    // tiles from the stranger, so beyond its critical zone (C25), and it
-    // holds no intention toward the stranger: neutral (C5).
+    // A precondition, not the claim: at the arrival it stands more than 6
+    // tiles from the stranger, so beyond its critical zone (C25). Its
+    // disposition toward the stranger is neutral by C5: a disposition is
+    // toward one character. The end of its intention is proved in
+    // `pursuit.rs::the_death_of_its_target_ends_the_intention_at_its_next_turn_where_it_chooses_again`.
     let (from, to) = (world.position(hostile), world.position(stranger));
     assert!(from.x.abs_diff(to.x).max(from.y.abs_diff(to.y)) > 6);
     let seen = perceived(&world, stranger, hostile);

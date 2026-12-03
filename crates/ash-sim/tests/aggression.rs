@@ -688,11 +688,13 @@ fn in_the_skeleton_world_the_creature_kills_the_character_and_strikes_the_strang
             .collect::<Vec<_>>()
     );
 
-    // C31, C32: its intention ended at its first turn after the death. A
-    // precondition, not the claim: at the arrival it stands more than 6
-    // tiles from the stranger, so beyond its critical zone (C25), and it
-    // holds no intention toward the stranger: neutral (C5). H4: during the
-    // ellipsis it healed the hit points the character's hit took.
+    // A precondition, not the claim: at the arrival it stands more than 6
+    // tiles from the stranger, so beyond its critical zone (C25). Its
+    // disposition toward the stranger is neutral by C5: a disposition is
+    // toward one character. The end of its intention is proved in
+    // `pursuit.rs::the_death_of_its_target_ends_the_intention_at_its_next_turn_where_it_chooses_again`.
+    // H4: during the ellipsis it healed the hit points the character's hit
+    // took.
     let (from, to_stranger) = (world.position(creature), world.position(stranger));
     assert!(
         from.x
@@ -802,8 +804,10 @@ fn a_neutral_creature_that_a_character_provoked_kills_it_and_strikes_its_strange
     );
     let stranger = stranger.expect("asserted above");
 
-    // C31, C32: its intention ended at its first turn after the death. At
-    // the arrival it holds none toward the stranger: neutral (C5).
+    // At the arrival its disposition toward the stranger is neutral by C5:
+    // a disposition is toward one character. The end of its intention is
+    // proved in
+    // `pursuit.rs::the_death_of_its_target_ends_the_intention_at_its_next_turn_where_it_chooses_again`.
     assert_eq!(
         perceived(&world, stranger, creature).disposition,
         Some(Disposition::Neutral)
