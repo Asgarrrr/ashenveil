@@ -38,10 +38,10 @@ mod turn;
 /// the character, then two strikes: both hit, and the second kills it.
 const COMMANDS: [Action; 5] = [
     Action::Move(Direction::East),
-    Action::Move(Direction::SouthEast),
+    Action::Move(Direction::East),
     Action::Wait,
-    Action::Attack(Direction::SouthEast),
-    Action::Attack(Direction::SouthEast),
+    Action::Attack(Direction::East),
+    Action::Attack(Direction::East),
 ];
 
 /// The play of the test on the near world of `seed`: `COMMANDS`. When the

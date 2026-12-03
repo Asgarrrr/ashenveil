@@ -9,10 +9,10 @@
 // client said Hello, then commanded entity 0, which starts at (1, 1). The
 // fixtures other than `stranger.json` record the near entry of the server,
 // `serve_with_near_creatures`: the hostile creature, entity 1, starts at
-// (7, 4); the neutral creature, entity 2, starts at (1, 4). The hostile
-// creature starts neutral. At its first turn entity 0 stands within 6
-// moves of it, so it turns hostile and pursues entity 0 (C25, C34); it
-// strikes it when adjacent (A13). The neutral creature roams.
+// (7, 1); the neutral creature, entity 2, starts at (1, 4). The hostile
+// creature starts neutral. At its first turn entity 0 stands in its sight
+// and within 6 moves of it, so it turns hostile and pursues entity 0 (C14,
+// C25, C34); it strikes it when adjacent (A13). The neutral creature roams.
 // `crates/ash-server/tests/web_fixtures.rs` records each session again and
 // fails when the server no longer sends these bytes.
 //
@@ -32,11 +32,11 @@
 // twice (A3). The first attack hit it. At its next turn it turned hostile,
 // then struck entity 0 (C6, C7, A13).
 //
-// `fixtures/death.json`: another world. Entity 0 moved east, then
-// southeast, waited while the hostile creature came next to it, then
-// attacked it to the southeast twice. The first hit left it wounded (A10),
-// the second killed it (A8). In between, it missed entity 0 (A13). Entity
-// 0 then moved southeast, onto the tile the creature left.
+// `fixtures/death.json`: another world. Entity 0 moved east twice, waited
+// while the hostile creature came next to it, then attacked it to the east
+// twice. The first hit left it wounded (A10), the second killed it (A8).
+// In between, it missed entity 0 (A13). Entity 0 then moved east, onto the
+// tile the creature left.
 //
 // `fixtures/stranger.json`: the struck entry of the server,
 // `serve_with_struck_character`, another world with no creature. Entity 1,
@@ -169,11 +169,11 @@ test("the recorded walk gives the map, positions, clock, costs and log", () => {
 
   assert.equal(world.controlled, 0);
   // R16: each creature is one more perceived entity, stepped like the
-  // character: entity 1 west, west, northwest from (7, 4), entity 2 north,
+  // character: entity 1 west, west, west from (7, 1), entity 2 north,
   // north, south, southeast from (1, 4).
   assert.deepEqual(positions(world), [
     [0, { x: 3, y: 2, z: 0 }],
-    [1, { x: 4, y: 3, z: 0 }],
+    [1, { x: 4, y: 1, z: 0 }],
     [2, { x: 2, y: 4, z: 0 }],
   ]);
   assert.equal(world.time, 250);
@@ -181,7 +181,7 @@ test("the recorded walk gives the map, positions, clock, costs and log", () => {
   assert.equal(
     world.offers.length,
     10,
-    "every move is open at (3, 2), wait, and an attack on the creature at (4, 3)",
+    "every move is open at (3, 2), wait, and an attack on the creature at (4, 1)",
   );
   assert.equal(world.costOf(wait), 50);
   assert.equal(world.costOf(move("northwest")), 100);
@@ -203,7 +203,7 @@ test("the recorded walk gives the map, positions, clock, costs and log", () => {
     act(125, 2, { kind: "bumped", target: 0 }),
     stepped(150, 0, "southeast"),
     stepped(175, 2, "south"),
-    stepped(200, 1, "northwest"),
+    stepped(200, 1, "west"),
     stepped(225, 2, "southeast"),
   ]);
   assert.equal(world.refused, false);
@@ -366,10 +366,10 @@ test("the map draws each corpse on its tile, under the entities", () => {
 });
 
 test("a perceived death leaves a corpse on the tile where the model perceived the entity", () => {
-  // The recorded death: the hostile creature, entity 1, died at (4, 3).
+  // The recorded death: the hostile creature, entity 1, died at (4, 1).
   const died = indexOf(death, isDeath);
   assert.deepEqual(replay(death.slice(0, died)).corpses, []);
-  assert.deepEqual(replay(death).corpses, [corpse(4, 3, "creature", 1)]);
+  assert.deepEqual(replay(death).corpses, [corpse(4, 1, "creature", 1)]);
 
   // A character has no disposition: its corpse is a character's.
   const world = new PerceivedWorld();
@@ -460,7 +460,7 @@ test("a bump leaves the mover in place and logs whom it bumped into", () => {
   assert.deepEqual(bumped.log.at(-1), act(200, 0, { kind: "bumped", target: 2 }));
   assert.deepEqual(positions(replay(bump)), [
     [0, { x: 3, y: 3, z: 0 }],
-    [1, { x: 4, y: 3, z: 0 }],
+    [1, { x: 4, y: 1, z: 0 }],
     [2, { x: 4, y: 2, z: 0 }],
   ]);
 });
@@ -512,14 +512,14 @@ test("a death removes the dead creature, and no other entity, and is logged afte
   const after = replay(death.slice(0, died + 1));
 
   assert.deepEqual(positions(before), [
-    [0, { x: 3, y: 2, z: 0 }],
-    [1, { x: 4, y: 3, z: 0 }],
-    [2, { x: 3, y: 3, z: 0 }],
+    [0, { x: 3, y: 1, z: 0 }],
+    [1, { x: 4, y: 1, z: 0 }],
+    [2, { x: 3, y: 2, z: 0 }],
   ]);
   // A8: the hostile creature, entity 1, left the world.
   assert.deepEqual(positions(after), [
-    [0, { x: 3, y: 2, z: 0 }],
-    [2, { x: 3, y: 3, z: 0 }],
+    [0, { x: 3, y: 1, z: 0 }],
+    [2, { x: 3, y: 2, z: 0 }],
   ]);
   // A11: the hit that killed it, then its death, at the same time.
   assert.deepEqual(after.log.slice(-2), [
@@ -570,8 +570,8 @@ test("after the death the world goes on without the dead creature", () => {
 
   // The character stepped onto the tile the dead creature left (A8).
   assert.deepEqual(positions(world), [
-    [0, { x: 4, y: 3, z: 0 }],
-    [2, { x: 3, y: 4, z: 0 }],
+    [0, { x: 4, y: 1, z: 0 }],
+    [2, { x: 3, y: 2, z: 0 }],
   ]);
   assert.equal(world.time, 550);
   assert.equal(world.costOf(strike("southwest")), 100, "the neutral creature stands southwest");
@@ -767,7 +767,7 @@ test("the recorded attack makes the neutral creature hostile at its next turn, r
   assert.deepEqual(replay(attack.slice(0, changed + 2)).log.slice(-5), [
     act(200, 0, { kind: "hit", target: 2 }),
     { kind: "condition", time: 200, entity: 2, condition: "wounded" },
-    act(200, 1, { kind: "stepped", direction: "northwest" }),
+    act(200, 1, { kind: "stepped", direction: "west" }),
     { kind: "disposition", time: 200, entity: 2, disposition: "hostile" },
     act(200, 2, { kind: "hit", target: 0 }),
   ]);
@@ -818,7 +818,7 @@ test("the page logs a change of disposition as the creature turning hostile", ()
   // The log shows the newest change first.
   assert.deepEqual(drawn(world).log.lines.slice(0, 3), [
     "200  entity 2 turns hostile",
-    "200  entity 1 steps northwest",
+    "200  entity 1 steps west",
     "200  entity 2 looks wounded",
   ]);
 });
