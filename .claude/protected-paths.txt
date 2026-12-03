@@ -36,6 +36,10 @@ rust-toolchain
 # cannot be listed, since every new module edits it.
 xtask/src/verify/sim_purity.rs
 
+# The check of what a rule reaches (ADR 0008, clause 5; spec 0006, S3).
+xtask/src/verify/rule_reach.rs
+xtask/src/verify/rule_reach/
+
 # Hooks: the commit-time and Claude Code hook logic, setup, the installed
 # launchers (.git/hooks/) and the Claude Code settings (.claude/). Not
 # covered: the shared cargo runner of verify. Only review guards it; CI does
