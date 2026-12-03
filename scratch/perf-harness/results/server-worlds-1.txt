@@ -1,0 +1,4 @@
+# server_e2e worlds, load average at start: { 28.82 19.86 13.79 }
+## Worlds held after their connection closed
+2000 worlds created then left: +3863728 live bytes, 1932 B per held world
+# load average at end: { 28.82 19.86 13.79 }

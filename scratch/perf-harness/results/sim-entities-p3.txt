@@ -1,0 +1,18 @@
+# sim_scaling entities, load average at start: { 8.15 11.92 10.38 }
+Roam   creatures=      10 | turns  15460 live>=    10 | instr/turn         9397 | ns/turn median         354 [        353 ..         370] | allocs/turn     4.8 | bytes/turn        892
+Roam   creatures=      30 | turns  15371 live>=    30 | instr/turn         8541 | ns/turn median         352 [        348 ..         364] | allocs/turn     5.2 | bytes/turn        818
+Roam   creatures=     100 | turns  15476 live>=   100 | instr/turn         8383 | ns/turn median         353 [        352 ..         368] | allocs/turn     5.0 | bytes/turn        900
+Roam   creatures=     300 | turns  15304 live>=   300 | instr/turn         8304 | ns/turn median         332 [        328 ..         338] | allocs/turn     4.9 | bytes/turn        894
+Roam   creatures=    1000 | turns  15409 live>=  1000 | instr/turn         8372 | ns/turn median         335 [        331 ..         338] | allocs/turn     4.9 | bytes/turn        879
+Roam   creatures=    3000 | turns   3020 live>=  3000 | instr/turn         8554 | ns/turn median         381 [        371 ..         384] | allocs/turn     4.9 | bytes/turn        807
+Roam   creatures=   10000 | turns   1071 live>= 10000 | instr/turn         8720 | ns/turn median         427 [        417 ..         448] | allocs/turn     4.9 | bytes/turn        896
+fit Roam by creatures: instr/turn ~ x^-0.01, ns/turn ~ x^0.02 (all points); upper half: instr ~ x^0.01
+Melee  creatures=      10 | turns   1592 live>=     3 | instr/turn        30197 | ns/turn median        1343 [       1054 ..        2163] | allocs/turn    10.9 | bytes/turn      14957
+Melee  creatures=      30 | turns   1564 live>=     6 | instr/turn        37241 | ns/turn median        1678 [       1445 ..        2450] | allocs/turn    14.8 | bytes/turn      24739
+Melee  creatures=     100 | turns   1539 live>=    66 | instr/turn        59321 | ns/turn median        2661 [       2617 ..        2812] | allocs/turn    21.3 | bytes/turn      38270
+Melee  creatures=     300 | turns   1616 live>=   274 | instr/turn        69249 | ns/turn median        3372 [       3131 ..        7885] | allocs/turn    26.4 | bytes/turn      50989
+Melee  creatures=    1000 | turns   5098 live>=   946 | instr/turn        71819 | ns/turn median        3497 [       3434 ..        4720] | allocs/turn    27.1 | bytes/turn      52289
+Melee  creatures=    3000 | turns   9080 live>=  2853 | instr/turn       101009 | ns/turn median        4434 [       3507 ..        4504] | allocs/turn    28.0 | bytes/turn      54703
+Melee  creatures=   10000 | turns   9203 live>=  9914 | instr/turn        86201 | ns/turn median        4458 [       4280 ..        4474] | allocs/turn    30.4 | bytes/turn      55652
+fit Melee by creatures: instr/turn ~ x^0.17, ns/turn ~ x^0.18 (all points); upper half: instr ~ x^0.08
+# load average at end: { 8.15 11.92 10.38 }

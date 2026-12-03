@@ -1,0 +1,9 @@
+# sim_scaling map, load average at start: { 33.15 20.37 13.90 }
+Melee  tiles=    4096 | turns   1621 live>=   170 | instr/turn        68553 | ns/turn median        2698 [       2455 ..        2745] | allocs/turn    25.1 | bytes/turn       7944
+Melee  tiles=   16384 | turns   1621 live>=   170 | instr/turn        68058 | ns/turn median        2546 [       2435 ..        2655] | allocs/turn    25.1 | bytes/turn       7944
+Melee  tiles=   65536 | turns   1621 live>=   170 | instr/turn        68056 | ns/turn median        2509 [       2390 ..        2614] | allocs/turn    25.1 | bytes/turn       7944
+Melee  tiles=  262144 | turns   1621 live>=   170 | instr/turn        66638 | ns/turn median        2497 [       2424 ..        2748] | allocs/turn    25.1 | bytes/turn       7944
+Melee  tiles= 1048576 | turns   1621 live>=   170 | instr/turn        66408 | ns/turn median        2516 [       2404 ..        2634] | allocs/turn    25.1 | bytes/turn       7944
+Melee  tiles= 4194304 | turns   1621 live>=   170 | instr/turn        65546 | ns/turn median        2484 [       2334 ..        2546] | allocs/turn    25.1 | bytes/turn       7944
+fit Melee of 200 by tiles: instr/turn ~ x^-0.01, ns/turn ~ x^-0.01 (all points); upper half: instr ~ x^-0.01
+# load average at end: { 33.15 20.37 13.90 }
