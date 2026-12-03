@@ -14,6 +14,7 @@ use ash_sim::controller::Controller;
 use ash_sim::species::Species;
 use ash_sim::world::World;
 
+use crate::perception;
 use crate::quarantine::{self, Quarantined};
 
 /// The seed of the world `token` starts. The registry keeps every world
@@ -74,9 +75,9 @@ pub struct HostedWorld {
     /// The world violates an invariant once it accepts a command. Only
     /// `Registry::with_fault` sets it; no message can.
     pub faulty: bool,
-    /// The second character of the test entry, which the server drives
-    /// (`strike`). Only `Registry::with_struck_character` sets it; no
-    /// message can.
+    /// The second character of the test entry, which the server drives,
+    /// then each stranger that follows it (`strike`). Only
+    /// `Registry::with_struck_character` sets it; no message can.
     pub striker: Option<EntityId>,
 }
 
@@ -184,12 +185,13 @@ fn near_world(seed: u64) -> World {
     world
 }
 
-/// The test entry: while `world` awaits `striker`, it attacks west, toward
-/// the start tile of the first character, or waits when that attack is not
-/// offered (R14).
+/// The test entry: while `world` awaits the character the controller of
+/// `striker` drives now, `striker` or the last stranger that followed it
+/// (D6), that character attacks west, toward the start tile of the first
+/// character, or waits when that attack is not offered (R14).
 pub fn strike(world: &mut World, striker: EntityId) {
     let attack = Action::Attack(Direction::West);
-    while world.awaited() == striker {
+    while world.awaited() == perception::driven(world, striker) {
         let offered = world.offers().iter().any(|offer| offer.action == attack);
         let action = if offered { attack } else { Action::Wait };
         if world.submit(action).is_err() {
