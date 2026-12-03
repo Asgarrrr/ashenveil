@@ -6,6 +6,8 @@ phase 1 walking skeleton. Later designs deepen this system; they do not
 replace it. The brainstorm record is `docs/plans/0002-action-and-time-brainstorm.md`.
 Amended on 2026-11-30: the perception and controller hooks point to the
 creature behavior design. Brainstorm: `docs/plans/0008-bestiary-brainstorm.md`.
+Amended on 2026-12-03: rule 11 binds every attack too (Interactions, row
+Map). Issue #37.
 
 ## Pillars served
 
@@ -105,7 +107,7 @@ hook with a placeholder rule; the named future design replaces it.
 | Bump | Fails, costs the move, perceived by both. | Combat and social designs decide which verb a bump resolves to, if any. |
 | Perception | Whole map, every entity (rule 16). | Creature behavior design (`docs/design/creature-behavior.md`): one sense rule for every entity, and the senses of a creature. Perception design: the senses of the character, light, hearing, traces. Rules 10, 12, 15, 17 and 18 already hold under both. |
 | Controller | The player, or a random wander for the creature. | Creature behavior design (`docs/design/creature-behavior.md`): one simulation controller drives every creature. Rule 14 binds every controller. |
-| Map | One small fixed map with walls. | Terrain and world generation. Rule 11 binds every map. |
+| Map | One small fixed map with walls. | Terrain and world generation. Rule 11 binds every map, and every attack (attack, rule 3). |
 | Between sessions | State kept while the server runs. | Persistence and catch-up designs. |
 
 ## Out of scope

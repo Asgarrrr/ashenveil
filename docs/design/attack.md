@@ -9,7 +9,9 @@ healing raises hit points (rules 9 and 11). Brainstorm:
 `docs/plans/0007-cost-of-death-brainstorm.md`. Amended on 2026-11-30: the
 disposition comes from the intention of the creature, the memory of a harm
 fades, and a creature attacks the target of its intention (rules 4, 11 and
-13). Brainstorm: `docs/plans/0008-bestiary-brainstorm.md`.
+13). Brainstorm: `docs/plans/0008-bestiary-brainstorm.md`. Amended on
+2026-12-03: an attack follows rule 11 of action and time (rule 3). Issue
+#37.
 
 ## Pillars served
 
@@ -41,8 +43,11 @@ player must choose the attack action on purpose.
    hostile is an attack on that creature.
 2. A move into a tile held by any other entity is a bump (action and time,
    rule 13).
-3. The attack action strikes an adjacent entity on purpose, hostile or
-   not. It is always available when an entity is adjacent.
+3. The attack action strikes an entity on an adjacent tile, on purpose,
+   hostile or not. Adjacent means that one move joins the two tiles
+   (action and time, rules 4 and 11), entities ignored. So no attack
+   reaches across a wall corner. The attack is always available when an
+   entity stands on an adjacent tile.
 4. The character perceives the disposition of each creature toward it:
    neutral, warning or hostile (creature behavior, rule 5). An attack on an
    entity, whether it hits or misses, is a harm. The entity remembers it
@@ -102,8 +107,5 @@ player must choose the attack action on purpose.
 
 - **Why a creature is hostile.** A character cannot tell a creature made
   hostile from one created hostile. Decide in the traces design.
-- **Adjacent across a wall corner.** A hostile creature can strike across
-  a corner that no move can cut (action and time, rule 11). Issue #37
-  holds the question.
 
 None blocks a slice.
