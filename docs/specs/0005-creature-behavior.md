@@ -836,8 +836,10 @@ started.
 
 The main session counted the reach of S4 on `0e22d72` before any
 `implementer` started. The human answered on 2026-12-03 (amendment 1).
-Amendments 2 to 17 are proposed; the human confirms them with the slice
+Amendments 2 to 18 are proposed; the human confirms them with the slice
 report. Amendments 4 to 17 were written at the end of the slice.
+Amendment 18 was written after the slice report: the human judged the
+slice slow and asked for the fix.
 
 1. S4 stays one slice, one branch and one pull request, in two planned
    batches. Each batch is one `implementer` in a fresh context. Batch 1:
@@ -940,3 +942,31 @@ report. Amendments 4 to 17 were written at the end of the slice.
     for an intention that changes and keeps its target cannot fire
     before S6. `Distance` lives in `intention.rs`; S6 gives it a second
     user, the alert distance, and decides its module.
+18. A turn of pursuit walked the whole map twice: from the creature
+    for the critical zone, from its target for the step. One walk takes
+    0.71 ms in the test profile and 45 µs in the release profile. Now a
+    creature that keeps its target takes one walk, from the tile of its
+    target, that stops at the exit value. The search of a threat takes
+    one walk, from the tile of the creature, that stops at the enter
+    value. `Map::moves_within` is that walk; it asks the map for a move
+    only toward a tile it has not reached. Two walks of the whole map
+    stay: the arrival tile of D8, and several threats in the zone by an
+    attack alone with none nearer, whose order needs exact counts
+    (amendment 10). No behavior changes: a probe of 320 scripted runs,
+    not committed, gives the same perceived changes before and after.
+    Acceptance gains: a walk that stops at a count reaches the tiles of
+    the whole walk up to it alone; of two threats that the creature can
+    only attack, the nearer in moves is its target, with no draw. Times
+    of the targets, test profile, on `0e22d72`, before and after:
+    `pursuit` none, 0.37 s, 0.03 s; `condition` 0.05 s, 0.33 s, 0.02 s;
+    `death` 0.05 s, 0.38 s, 0.03 s; `web_fixtures` 0.05 s, 0.63 s,
+    0.05 s; `corpse` 0.01 s, 0.83 s, 0.46 s; `attack_over_websocket`
+    0.25 s, 0.91 s, 0.81 s; `hostility_over_websocket` 0.06 s, 0.30 s,
+    0.20 s; `ellipsis` 0.16 s, 0.34 s, 0.30 s. What stays in `corpse`
+    and in the two server targets is the search of a seed, not the
+    walks: the character of these tests chases in a straight line and
+    stops at a wall, and the creature no longer comes to it from afar.
+    The search tries 206 seeds, 134 tokens and 30 tokens, against 1, 30
+    and 1 on `0e22d72`. `ellipsis` finds its first seeds as before; the
+    rest of its time was not measured. No test guards the count of
+    walks, as in amendment 12.
