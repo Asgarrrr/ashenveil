@@ -35,9 +35,11 @@ pub fn chase(world: &World, from: TilePosition, target: TilePosition) -> SimActi
 fn straight_moves_to(world: &World, target: TilePosition) -> impl Fn(TilePosition) -> u32 {
     let snapshot = perception::snapshot(world, world.awaited());
     let width = snapshot.width;
-    // The border of the map is wall, so a step from a floor tile stays on
-    // the map and in its row.
+    // A step off the west or north side crashes in `step`, off the south
+    // side on the terrain. A step off the east side would wrap to the next
+    // row: it crashes here instead.
     let index = move |tile: TilePosition| {
+        assert!(tile.x < width, "{tile:?} is east of the map");
         usize::try_from(tile.y * width + tile.x).expect("a tile of the map has an index")
     };
     let mut moves: Vec<Option<u32>> = vec![None; snapshot.terrain.len()];
