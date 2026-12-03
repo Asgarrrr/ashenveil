@@ -15,7 +15,7 @@ use crate::death::{self, Corpse};
 use crate::effect::{Effect, Effects};
 use crate::map::{CHARACTER_START, HOSTILE_START, Map, NEUTRAL_START};
 use crate::own_state::OwnState;
-use crate::perception::{self, ChangeKind, PerceivedChange, Perception};
+use crate::perception::{self, ChangeKind, PerceivedChange, Perception, Snapshot, Turn};
 use crate::scheduler::{Entry, Scheduler};
 use crate::species::{Parameters, Species};
 
@@ -265,6 +265,21 @@ impl World {
                 cost: action::becomes(self, &perception, entity, action).1,
             })
             .collect()
+    }
+
+    /// R16: the whole map, every entity and every corpse as `character`
+    /// perceives them, stamped with the clock. Hit points for `character`
+    /// alone (A9); a position, a disposition and a condition for the
+    /// others: no speed, cost, next turn or hit points (R18).
+    pub fn snapshot(&self, character: EntityId) -> Snapshot {
+        perception::snapshot(self, character)
+    }
+
+    /// R9, H7, H10: the turn of `character`. `None` when the world awaits
+    /// another entity: its costs and its healing numbers go only to its own
+    /// controller (R18).
+    pub fn turn(&self, character: EntityId) -> Option<Turn> {
+        perception::turn(self, character)
     }
 
     /// The map, which every character perceives whole (R16).

@@ -186,6 +186,28 @@ fn a_rule_cannot_build_a_draw_handle() {
     }
 }
 
+/// Spec 0006, decision (c): the readers that serve the server are methods
+/// of the world, so `perception` keeps no reader that takes one. The probe
+/// sits inside `ash-sim`: a reader left `pub(crate)` would still compile.
+#[test]
+fn the_readers_of_the_server_are_methods_of_the_world() {
+    let repo = scratch_workspace();
+    repo.append(
+        &lib_rs("ash-sim"),
+        "pub fn read(world: &world::World, character: ash_core::entity::EntityId) {\n    \
+             let _ = perception::snapshot(world, character);\n    \
+             let _ = perception::turn(world, character);\n}\n",
+    );
+    let (success, stderr) = clippy(&repo);
+    assert!(!success, "{stderr}");
+    for missing in [
+        "cannot find function `snapshot` in module `perception`",
+        "cannot find function `turn` in module `perception`",
+    ] {
+        assert!(stderr.contains(missing), "{missing} still found: {stderr}");
+    }
+}
+
 #[test]
 fn simulation_crates_keep_overflow_checks_in_release() {
     let repo = scratch_workspace();
