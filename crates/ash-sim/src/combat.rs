@@ -80,16 +80,19 @@ pub enum Condition {
 }
 
 /// A1: whether the move of `mover` toward `direction` is an attack on the
-/// entity there: `mover` is a character, and it perceives that entity as a
-/// hostile creature. A creature's move never is (A13).
+/// entity there: `mover` is a character, the entity stands on an adjacent
+/// tile (A3), and `mover` perceives it as a hostile creature. A creature's
+/// move never is (A13).
 pub(crate) fn move_attacks(
     world: &World,
     perception: &Perception<'_>,
     mover: EntityId,
     direction: Direction,
 ) -> bool {
-    let to = perception.position(mover).step(direction);
+    let from = perception.position(mover);
+    let to = from.step(direction);
     world.species(mover) == Species::Character
+        && perception.map().allows_move(from, direction)
         && perception
             .occupant(to)
             .and_then(|occupant| perception.disposition(occupant))
@@ -105,7 +108,11 @@ pub(crate) fn attack(
     direction: Direction,
     draws: &mut Draws,
 ) -> Outcome {
-    let to = world.position(attacker).step(direction);
+    let from = world.position(attacker);
+    let to = from.step(direction);
+    if !world.map().allows_move(from, direction) {
+        ash_core::invariant!("{attacker:?} attacks {to:?}, which is not adjacent")
+    }
     // Under whole-map perception (R16), the target the rules allowed is
     // there.
     let Some(target) = world.occupant(to) else {

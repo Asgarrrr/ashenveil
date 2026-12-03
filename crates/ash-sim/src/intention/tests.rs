@@ -127,7 +127,7 @@ fn threats_across_a_wall_corner_stand_outside_a_critical_zone_of_1() {
         let mut world = World::new(seed, Speed::new(1));
         let neutral = Species::NeutralCreature.parameters();
         // At speed 1 its first turn is its only one before the watcher's
-        // next: a roam at speed 2 could bring it next to a threat.
+        // next: a roam at speed 2 could bring it adjacent to a threat.
         let wary = neutral
             .with_regard(Species::NeutralCreature, Regard::Threat)
             .with_speed(Speed::new(1));

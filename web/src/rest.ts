@@ -73,8 +73,9 @@ export function next(world: PerceivedWorld, rest: Rest): "wait" | Stop | undefin
 
 /**
  * A3, H9: an offered attack points at a tile where the model shows a
- * hostile creature. The offers hold every attack the rules allow, across
- * wall corners too, so the page applies no rule of adjacency.
+ * hostile creature. The offers hold every attack the rules allow, on
+ * adjacent tiles only, never across a wall corner (#37). So the page
+ * applies no rule of adjacency.
  */
 function withinReach(world: PerceivedWorld, { position: { x, y, z } }: PerceivedEntity): boolean {
   const hostile = [...world.entities.values()].filter(({ disposition }) => disposition === "hostile");

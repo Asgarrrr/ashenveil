@@ -31,6 +31,7 @@ Seeded from the product decisions in `docs/plans/0000-methodology.md`.
 | Perceived change | One change a character perceives, stamped with its time and ordered. A character perceives changes from its creation or arrival to its own death. | |
 | Map | The fixed terrain of a world: floor and wall tiles. | |
 | Terrain | What a tile of the map is: floor or wall. | |
+| Adjacent | Two tiles are adjacent when one move joins them: one step in one of the eight directions, past no wall corner (action and time, rules 4 and 11). Entities are ignored. | next to, neighbouring (for a rule) |
 | Snapshot | The whole state one character perceives. Sent when its controller connects, and when its controller starts to drive it. | |
 | Awaited | The entity whose turn it is. Time stops until its controller chooses. | |
 | Resume token | Identifies one controller of one world across connections. | |

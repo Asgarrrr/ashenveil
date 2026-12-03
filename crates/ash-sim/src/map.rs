@@ -85,7 +85,10 @@ impl Map {
     /// Whether the rules let an entity standing at `from` move in
     /// `direction`. Under whole-map perception (R16), the character perceives
     /// every wall, so a move onto one is refused (R10). A move between two
-    /// tiles may not cut a wall corner (R11).
+    /// tiles may not cut a wall corner (R11). It defines adjacent
+    /// (`CONTEXT.md`): the tile one step in `direction` is adjacent to
+    /// `from` when this allows the move, entities ignored. The attack and
+    /// every other reader of adjacency ask here.
     pub fn allows_move(&self, from: TilePosition, direction: Direction) -> bool {
         let to = from.step(direction);
         // A diagonal passes between (to.x, from.y) and (from.x, to.y). For a
