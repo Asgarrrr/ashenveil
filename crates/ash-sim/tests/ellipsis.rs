@@ -24,19 +24,36 @@ use ash_sim::combat::Condition;
 use ash_sim::controller::Controller;
 use ash_sim::death::Died;
 use ash_sim::perception::{
-    self, ChangeKind, Disposition, Outcome, PerceivedChange, PerceivedCorpse, PerceivedEntity,
-    PerceivedHealth,
+    self, ChangeKind, Disposition, Outcome, PerceivedChange, PerceivedCorpse, PerceivedHealth,
 };
 use ash_sim::species::Species;
-use ash_sim::world::World;
+use ash_sim::world::{Setup, World};
 
+#[path = "perception/act.rs"]
+mod act;
+#[path = "perception/change.rs"]
+mod change;
+#[path = "perception/deaths.rs"]
+mod deaths;
+#[path = "chase/move_toward.rs"]
+mod move_toward;
+#[path = "perception/perceived.rs"]
+mod perceived;
 #[path = "draw/seed.rs"]
 mod seed;
 #[path = "draw/strike.rs"]
 mod strike;
+#[path = "world/tile.rs"]
+mod tile;
 
+use act::act;
+use change::change;
+use deaths::deaths;
+use move_toward::{direction_to, move_toward};
+use perceived::perceived;
 use seed::seed_where;
 use strike::strikes;
+use tile::at;
 
 /// D18: a stranger has 10 hit points and a healing time of 1000.
 const ELLIPSIS: u64 = 10_000;
@@ -46,22 +63,6 @@ const MOST_TURNS: usize = 2_000;
 
 /// Where the first character of every world starts (D8).
 const START: TilePosition = TilePosition { x: 1, y: 1, z: 0 };
-
-fn at(x: u32, y: u32) -> TilePosition {
-    TilePosition { x, y, z: 0 }
-}
-
-fn change(time: u64, entity: EntityId, kind: ChangeKind) -> PerceivedChange {
-    PerceivedChange {
-        time: Time::new(time),
-        entity,
-        kind,
-    }
-}
-
-fn act(time: u64, entity: EntityId, outcome: Outcome) -> PerceivedChange {
-    change(time, entity, ChangeKind::Act(outcome))
-}
 
 /// The time of the death of `entity`.
 fn death_time(world: &World, entity: EntityId) -> u64 {
@@ -73,31 +74,12 @@ fn death_time(world: &World, entity: EntityId) -> u64 {
         .unwrap_or_else(|| panic!("{entity:?} never died"))
 }
 
-/// The entities whose death the characters perceived, in order.
-fn deaths(world: &World) -> Vec<EntityId> {
-    world
-        .perceived_changes()
-        .iter()
-        .filter(|change| change.kind == ChangeKind::Death)
-        .map(|change| change.entity)
-        .collect()
-}
-
 /// R17, D11: the changes the controller of `first` perceived: those of
 /// each character it drove, in turn.
 fn controller(world: &World, first: EntityId) -> Vec<PerceivedChange> {
     std::iter::successors(Some(first), |&character| world.stranger_of(character))
         .flat_map(|character| world.perceived_changes_of(character))
         .collect()
-}
-
-/// What `viewer` perceives of `entity`, which is in the world.
-fn perceived(world: &World, viewer: EntityId, entity: EntityId) -> PerceivedEntity {
-    perception::snapshot(world, viewer)
-        .entities
-        .into_iter()
-        .find(|perceived| perceived.entity == entity)
-        .unwrap_or_else(|| panic!("{viewer:?} does not perceive {entity:?}"))
 }
 
 /// Submits `choose` for the awaited entity, turn after turn, until `done`.
@@ -114,39 +96,6 @@ fn play(
         assert_eq!(world.submit(action), Ok(()), "{action:?}");
     }
     panic!("not done after {MOST_TURNS} turns");
-}
-
-/// The direction from the awaited character to `target` when it stands
-/// next to it.
-fn direction_to(world: &World, target: TilePosition) -> Option<Direction> {
-    let from = world.position(world.awaited());
-    Direction::ALL
-        .into_iter()
-        .find(|&direction| from.step(direction) == target)
-}
-
-/// The offered move that brings the awaited character closest to `target`.
-/// A wait when no move is offered, or when it stands next to `target`.
-fn move_toward(world: &World, target: TilePosition) -> Action {
-    let from = world.position(world.awaited());
-    if direction_to(world, target).is_some() {
-        return Action::Wait;
-    }
-    let distance = |position: TilePosition| {
-        position
-            .x
-            .abs_diff(target.x)
-            .max(position.y.abs_diff(target.y))
-    };
-    world
-        .offers()
-        .into_iter()
-        .filter_map(|offer| match offer.action {
-            Action::Move(direction) => Some(direction),
-            Action::Wait | Action::Attack(_) => None,
-        })
-        .min_by_key(|&direction| distance(from.step(direction)))
-        .map_or(Action::Wait, Action::Move)
 }
 
 /// The awaited character strikes `target` when it stands next to it, and
@@ -468,18 +417,25 @@ struct Duel {
 const DIED: u64 = 300;
 
 fn duel() -> Duel {
+    duel_with(|_| ()).0
+}
+
+/// The duel, on a world where `extras` creates more entities after the
+/// striker, before the first turn.
+fn duel_with<T>(extras: impl Fn(&mut Setup) -> T) -> (Duel, T) {
     let cast = |seed| {
-        let mut world = World::new(seed, Speed::new(1));
+        let mut world = Setup::new(seed, Speed::new(1));
         let victim = world.awaited();
         let striker = world.create_entity(
             Species::Character.parameters(),
             at(2, 1),
             Controller::Player,
         );
-        (world, victim, striker)
+        let extra = extras(&mut world);
+        (world.start(), victim, striker, extra)
     };
-    let (_, _, striker) = cast(0);
-    let (mut world, victim, striker) = cast(seed_where(|seed| {
+    let (_, _, striker, _) = cast(0);
+    let (mut world, victim, striker, extra) = cast(seed_where(|seed| {
         (0..4).all(|index| strikes(seed, striker, index))
     }));
     play(
@@ -494,11 +450,14 @@ fn duel() -> Duel {
         |world| !world.is_embodied(victim),
     );
     assert_eq!(death_time(&world, victim), DIED);
-    Duel {
-        world,
-        victim,
-        striker,
-    }
+    (
+        Duel {
+            world,
+            victim,
+            striker,
+        },
+        extra,
+    )
 }
 
 #[test]
@@ -619,28 +578,22 @@ fn the_tile_of_the_arrival_is_chosen_at_the_arrival_not_at_the_death() {
 
 #[test]
 fn a_stranger_recognizes_no_corpse_of_a_death_during_the_ellipsis() {
-    let Duel {
-        mut world,
-        victim,
-        striker,
-    } = duel();
-    // Two neutral creatures, created after the death, at speed 1. The
+    // Two neutral creatures at speed 1, which live through the death. The
     // striker hunts the first during the ellipsis, the second after the
     // arrival.
-    let early = world.create_entity(
-        Species::NeutralCreature
-            .parameters()
-            .with_speed(Speed::new(1)),
-        at(7, 1),
-        Controller::Simulation,
-    );
-    let late = world.create_entity(
-        Species::NeutralCreature
-            .parameters()
-            .with_speed(Speed::new(1)),
-        at(7, 4),
-        Controller::Simulation,
-    );
+    let neutral = Species::NeutralCreature
+        .parameters()
+        .with_speed(Speed::new(1));
+    let (
+        Duel {
+            mut world,
+            victim,
+            striker,
+        },
+        [early, late],
+    ) = duel_with(|world| {
+        [at(7, 1), at(7, 4)].map(|tile| world.create_entity(neutral, tile, Controller::Simulation))
+    });
     let hunter = |target| {
         move |world: &World| {
             if world.awaited() == striker {

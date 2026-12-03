@@ -17,21 +17,33 @@
 
 use ash_core::draw::{self, Purpose};
 use ash_core::entity::{EntityId, Speed};
-use ash_core::tile::{Direction, TilePosition};
+use ash_core::tile::Direction;
 use ash_sim::action::Action;
 use ash_sim::controller::Controller;
-use ash_sim::perception::{self, ChangeKind, Disposition, Outcome};
+use ash_sim::perception::{ChangeKind, Disposition, Outcome};
 use ash_sim::regard::Regard;
 use ash_sim::species::Species;
-use ash_sim::world::World;
+use ash_sim::world::{Setup, World};
 
+#[path = "perception/attacks.rs"]
+mod attacks;
+#[path = "perception/outcomes.rs"]
+mod outcomes;
+#[path = "perception/perceived_disposition.rs"]
+mod perceived_disposition;
 #[path = "draw/seed.rs"]
 mod seed;
 #[path = "draw/strike.rs"]
 mod strike;
+#[path = "world/tile.rs"]
+mod tile;
 
+use attacks::attacks;
+use outcomes::outcomes_of;
+use perceived_disposition::disposition;
 use seed::seed_where;
 use strike::strikes;
+use tile::at;
 
 /// The seeds of a claim that holds on every seed: whatever the draws pick,
 /// hit or miss, the claim stands.
@@ -42,42 +54,6 @@ const ANY_SEEDS: core::ops::Range<u64> = 0..32;
 /// (C34). Both start 19 moves or more from the character.
 const WAITS: usize = 10;
 
-fn at(x: u32, y: u32) -> TilePosition {
-    TilePosition { x, y, z: 0 }
-}
-
-/// The acts of `entity`, in order.
-fn outcomes_of(world: &World, entity: EntityId) -> Vec<Outcome> {
-    world
-        .perceived_changes()
-        .iter()
-        .filter(|change| change.entity == entity)
-        .filter_map(|change| match change.kind {
-            ChangeKind::Act(outcome) => Some(outcome),
-            ChangeKind::Death
-            | ChangeKind::Condition(_)
-            | ChangeKind::Disposition { .. }
-            | ChangeKind::Arrival(_)
-            | ChangeKind::HitPoints { .. } => None,
-        })
-        .collect()
-}
-
-/// Whether `outcome` is an attack on `target`, a hit or a miss.
-fn attacks(outcome: Outcome, target: EntityId) -> bool {
-    matches!(outcome, Outcome::Hit(struck) | Outcome::Missed(struck) if struck == target)
-}
-
-/// The disposition that `viewer` perceives of `entity`.
-fn disposition(world: &World, viewer: EntityId, entity: EntityId) -> Option<Disposition> {
-    perception::snapshot(world, viewer)
-        .entities
-        .into_iter()
-        .find(|perceived| perceived.entity == entity)
-        .unwrap_or_else(|| panic!("{viewer:?} does not perceive {entity:?}"))
-        .disposition
-}
-
 /// Two creatures in the hall, far from the character on the start tile: a
 /// neutral creature at (20, 2), created first, which holds `regard` toward
 /// the being hostile by nature, and a being hostile by nature east of it.
@@ -85,14 +61,14 @@ fn disposition(world: &World, viewer: EntityId, entity: EntityId) -> Option<Disp
 /// speed 1 (C34). After the character's wait at zero, each acts at zero,
 /// the neutral one first (R8).
 fn two_creatures(seed: u64, regard: Regard) -> (World, EntityId, EntityId) {
-    let mut world = World::new(seed, Speed::new(1));
+    let mut world = Setup::new(seed, Speed::new(1));
     let authored = Species::NeutralCreature
         .parameters()
         .with_regard(Species::BeingHostileByNature, regard);
     let striker = world.create_entity(authored, at(20, 2), Controller::Simulation);
     let hostile = Species::BeingHostileByNature.parameters();
     let struck = world.create_entity(hostile, at(21, 2), Controller::Simulation);
-    (world, striker, struck)
+    (world.start(), striker, struck)
 }
 
 /// The character waits `waits` times.
@@ -162,10 +138,11 @@ fn a_bumped_creature_does_not_strike_back() {
     // C10: a bump is no harm. The character bumps the neutral creature east
     // of it, which acts next, at zero, still neutral.
     for seed in ANY_SEEDS {
-        let mut world = World::new(seed, Speed::new(1));
+        let mut world = Setup::new(seed, Speed::new(1));
         let character = world.awaited();
         let neutral = Species::NeutralCreature.parameters();
         let creature = world.create_entity(neutral, at(2, 1), Controller::Simulation);
+        let mut world = world.start();
 
         assert_eq!(world.submit(Action::Move(Direction::East)), Ok(()));
 
@@ -194,13 +171,13 @@ fn a_bumped_creature_does_not_strike_back() {
 /// first. The character every world starts with watches from the start
 /// tile.
 fn passage(seed: u64) -> (World, [EntityId; 2], EntityId) {
-    let mut world = World::new(seed, Speed::new(1));
+    let mut world = Setup::new(seed, Speed::new(1));
     let character = Species::Character.parameters();
     let hunter = world.create_entity(character, at(7, 2), Controller::Player);
     let neutral = Species::NeutralCreature.parameters();
     let creature = world.create_entity(neutral, at(7, 3), Controller::Simulation);
     let second = world.create_entity(character, at(7, 4), Controller::Player);
-    (world, [hunter, second], creature)
+    (world.start(), [hunter, second], creature)
 }
 
 /// A precondition, not the claim: the first draw of `creature` for the
@@ -256,10 +233,11 @@ fn a_creature_that_a_character_strikes_regards_every_character_as_a_threat() {
 fn a_character_struck_by_a_character_shows_no_disposition() {
     // C37: whatever it remembers of the harm, hit or miss.
     for seed in ANY_SEEDS {
-        let mut world = World::new(seed, Speed::new(1));
+        let mut world = Setup::new(seed, Speed::new(1));
         let striker = world.awaited();
         let character = Species::Character.parameters();
         let struck = world.create_entity(character, at(2, 1), Controller::Player);
+        let mut world = world.start();
 
         assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
 

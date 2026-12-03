@@ -13,17 +13,18 @@
 use std::net::SocketAddr;
 
 use ash_core::entity::EntityId;
-use ash_core::tile::TilePosition;
 use ash_protocol::message::{
-    Action, ChangeKind, ClientMessage, Disposition, Outcome, PerceivedChange, PerceivedEntity,
-    ResumeToken, ServerMessage, Snapshot,
+    Action, ChangeKind, ClientMessage, Disposition, Outcome, PerceivedEntity, ResumeToken,
+    ServerMessage, Snapshot,
 };
 use ash_sim::action::Action as SimAction;
 use ash_sim::perception::Disposition as SimDisposition;
 use ash_sim::world::World;
 
+use chase::chase;
 use connection::{Socket, send};
 use message::receive;
+use perceived_changes::changes_since;
 use server::start_server;
 use turn::receive_turn;
 
@@ -31,6 +32,8 @@ use turn::receive_turn;
 mod action;
 #[path = "websocket/change.rs"]
 mod change;
+#[path = "websocket/chase.rs"]
+mod chase;
 #[path = "websocket/connection.rs"]
 mod connection;
 #[path = "websocket/disposition.rs"]
@@ -39,6 +42,8 @@ mod disposition;
 mod health;
 #[path = "websocket/message.rs"]
 mod message;
+#[path = "websocket/perceived_changes.rs"]
+mod perceived_changes;
 #[path = "websocket/server.rs"]
 mod server;
 #[path = "websocket/token.rs"]
@@ -103,16 +108,6 @@ fn connect(address: SocketAddr, token: ResumeToken) -> Socket {
     connection::connect(address, token, 0)
 }
 
-/// The changes `character` perceived on `world` after the first `seen`, as
-/// the server must send them to its controller (D11).
-fn changes_since(world: &World, character: EntityId, seen: usize) -> Vec<PerceivedChange> {
-    world
-        .perceived_changes_of(character)
-        .skip(seen)
-        .map(change::to_wire)
-        .collect()
-}
-
 /// The entities of the snapshot of `world`, as the server must send them.
 fn snapshot_entities(world: &World) -> Vec<PerceivedEntity> {
     ash_sim::perception::snapshot(world, world.awaited())
@@ -125,26 +120,6 @@ fn snapshot_entities(world: &World) -> Vec<PerceivedEntity> {
             health: health::to_wire(perceived.health),
         })
         .collect()
-}
-
-/// The move `world` offers that brings `from` closest to `target`: the move
-/// onto its tile once adjacent. A wait when no move is offered.
-fn chase(world: &World, from: TilePosition, target: TilePosition) -> SimAction {
-    let distance = |position: TilePosition| {
-        position
-            .x
-            .abs_diff(target.x)
-            .max(position.y.abs_diff(target.y))
-    };
-    world
-        .offers()
-        .into_iter()
-        .filter_map(|offer| match offer.action {
-            SimAction::Move(direction) => Some(direction),
-            SimAction::Wait | SimAction::Attack(_) => None,
-        })
-        .min_by_key(|&direction| distance(from.step(direction)))
-        .map_or(SimAction::Wait, SimAction::Move)
 }
 
 #[test]

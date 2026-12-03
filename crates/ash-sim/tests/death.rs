@@ -16,32 +16,40 @@
 
 use ash_core::draw::{self, Purpose};
 use ash_core::entity::{EntityId, Speed};
-use ash_core::tile::{Direction, TilePosition};
+use ash_core::tile::Direction;
 use ash_core::time::Time;
 use ash_sim::action::Action;
 use ash_sim::combat::Condition;
 use ash_sim::controller::Controller;
 use ash_sim::perception::{self, ChangeKind, Disposition, Outcome, PerceivedChange};
 use ash_sim::species::Species;
-use ash_sim::world::World;
+use ash_sim::world::{Setup, World};
 
+#[path = "perception/deaths.rs"]
+mod deaths;
 #[path = "draw/seed.rs"]
 mod seed;
+#[path = "perception/standing.rs"]
+mod standing;
 #[path = "draw/strike.rs"]
 mod strike;
+#[path = "chase/strike_or_chase.rs"]
+mod strike_or_chase;
+#[path = "world/tile.rs"]
+mod tile;
+#[path = "world/world_with_creatures.rs"]
+mod world_with_creatures;
 
+use deaths::deaths;
 use seed::{seed_where, seeds_where};
+use standing::standing;
 use strike::strikes;
+use strike_or_chase::strike_or_chase;
+use tile::at;
+use world_with_creatures::{setup_with_creatures, world_with_creatures};
 
 /// Character turns after which a hunt that has not killed its target fails.
 const HUNT_TURNS: usize = 2_000;
-
-/// The speed of the hunting character.
-const CHARACTER_SPEED: u64 = 2;
-
-fn at(x: u32, y: u32) -> TilePosition {
-    TilePosition { x, y, z: 0 }
-}
 
 /// The entities the awaited character perceives, in the order of the
 /// snapshot.
@@ -51,16 +59,6 @@ fn embodied(world: &World) -> Vec<EntityId> {
         .iter()
         .map(|perceived| perceived.entity)
         .collect()
-}
-
-/// Where the awaited character perceives `entity`; `None` once it left the
-/// world.
-fn standing(world: &World, entity: EntityId) -> Option<TilePosition> {
-    perception::snapshot(world, world.awaited())
-        .entities
-        .iter()
-        .find(|perceived| perceived.entity == entity)
-        .map(|perceived| perceived.position)
 }
 
 /// True when `change` names `entity`, as the one that acts, is acted on,
@@ -86,16 +84,6 @@ fn names(change: PerceivedChange, entity: EntityId) -> bool {
         }
 }
 
-/// The entities whose death the characters perceived, in order.
-fn deaths(world: &World) -> Vec<EntityId> {
-    world
-        .perceived_changes()
-        .iter()
-        .filter(|change| change.kind == ChangeKind::Death)
-        .map(|change| change.entity)
-        .collect()
-}
-
 /// A10: the change the first hit on `entity` makes at time zero: it comes
 /// from unhurt to wounded.
 fn wounded(entity: EntityId) -> PerceivedChange {
@@ -104,51 +92,6 @@ fn wounded(entity: EntityId) -> PerceivedChange {
         entity,
         kind: ChangeKind::Condition(Condition::Wounded),
     }
-}
-
-/// The character, created first, then a being hostile by nature at (7, 4)
-/// and a neutral creature at (1, 4), with the parameters of their species
-/// (C34). The hostile creature strikes the character (C25):
-/// `outlives_its_hunts` gives the seeds where the character survives.
-fn world_with_creatures(seed: u64) -> (World, EntityId, [EntityId; 2]) {
-    let mut world = World::new(seed, Speed::new(CHARACTER_SPEED));
-    let character = world.awaited();
-    let creatures = [
-        (Species::BeingHostileByNature, at(7, 4)),
-        (Species::NeutralCreature, at(1, 4)),
-    ]
-    .map(|(species, start)| {
-        world.create_entity(species.parameters(), start, Controller::Simulation)
-    });
-    (world, character, creatures)
-}
-
-/// The attack toward `target` once it stands next to the awaited character
-/// (A3); before that, the offered move that brings the character closest. A
-/// wait when no move is offered.
-fn strike_or_chase(world: &World, target: TilePosition) -> Action {
-    let from = world.position(world.awaited());
-    let distance = |position: TilePosition| {
-        position
-            .x
-            .abs_diff(target.x)
-            .max(position.y.abs_diff(target.y))
-    };
-    if let Some(toward) = Direction::ALL
-        .into_iter()
-        .find(|&direction| from.step(direction) == target)
-    {
-        return Action::Attack(toward);
-    }
-    world
-        .offers()
-        .into_iter()
-        .filter_map(|offer| match offer.action {
-            Action::Move(direction) => Some(direction),
-            Action::Wait | Action::Attack(_) => None,
-        })
-        .min_by_key(|&direction| distance(from.step(direction)))
-        .map_or(Action::Wait, Action::Move)
 }
 
 /// The character strikes `target` until it leaves the world.
@@ -236,7 +179,7 @@ fn ambush(seed: u64, lethal: Action, with_third: bool) -> (World, Ambush) {
 
 /// The world of `ambush`, before any turn.
 fn ambush_cast(seed: u64, with_third: bool) -> (World, Ambush) {
-    let mut world = World::new(seed, Speed::new(1));
+    let mut world = Setup::new(seed, Speed::new(1));
     let cast = Ambush {
         first: world.awaited(),
         second: world.create_entity(
@@ -257,7 +200,7 @@ fn ambush_cast(seed: u64, with_third: bool) -> (World, Ambush) {
             )
         }),
     };
-    (world, cast)
+    (world.start(), cast)
 }
 
 /// The first character of `cast` strikes the creature east of it, then the
@@ -272,13 +215,14 @@ fn strike_twice(world: &mut World, cast: &Ambush, lethal: Action) {
 /// The first character strikes the second, which stands east of it and
 /// waits, until `hits` strikes have hit.
 fn strike_a_character(seed: u64, hits: usize) -> (World, EntityId) {
-    let mut world = World::new(seed, Speed::new(1));
+    let mut world = Setup::new(seed, Speed::new(1));
     let attacker = world.awaited();
     let target = world.create_entity(
         Species::Character.parameters().with_speed(Speed::new(2)),
         at(2, 1),
         Controller::Player,
     );
+    let mut world = world.start();
     let landed = |world: &World| {
         world
             .perceived_changes()
@@ -379,13 +323,13 @@ fn a_creature_dies_at_its_second_hit_and_its_death_is_perceived_right_after() {
 #[test]
 fn each_kill_in_one_world_removes_the_creature_it_names_and_is_perceived() {
     let cast = |seed| {
-        let (mut world, character, [hostile, neutral]) = world_with_creatures(seed);
-        let third = world.create_entity(
+        let (mut setup, character, [hostile, neutral]) = setup_with_creatures(seed);
+        let third = setup.create_entity(
             Species::NeutralCreature.parameters(),
             at(7, 1),
             Controller::Simulation,
         );
-        (world, character, [hostile, neutral, third])
+        (setup.start(), character, [hostile, neutral, third])
     };
     // A seed where the character kills the three creatures before one of
     // them kills it (A13).
@@ -551,7 +495,7 @@ fn at_a_tie_with_a_living_creature_the_entry_of_the_dead_creature_draws_nothing(
     // Due at time zero in creation order (R8): two characters, the creature
     // they kill, a second creature, then a third character.
     let cast = |seed| {
-        let mut world = World::new(seed, Speed::new(1));
+        let mut world = Setup::new(seed, Speed::new(1));
         let first = world.awaited();
         let second = world.create_entity(
             Species::Character.parameters(),
@@ -573,7 +517,7 @@ fn at_a_tie_with_a_living_creature_the_entry_of_the_dead_creature_draws_nothing(
             at(4, 1),
             Controller::Player,
         );
-        (world, [first, second, dead, living, third])
+        (world.start(), [first, second, dead, living, third])
     };
     let (_, [first, second, ..]) = cast(0);
     for seed in seeds_of_two_hits::<64>(first, second) {
@@ -707,9 +651,10 @@ fn the_tile_of_the_dead_creature_is_free() {
 #[test]
 fn an_entity_created_after_a_death_gets_an_id_never_issued_before() {
     let [seed] = ambush_seeds();
-    // F2: the dead creature is the last entity created, then not the last.
-    // A count of the entities would give the id of the dead creature, then
-    // the id of the third character.
+    // F2: the entity created after the death is the stranger of the first
+    // character (D6), which the second kills after the creature. A count of
+    // the entities at its arrival would give the id of the second
+    // character, then, with the third, the id of the dead creature.
     for with_third in [false, true] {
         let (mut world, cast) = ambush(seed, Action::Attack(Direction::West), with_third);
         let living: Vec<EntityId> = [cast.first, cast.second]
@@ -718,43 +663,58 @@ fn an_entity_created_after_a_death_gets_an_id_never_issued_before() {
             .collect();
         assert_eq!(embodied(&world), living);
 
-        // The newcomer stands where the creature died.
-        let neutral = Species::NeutralCreature.parameters();
-        let newcomer = world.create_entity(neutral, at(2, 1), Controller::Simulation);
-        let another = world.create_entity(neutral, at(6, 1), Controller::Simulation);
+        // The second character steps onto the tile of the dead creature,
+        // then strikes the first until it dies; the others wait.
+        let mut turns = 0;
+        while world.stranger_of(cast.first).is_none() {
+            assert!(
+                turns < HUNT_TURNS,
+                "third {with_third}: no stranger after {HUNT_TURNS} turns"
+            );
+            turns += 1;
+            let action = match world.awaited() {
+                second if second == cast.second && world.is_embodied(cast.first) => {
+                    if world.position(second) == at(2, 1) {
+                        Action::Attack(Direction::West)
+                    } else {
+                        Action::Move(Direction::West)
+                    }
+                }
+                _ => Action::Wait,
+            };
+            assert_eq!(world.submit(action), Ok(()), "{action:?}");
+        }
+        let stranger = world.stranger_of(cast.first).expect("the stranger arrived");
 
         let mut issued = living.clone();
-        issued.extend([cast.creature, newcomer, another]);
+        issued.extend([cast.creature, stranger]);
         for (index, id) in issued.iter().enumerate() {
             assert!(
                 !issued[..index].contains(id),
                 "third {with_third}: {id:?} is issued twice in {issued:?}"
             );
         }
-        let mut perceived = living;
-        perceived.extend([newcomer, another]);
+        let mut perceived: Vec<EntityId> = [cast.second].into_iter().chain(cast.third).collect();
+        perceived.push(stranger);
         assert_eq!(embodied(&world), perceived);
-        assert_eq!(standing(&world, newcomer), Some(at(2, 1)));
 
-        // The newcomers take their turns: the world runs past the entry of
-        // the dead creature, to them.
-        let mut turns = 0;
-        while world.clock().units() < 200 {
+        // The stranger takes its turns: the world runs past the entry of
+        // the dead creature, to it.
+        while world.awaited() != stranger {
             assert!(
                 turns < HUNT_TURNS,
-                "the clock is below 200 after {HUNT_TURNS} turns"
+                "third {with_third}: {stranger:?} never awaited"
             );
             turns += 1;
             assert_eq!(world.submit(Action::Wait), Ok(()));
         }
-        for creature in [newcomer, another] {
-            assert!(
-                world.perceived_changes().iter().any(|change| {
-                    change.entity == creature && matches!(change.kind, ChangeKind::Act(_))
-                }),
-                "third {with_third}: {creature:?} never acts"
-            );
-        }
+        assert_eq!(world.submit(Action::Wait), Ok(()));
+        assert!(
+            world.perceived_changes().iter().any(|change| {
+                change.entity == stranger && matches!(change.kind, ChangeKind::Act(_))
+            }),
+            "third {with_third}: {stranger:?} never acts"
+        );
         // The dead creature is named by the two hits, the change of
         // condition after the first (A10) and the death, then never again.
         assert!(

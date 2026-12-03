@@ -5,6 +5,7 @@ use ash_sim::action::Action as SimAction;
 use ash_sim::controller::Controller;
 use ash_sim::perception::{ChangeKind as SimKind, Outcome as SimOutcome};
 use ash_sim::species::Species;
+use ash_sim::world::Setup;
 
 use super::*;
 use crate::perception::tests::world_awaiting_another_player;
@@ -51,10 +52,11 @@ fn the_greeting_gives_hit_points_to_its_character_while_the_world_awaits_another
 /// the whole ellipsis runs inside one command.
 #[test]
 fn a_greeting_during_an_ellipsis_sends_the_changes_alone() {
-    let mut world = World::new(0, Speed::new(1));
+    let mut world = Setup::new(0, Speed::new(1));
     let character = world.awaited();
     let east = TilePosition { x: 2, y: 1, z: 0 };
     let striker = world.create_entity(Species::Character.parameters(), east, Controller::Player);
+    let mut world = world.start();
     for _ in 0..100 {
         if !world.is_embodied(character) {
             break;

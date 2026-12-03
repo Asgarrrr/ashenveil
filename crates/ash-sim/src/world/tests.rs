@@ -1258,6 +1258,28 @@ fn with_no_character_embodied_a_pending_arrival_brings_the_stranger() {
     assert_eq!(world.clock(), Time::new(10_000));
 }
 
+/// F2: after a removal, each creation issues an id never issued before. A
+/// count of the embodied entities would give the id of the removed one.
+#[test]
+fn two_entities_created_after_a_removal_get_ids_never_issued_before() {
+    let mut world = World::new(0, Speed::new(1));
+    let neutral = Species::NeutralCreature.parameters();
+    let at = |x| TilePosition { x, y: 1, z: 0 };
+    let removed = world.create_entity(neutral, at(3), Controller::Simulation);
+    world.apply(Effects {
+        in_order: alloc::vec![Effect::Remove { entity: removed }],
+        draws: None,
+    });
+
+    let first = world.create_entity(neutral, at(3), Controller::Simulation);
+    let second = world.create_entity(neutral, at(4), Controller::Simulation);
+
+    let issued = [world.awaited(), removed, first, second];
+    for (index, id) in issued.iter().enumerate() {
+        assert!(!issued[..index].contains(id), "{id:?} twice in {issued:?}");
+    }
+}
+
 /// R8: an entity created after time zero is due now, at the time of
 /// the turn being played, after the entity whose turn it is.
 #[test]

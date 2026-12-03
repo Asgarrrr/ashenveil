@@ -23,7 +23,8 @@ use ash_sim::perception::{self, ChangeKind, Outcome, PerceivedChange};
 use ash_sim::world::World;
 
 use connection::{Socket, send};
-use message::receive;
+use perceived_message::perceived;
+use reply::reply;
 use server::start_server;
 
 #[path = "websocket/action.rs"]
@@ -40,6 +41,10 @@ mod disposition;
 mod health;
 #[path = "websocket/message.rs"]
 mod message;
+#[path = "websocket/perceived_message.rs"]
+mod perceived_message;
+#[path = "websocket/reply.rs"]
+mod reply;
 #[path = "websocket/server.rs"]
 mod server;
 #[path = "websocket/token.rs"]
@@ -93,22 +98,6 @@ fn connect(address: SocketAddr, received: usize) -> Socket {
     connection::connect(address, token(), received)
 }
 
-/// Every message of one greeting or one reply: up to the turn of the
-/// client's character, included.
-fn reply(socket: &mut Socket) -> Vec<ServerMessage> {
-    let mut messages = Vec::new();
-    loop {
-        match receive(socket) {
-            Some(message @ ServerMessage::Awaited { .. }) => {
-                messages.push(message);
-                return messages;
-            }
-            Some(message) => messages.push(message),
-            None => panic!("the server sent {messages:?}, then nothing"),
-        }
-    }
-}
-
 /// R6: the cost of the act of a creature at `speed` that had `outcome`. The
 /// direction of a move or an attack changes no cost (R5, A5).
 fn cost_of(outcome: Outcome, speed: Speed) -> u64 {
@@ -119,10 +108,6 @@ fn cost_of(outcome: Outcome, speed: Speed) -> u64 {
         Outcome::Hit(_) | Outcome::Missed(_) => SimAction::Attack(Direction::North),
     };
     action.cost(speed).units()
-}
-
-fn perceived(change: PerceivedChange) -> ServerMessage {
-    ServerMessage::Perceived(change::to_wire(change))
 }
 
 /// The client's side of the session and the replay that predicts it.

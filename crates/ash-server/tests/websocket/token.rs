@@ -1,7 +1,8 @@
 //! The resume token of a test that needs an outcome of the draws of its
-//! world. The world a token starts draws from `world_seed(token)`, so the
-//! test finds its token by a predicate on that seed (ADR 0006,
-//! Consequences), never by a literal chosen for its outcome.
+//! world. Under the test entries `serve_with_*`, the world a token starts
+//! draws from `world_seed(token)`, so the test finds its token by a
+//! predicate on that seed (ADR 0006, Consequences), never by a literal
+//! chosen for its outcome. Under `serve`, no test knows the seed of a world.
 
 use ash_protocol::message::ResumeToken;
 

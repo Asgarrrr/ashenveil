@@ -22,12 +22,30 @@ use ash_sim::action::{Action, Refused};
 use ash_sim::controller::Controller;
 use ash_sim::perception::{self, ChangeKind, Disposition, Outcome, PerceivedChange};
 use ash_sim::species::Species;
-use ash_sim::world::World;
+use ash_sim::world::{Setup, World};
 
+#[path = "perception/attacks.rs"]
+mod attacks;
+#[path = "perception/disposition.rs"]
+mod disposition;
+#[path = "perception/is_attack.rs"]
+mod is_attack;
+#[path = "perception/outcomes.rs"]
+mod outcomes;
 #[path = "draw/seed.rs"]
 mod seed;
+#[path = "perception/standing.rs"]
+mod standing;
+#[path = "world/tile.rs"]
+mod tile;
 
+use attacks::attacks;
+use disposition::disposition;
+use is_attack::is_attack;
+use outcomes::outcomes_of;
 use seed::seed_where;
+use standing::standing;
+use tile::at;
 
 /// Any seed: the claims of the tests that use it hold on every seed.
 const SEED: u64 = 32;
@@ -40,10 +58,6 @@ const RUN_SPEED: u64 = 2;
 /// Character turns after which a run that has not shown what it looks for
 /// fails.
 const RUN_TURNS: usize = 2_000;
-
-fn at(x: u32, y: u32) -> TilePosition {
-    TilePosition { x, y, z: 0 }
-}
 
 struct Cast {
     character: EntityId,
@@ -60,21 +74,32 @@ fn world_with_creatures(
     hostile: TilePosition,
     neutral: TilePosition,
 ) -> (World, Cast) {
-    let mut world = World::new(seed, speed);
+    let (setup, cast) = setup_with_creatures(seed, speed, hostile, neutral);
+    (setup.start(), cast)
+}
+
+/// The setup of `world_with_creatures`, before its first turn.
+fn setup_with_creatures(
+    seed: u64,
+    speed: Speed,
+    hostile: TilePosition,
+    neutral: TilePosition,
+) -> (Setup, Cast) {
+    let mut setup = Setup::new(seed, speed);
     let cast = Cast {
-        character: world.awaited(),
-        hostile: world.create_entity(
+        character: setup.awaited(),
+        hostile: setup.create_entity(
             Species::BeingHostileByNature.parameters(),
             hostile,
             Controller::Simulation,
         ),
-        neutral: world.create_entity(
+        neutral: setup.create_entity(
             Species::NeutralCreature.parameters(),
             neutral,
             Controller::Simulation,
         ),
     };
-    (world, cast)
+    (setup, cast)
 }
 
 /// One act: when, who, and what it did.
@@ -93,33 +118,6 @@ fn act_at(world: &World, index: usize) -> Act {
             panic!("change {index} is {change:?}")
         }
     }
-}
-
-/// What `entity` did, in order: the outcome of each of its acts.
-fn outcomes_of(world: &World, entity: EntityId) -> Vec<Outcome> {
-    world
-        .perceived_changes()
-        .iter()
-        .filter(|change| change.entity == entity)
-        .filter_map(|change| match change.kind {
-            ChangeKind::Act(outcome) => Some(outcome),
-            ChangeKind::Death
-            | ChangeKind::Condition(_)
-            | ChangeKind::Disposition { .. }
-            | ChangeKind::Arrival(_)
-            | ChangeKind::HitPoints { .. } => None,
-        })
-        .collect()
-}
-
-/// A11: an attack is perceived as a hit or a miss.
-fn is_attack(outcome: Outcome) -> bool {
-    matches!(outcome, Outcome::Hit(_) | Outcome::Missed(_))
-}
-
-/// A11: an attack on `target` is perceived as a hit or a miss of it.
-fn is_attack_on(outcome: Outcome, target: EntityId) -> bool {
-    outcome == Outcome::Hit(target) || outcome == Outcome::Missed(target)
 }
 
 /// What `creature` does on its first turn, which the roam draws: the
@@ -143,15 +141,6 @@ fn after_the_first_turn_of(world: &mut World, creature: EntityId) {
     panic!("{creature:?} does not act within {RUN_TURNS} turns");
 }
 
-/// The disposition of `creature` that `viewer` perceives (A4).
-fn disposition(world: &World, viewer: EntityId, creature: EntityId) -> Option<Disposition> {
-    perception::snapshot(world, viewer)
-        .entities
-        .iter()
-        .find(|perceived| perceived.entity == creature)
-        .and_then(|perceived| perceived.disposition)
-}
-
 /// The cost the awaited character is offered `action` for (R9).
 fn offered_cost(world: &World, action: Action) -> Option<ActionCost> {
     world
@@ -159,16 +148,6 @@ fn offered_cost(world: &World, action: Action) -> Option<ActionCost> {
         .into_iter()
         .find(|offer| offer.action == action)
         .map(|offer| offer.cost)
-}
-
-/// Where the awaited character perceives `entity`; `None` once it died and
-/// left the world (A8).
-fn standing(world: &World, entity: EntityId) -> Option<TilePosition> {
-    perception::snapshot(world, world.awaited())
-        .entities
-        .iter()
-        .find(|perceived| perceived.entity == entity)
-        .map(|perceived| perceived.position)
 }
 
 /// The direction of the tile next to `from` that `target` stands on; `None`
@@ -225,7 +204,7 @@ fn act(world: &mut World, cast: &Cast, action: Action) -> Option<Outcome> {
         (Action::Move(_), Some(creature)) if creature == cast.neutral => {
             outcome == Outcome::Bumped(creature)
         }
-        (_, Some(creature)) => is_attack_on(outcome, creature),
+        (_, Some(creature)) => attacks(outcome, creature),
         (_, None) => outcome == Outcome::Stepped(direction),
     };
     assert!(expected, "{action:?} toward {ahead:?} gave {outcome:?}");
@@ -320,12 +299,13 @@ fn a_character_perceives_the_disposition_of_each_creature() {
     // The being hostile by nature stands 2 moves from the character and
     // beyond the room's south door from the other: it targets the character
     // at its first turn (C27).
-    let (mut world, cast) = world_with_creatures(SEED, Speed::new(1), at(3, 1), at(7, 4));
-    let other = world.create_entity(
+    let (mut setup, cast) = setup_with_creatures(SEED, Speed::new(1), at(3, 1), at(7, 4));
+    let other = setup.create_entity(
         Species::Character.parameters(),
         at(1, 7),
         Controller::Player,
     );
+    let mut world = setup.start();
     after_the_first_turn_of(&mut world, cast.hostile);
 
     // A4: a kind for each creature. A character has no disposition.
@@ -389,10 +369,7 @@ fn a_move_into_the_hostile_creature_is_the_attack_on_it() {
         // 150, after the creature's turn at 100.
         let (time, actor, outcome) = act_at(&moved, seen);
         assert_eq!((time, actor), (Time::new(50), cast.character));
-        assert!(
-            is_attack_on(outcome, cast.hostile),
-            "seed {seed}: {outcome:?}"
-        );
+        assert!(attacks(outcome, cast.hostile), "seed {seed}: {outcome:?}");
         assert_eq!(moved.position(cast.character), at(1, 1));
         assert_eq!(
             (moved.awaited(), moved.clock()),
@@ -445,25 +422,26 @@ fn a_diagonal_move_into_the_hostile_creature_is_the_attack_on_it() {
 
     let (_, actor, outcome) = act_at(&world, seen);
     assert_eq!(actor, cast.character);
-    assert!(is_attack_on(outcome, cast.hostile), "{outcome:?}");
+    assert!(attacks(outcome, cast.hostile), "{outcome:?}");
 }
 
 #[test]
 fn a_move_into_the_hostile_creature_costs_the_attack_divided_by_speed() {
-    let mut world = World::new(SEED, Speed::new(2));
+    let mut world = Setup::new(SEED, Speed::new(2));
     let character = world.awaited();
     let hostile = world.create_entity(
         Species::BeingHostileByNature.parameters(),
         at(2, 1),
         Controller::Simulation,
     );
+    let mut world = world.start();
     after_the_first_turn_of(&mut world, hostile);
     let (seen, clock) = (world.perceived_changes().len(), world.clock());
 
     assert_eq!(world.submit(Action::Move(Direction::East)), Ok(()));
 
     let (_, _, outcome) = act_at(&world, seen);
-    assert!(is_attack_on(outcome, hostile), "{outcome:?}");
+    assert!(attacks(outcome, hostile), "{outcome:?}");
     // A5, R6: the attack's 100, divided by the character's speed of 2.
     assert_eq!(world.awaited(), character);
     assert_eq!(world.clock().units() - clock.units(), 50);
@@ -474,7 +452,7 @@ fn the_move_of_any_character_into_the_hostile_creature_is_the_attack_on_it() {
     // A1: the mover is a character by its species, not by its id. The
     // creature targets the second character, its nearest (C27), at its first
     // turn; the first character waits until the second is awaited.
-    let mut world = World::new(SEED, Speed::new(1));
+    let mut world = Setup::new(SEED, Speed::new(1));
     let second = world.create_entity(
         Species::Character.parameters(),
         at(4, 4),
@@ -485,6 +463,7 @@ fn the_move_of_any_character_into_the_hostile_creature_is_the_attack_on_it() {
         at(5, 4),
         Controller::Simulation,
     );
+    let mut world = world.start();
     after_the_first_turn_of(&mut world, hostile);
     world.submit(Action::Wait).expect("a wait is never refused");
     assert_eq!(world.awaited(), second);
@@ -498,20 +477,21 @@ fn the_move_of_any_character_into_the_hostile_creature_is_the_attack_on_it() {
     let outcome = *outcomes_of(&world, second)
         .last()
         .expect("the second character acted");
-    assert!(is_attack_on(outcome, hostile), "{outcome:?}");
+    assert!(attacks(outcome, hostile), "{outcome:?}");
 }
 
 #[test]
 fn a_move_into_another_character_is_a_bump() {
     // A2: a character has no disposition, so it is never perceived as
     // hostile.
-    let mut world = World::new(SEED, Speed::new(1));
+    let mut world = Setup::new(SEED, Speed::new(1));
     let character = world.awaited();
     let other = world.create_entity(
         Species::Character.parameters(),
         at(2, 1),
         Controller::Player,
     );
+    let mut world = world.start();
 
     assert_eq!(world.submit(Action::Move(Direction::East)), Ok(()));
 
@@ -532,7 +512,7 @@ fn the_move_of_a_creature_into_the_hostile_creature_is_a_bump() {
     // before it (R8).
     let mut bumps = 0;
     for seed in 0..32 {
-        let mut world = World::new(seed, Speed::new(1));
+        let mut world = Setup::new(seed, Speed::new(1));
         let mover = world.create_entity(
             Species::NeutralCreature.parameters(),
             at(7, 2),
@@ -544,7 +524,7 @@ fn the_move_of_a_creature_into_the_hostile_creature_is_a_bump() {
             Controller::Simulation,
         );
 
-        let outcome = first_outcome_of(world, mover);
+        let outcome = first_outcome_of(world.start(), mover);
 
         assert!(!is_attack(outcome), "seed {seed}: {outcome:?}");
         bumps += usize::from(outcome == Outcome::Bumped(hostile));
@@ -557,7 +537,7 @@ fn a_diagonal_move_past_a_wall_corner_into_the_hostile_creature_is_refused() {
     // (5, 2) and (6, 3) are walls: R11 refuses the move from (5, 3) to
     // (6, 2), whatever stands there. A refused move is not an action (R10),
     // so it is not an attack either.
-    let mut world = World::new(SEED, Speed::new(1));
+    let mut world = Setup::new(SEED, Speed::new(1));
     let mover = world.create_entity(
         Species::Character.parameters(),
         at(5, 3),
@@ -568,6 +548,7 @@ fn a_diagonal_move_past_a_wall_corner_into_the_hostile_creature_is_refused() {
         at(6, 2),
         Controller::Simulation,
     );
+    let mut world = world.start();
     // The mover's turn comes before the first turn of the creature (R8).
     world.submit(Action::Wait).expect("a wait is never refused");
     assert_eq!(world.awaited(), mover);

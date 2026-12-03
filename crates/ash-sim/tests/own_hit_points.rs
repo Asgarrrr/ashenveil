@@ -25,7 +25,7 @@ use ash_sim::combat::Condition;
 use ash_sim::controller::Controller;
 use ash_sim::perception::{ChangeKind, Outcome, PerceivedChange};
 use ash_sim::species::Species;
-use ash_sim::world::World;
+use ash_sim::world::{Setup, World};
 
 #[path = "draw/seed.rs"]
 mod seed;
@@ -47,10 +47,11 @@ fn the_struck_character_perceives_its_hit_points_and_the_striker_its_condition()
     // A6: the first four strikes hit.
     let striker = World::new(0, Speed::new(1)).awaited();
     let seed = seed_where(|seed| (0..4).all(|index| strikes(seed, striker, index)));
-    let mut world = World::new(seed, Speed::new(1));
+    let mut world = Setup::new(seed, Speed::new(1));
     let striker = world.awaited();
     let east = TilePosition { x: 2, y: 1, z: 0 };
     let struck = world.create_entity(Species::Character.parameters(), east, Controller::Player);
+    let mut world = world.start();
     for _ in 0..MOST_TURNS {
         if world.stranger_of(struck).is_some() {
             break;
