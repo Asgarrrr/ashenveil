@@ -61,10 +61,10 @@ character passes close and nothing happens: the creature forgot.
 
 ### Disposition
 
-4. A creature holds at most one intention: a drive, a target and the time
-   it began (rules 21 to 28). An intention that answers a threat is either
-   to warn or to attack. The choice of the creature forms an intention and
-   ends it, and only at its own turn.
+4. A creature holds at most one intention: a drive, a target, the species
+   of its target and the time it began (rules 21 to 28). An intention that
+   answers a threat is either to warn or to attack. The choice of the
+   creature forms an intention and ends it, and only at its own turn.
 5. The disposition is what a character perceives of a creature's intention
    toward that character. It is derived from the intention, never stored.
    Two characters can perceive two dispositions of one creature.
@@ -173,11 +173,23 @@ character passes close and nothing happens: the creature forgot.
 26. The exit value of the critical distance says how far the creature
     pursues. With an exit value equal to the enter value, the creature
     holds its place and does not follow.
-27. With several threats, the creature targets the nearest; among equals,
-    it picks evenly. It keeps its target while the intention lasts.
-28. An intention lasts until one of its ends (rule 31). A drive of higher
-    rank that becomes active takes the turn at once. A drive of lower rank
-    never does.
+27. With several threats, the creature answers the most urgent. It compares
+    two threats in this order.
+
+    | Order | The more urgent threat |
+    |---|---|
+    | First, the zone | The one in the critical zone, before the one in the band. |
+    | Then, the strike | The one that struck the creature since its last turn, before the one that did not. A bump does not count. |
+    | Then, the distance | The nearest. Among equals, the creature picks evenly. |
+
+28. An intention lasts until one of its ends (rule 31). Another threat
+    takes the target only when its zone or its strike makes it more urgent
+    than the target. The distance alone never does. So a creature keeps its
+    target when another threat steps closer, and it turns on a threat that
+    strikes it when its target did not. For its target, the creature reads
+    the zone by the exit values (rule 24). A drive of higher rank that
+    becomes active takes the turn at once. A drive of lower rank never
+    does.
 
 ### The warn
 
@@ -189,11 +201,11 @@ character passes close and nothing happens: the creature forgot.
 30. The rules offer a warn at an entity when three things hold. The warner
     senses that entity. The warner regards its species as a threat. That
     entity stands at the exit value of the warner's alert distance or less.
-    The offer reads what the warner perceives and its parameters, never its
-    intention. So a creature that roams or pursues can hold an offer of a
-    warn that it does not take. A creature in the band that does not sense
-    its target holds no such offer: it stays in place and waits, and it
-    heals as any entity that waits.
+    The offer reads what the warner perceives, its parameters and its
+    regard, never its intention. So a creature that roams or pursues can
+    hold an offer of a warn that it does not take. A creature in the band
+    that does not sense its target holds no such offer: it stays in place
+    and waits, and it heals as any entity that waits.
 
 ### The ends of an intention
 
@@ -206,6 +218,7 @@ character passes close and nothing happens: the creature forgot.
     | The target dies. | It dies within the senses of the creature. The intention ends at the creature's next turn. | A warn, an attack. |
     | The creature forgets. | It no longer regards the species of its target as a threat (rule 13). | A warn, an attack. |
     | The pursuit is fruitless. | Rule 33. | An attack. |
+    | A more urgent threat takes the target. | Rule 28. | A warn, an attack. |
 
 32. When an intention ends, the creature chooses again at the same turn, as
     a creature with no intention: by the enter values. So a creature whose
@@ -264,7 +277,7 @@ character passes close and nothing happens: the creature forgot.
     | The memory of a harm | A rule: the attack that the entity receives (rule 11). Never the choice of the entity. |
     | The belief | A rule, from the senses of the entity, at its turn (rule 18). Never the choice of the entity. |
     | The time of its last attack | A rule: the attack that the entity makes (rule 33). Never the choice of the entity. |
-    | The intention: its drive, its target, the time it began, and whether it is to warn or to attack | The choice (rule 4). |
+    | The intention: its drive, its target, the species of its target, the time it began, and whether it is to warn or to attack | The choice (rule 4). |
     | The entities it ignores | The choice (rule 33). |
 
 40. What an entity senses is its perception, not its own state.
