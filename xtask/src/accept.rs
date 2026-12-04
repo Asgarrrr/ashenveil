@@ -56,6 +56,10 @@ fn run_web_tests(root: &Path) -> Result<(), String> {
             files.push(format!("web/tests/{name}"));
         }
     }
+    if files.is_empty() {
+        // Like `ran no test`: a step that runs nothing proves nothing.
+        return Err("no web test found under web/tests".to_owned());
+    }
     files.sort();
     let failures: Vec<String> = files
         .into_iter()

@@ -158,6 +158,12 @@ fn web_test_file_that_runs_no_test_fails_the_web_step() {
     assert!(run_web_tests(repo.root()).is_err());
 }
 
+#[test]
+fn web_tests_without_a_test_file_fail_the_web_step() {
+    let repo = web_tests(&[("helper.js", NODE_PASS)]);
+    assert!(run_web_tests(repo.root()).is_err());
+}
+
 /// The TAP output of Node 24 for `file` holding one test named `x` whose
 /// result line is `result`, duration lines dropped.
 fn tap(result: &str, summary: &str) -> String {
