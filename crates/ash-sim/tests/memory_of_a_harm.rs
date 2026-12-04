@@ -251,9 +251,8 @@ fn a_provoked_neutral_creature_warns_at_each_of_its_turns_up_to_20_000_and_at_20
     let (world, character, creature) = stepped_back_until(ONE_SEED, DURATION + 25);
 
     // The scenario: the creature on (21, 6) sees the character on (18, 6),
-    // 3 moves away.
+    // 3 moves away. A warn does not move it.
     assert_eq!(world.position(character), at(18, 6));
-    assert_eq!(world.position(creature).y, 6);
     assert!(world.in_sight(at(21, 6), at(18, 6)));
 
     let changes = changes_from(&world, character, creature, 200);

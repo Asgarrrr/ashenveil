@@ -38,15 +38,26 @@ pub(crate) enum Duration {
 
 /// C12, C13: the regard toward a species at `now`, from the base regard
 /// toward it and the memory of a harm by it: while the memory lasts for
-/// `duration`, the species is a threat.
+/// `duration`, the species is a threat. Spec 0005, S8, amendment 4: derived
+/// at each read by subtraction, so no effect and no scheduled entry fades a
+/// memory. It fades when more than `duration` has passed since the harm.
 pub(crate) fn regard(
     base: Regard,
     memory: Option<MemoryOfAHarm>,
-    _duration: Duration,
-    _now: Time,
+    duration: Duration,
+    now: Time,
 ) -> Regard {
-    match memory {
-        Some(_) => Regard::Threat,
-        None => base,
-    }
+    let lasts = memory.is_some_and(|memory| match duration {
+        Duration::NeverFades => true,
+        // A harm is written at the time of its turn and read later, so the
+        // subtraction cannot fail; were it to, the harm is not old.
+        Duration::TimeUnits(units) => now
+            .units()
+            .checked_sub(memory.time.units())
+            .is_none_or(|age| age <= units),
+    });
+    if lasts { Regard::Threat } else { base }
 }
+
+#[cfg(test)]
+mod tests;
