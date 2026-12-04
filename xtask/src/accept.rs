@@ -44,8 +44,31 @@ pub fn web_tests(root: &Path) -> Result<(), String> {
 
 /// Runs each `web/tests/*.test.js`, even after a failure, so one run
 /// reports all of them.
-fn run_web_tests(_root: &Path) -> Result<(), String> {
-    Ok(())
+fn run_web_tests(root: &Path) -> Result<(), String> {
+    let dir = root.join("web/tests");
+    let entries = std::fs::read_dir(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+    let mut files = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(|error| format!("{}: {error}", dir.display()))?;
+        if let Some(name) = entry.file_name().to_str()
+            && name.ends_with(".test.js")
+        {
+            files.push(format!("web/tests/{name}"));
+        }
+    }
+    files.sort();
+    let failures: Vec<String> = files
+        .into_iter()
+        .filter_map(|file| {
+            let acceptance = Acceptance::Web { file };
+            execute(&mut acceptance.command(root), &acceptance).err()
+        })
+        .collect();
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(failures.join("; "))
+    }
 }
 
 /// Where the acceptance test of a name lives.
