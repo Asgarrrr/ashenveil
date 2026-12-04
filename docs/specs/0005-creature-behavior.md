@@ -1762,3 +1762,39 @@ the human, and item 14 records the play; they change no code.
 16. S8 is delivered: `66f47dd` (#140). Ticked on 2026-12-04 by the main
     session, by the human's delegation of 2026-12-04. With S8, every
     slice of this spec is delivered.
+
+### After the slices — 2026-12-04, decisions of the human
+
+The human read the report of the main session on S6 to S8 and decided
+these points on 2026-12-04. Each item names the entry that it answers.
+
+1. Entry "S7 — 2026-12-04, with the slice report", amendment 1: the
+   human confirms the ruling. A target that struck the creature since
+   its last turn, or that the creature does not sense within the exit
+   value of its alert distance, is given up but not ignored (C33).
+   Items 14 and 15 of that entry stand with no change: the give-up
+   reads as a respite, and a target cornered at the turn of the give-up
+   is not struck. The respite waits for a design of how a creature
+   disengages.
+2. Issue #132: the human chooses option 1. `cargo xtask verify` runs the
+   web tests and fails when a tool that they need is missing. A separate
+   pull request delivers it.
+3. Issues #15 and #133 wait. Issue #15 waits for the ADR on the save
+   format. Issue #133 waits for a perf budget or a measured need.
+4. Entry "S6 — 2026-12-04, with the slice report", item 18, and entry
+   "S8 — 2026-12-04, with the slice report", item 10: the human approves
+   the two wordings for the design. C30 will say that the offer also
+   reads the regard. C4 and C39 will list the species of the target
+   among the parts of an intention. A pull request on the design
+   follows; it changes no code.
+5. Entry "S6 — 2026-12-04, with the slice report", item 19: a test will
+   pin that the critical distance of a species is never larger than its
+   alert distance (C24), and the log of the page will group the repeated
+   lines of a warn. Two separate pull requests deliver them.
+6. Entry "S8 — 2026-12-04, with the slice report", items 11 and 12: no
+   change. A warn heals nothing, and a creature that forgets can bump
+   the character next to it.
+7. Issue #134 stays open. The human asks for an order of priority among
+   several threats; the main session proposed one, by urgency, and the
+   human has not decided.
+8. The milestone line of S8 stays open.

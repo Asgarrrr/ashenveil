@@ -497,7 +497,9 @@ a first one. B10's spot-check confirmed its status, its expiry on
 2036-08-11 and the gist of claim 1. Mechanics with that outline: 03,
 mechanics 1, 2 and 7 when the striker is a character; 04, L3 and L4.
 Scenes 1 and 2 use them. A lawyer must read the patent before any of them
-enters a design. This file gives no legal opinion.
+enters a design. This file gives no legal opinion. On 2026-12-04 the
+human reported that they saw a lawyer and that it is ok; decision 10 is
+answered.
 
 **Performance and storage**, from the dossiers. A record is 64 bytes; a
 million take 64 MB (01, arithmetic). A long Dwarf Fortress world holds
