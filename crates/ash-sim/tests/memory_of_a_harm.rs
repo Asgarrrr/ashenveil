@@ -330,9 +330,9 @@ fn a_character_next_to_the_warning_creature_from_19_900_is_struck_at_19_900_19_9
         acted_from(world, creature, DURATION + 50)
     });
 
-    // The scenario: the character stands next to the creature from 19 900.
+    // The scenario: the character stands next to the creature on (21, 6)
+    // from 19 900, and lives. The creature roams from 20 050.
     assert_eq!(world.position(character), at(20, 6));
-    assert_eq!(world.position(creature), at(21, 6));
     assert!(world.is_embodied(character));
 
     let changes = changes_from(&world, character, creature, 19_900);

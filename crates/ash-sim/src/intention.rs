@@ -85,8 +85,9 @@ impl Distance {
 /// C18 to C20, C25 to C28, C30 to C33: the turn of the drive that answers
 /// a threat, with the action and the intention it chooses. A held
 /// intention ends when its target died within the senses of the creature;
-/// else, for an intention to attack, when its pursuit is fruitless; else as
-/// `pursued` or `warned` says. At a fruitless pursuit the creature adds its
+/// else when the creature no longer regards the species of its target as a
+/// threat (C13, C31); else, for an intention to attack, when its pursuit is
+/// fruitless; else as `pursued` or `warned` says. At a fruitless pursuit the creature adds its
 /// target to `ignored`, unless an end of the ignoring holds at this turn
 /// (C33). The creature then chooses again, by the enter values. A sensed
 /// threat at the enter value of the alert distance or less, and not in
@@ -112,6 +113,12 @@ pub(crate) fn answer_a_threat(
             ash_core::invariant!("{viewer:?} holds an intention with no belief or no patience")
         };
         if belief.target_died {
+            return None;
+        }
+        // Spec 0005, S8, amendments 6 and 7: the species the intention
+        // holds, not the senses, so a target out of the senses is forgotten
+        // too. A forgotten target is no fruitless pursuit: it is not ignored.
+        if own_state.regard(intention.target_species, perception.time()) != Regard::Threat {
             return None;
         }
         // Spec 0005, S7, amendment 10: a target the creature could strike at
