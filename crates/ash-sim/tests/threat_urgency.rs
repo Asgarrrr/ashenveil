@@ -463,7 +463,13 @@ fn with_no_intention_it_attacks_the_one_that_struck_it_and_draws_no_target() {
             0,
             "seed {seed}"
         );
+    }
 
+    // Two hits leave the creature none of its 6 hit points (A7), so it acts
+    // on the seeds where one strike at least misses.
+    let (_, [_, a, b]) = between(0, Action::Wait);
+    let seeds: [u64; 8] = seeds_where(|seed| !(strikes(seed, a, 0) && strikes(seed, b, 0)));
+    for seed in seeds {
         let (world, [creature, ..]) = between(seed, Action::Attack(West));
         assert_eq!(
             world.draw_count(creature, Purpose::Target),
