@@ -23,6 +23,7 @@ pub fn to_wire(change: SimChange) -> WireChange {
             SimKind::Disposition { disposition, .. } => WireKind::Disposition(match disposition {
                 SimDisposition::Hostile => WireDisposition::Hostile,
                 SimDisposition::Neutral => WireDisposition::Neutral,
+                SimDisposition::Warning => WireDisposition::Warning,
             }),
             SimKind::Arrival(position) => WireKind::Arrival(position),
             SimKind::HitPoints { current, max } => WireKind::HitPoints { current, max },
@@ -46,5 +47,6 @@ fn outcome_to_wire(outcome: SimOutcome) -> WireOutcome {
         SimOutcome::Bumped(target) => WireOutcome::Bumped(target),
         SimOutcome::Hit(target) => WireOutcome::Hit(target),
         SimOutcome::Missed(target) => WireOutcome::Missed(target),
+        SimOutcome::Warned(target) => WireOutcome::Warned(target),
     }
 }

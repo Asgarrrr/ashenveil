@@ -193,6 +193,12 @@ stores: a tile, a time and the mark of the death of its target, or none
 ADR 0007, clause 5). The sight and the patience are parameters (C14,
 C20).
 
+2026-12-04, spec 0005 S6: the intention of each entity now also holds its
+answer, to warn or to attack (C4, C25). Only the choice of the entity
+writes it (C39, ADR 0007, clause 3). The disposition, now neutral,
+warning or hostile, stays derivable from the intention (C5). The alert
+distance is a parameter (C24).
+
 - A test restores a world while it awaits a controller. The next offers
   and the order of perceived changes must match the original run (R19).
 - A new field must be classified before it merges. Any in-flight exchange

@@ -2,7 +2,7 @@
 // never changes it; the real renderer will replace this file.
 
 import type { PerceivedWorld } from "./model.js";
-import type { Action, Condition, Outcome, PerceivedChange, PerceivedEntity } from "./protocol.js";
+import type { Action, Condition, Disposition, Outcome, PerceivedChange, PerceivedEntity } from "./protocol.js";
 import { openness, type Stop } from "./rest.js";
 
 const TILE = 32;
@@ -48,15 +48,23 @@ export function draw(
   );
 }
 
+/** The color of a creature in each of its dispositions (A4, C5). */
+const DISPOSITION_COLORS: Record<Disposition, string> = {
+  hostile: "#f55",
+  warning: "#f93",
+  neutral: "#6cf",
+};
+
 /**
  * The color of `entity` on the map. A hostile creature stands apart from a
- * neutral one: a move into it is an attack (A1, A4).
+ * neutral one: a move into it is an attack (A1, A4). A warning creature
+ * stands apart from both: a move into it is a bump, and it warns (C5).
  */
 function color(world: PerceivedWorld, entity: number): string {
   if (entity === world.controlled) {
     return "#fc3";
   }
-  return world.entities.get(entity)?.disposition === "hostile" ? "#f55" : "#6cf";
+  return DISPOSITION_COLORS[world.entities.get(entity)?.disposition ?? "neutral"];
 }
 
 /**
@@ -201,6 +209,8 @@ function happened(world: PerceivedWorld, outcome: Outcome): string {
       return `hits ${name(world, outcome.target)}`;
     case "missed":
       return `misses ${name(world, outcome.target)}`;
+    case "warned":
+      return `warns ${name(world, outcome.target)}`;
   }
 }
 

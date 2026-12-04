@@ -452,6 +452,7 @@ fn a_stranger_has_the_speed_of_a_character_whatever_the_speed_of_the_dead_or_the
 /// west of a creature, a fourth east of it. A fifth stands north of a
 /// second creature, in the narrow passage; a third creature south of the
 /// passage is walled in by the second and by a sixth character west of it.
+/// The second creature senses by contact alone.
 struct Crowd {
     world: World,
     victim: EntityId,
@@ -487,7 +488,11 @@ fn crowd(seed: u64) -> Crowd {
     let first = creature(&mut world, 5, 1);
     let east_of_first = character(&mut world, 6, 1);
     let north_of_second = character(&mut world, 7, 2);
-    let second = creature(&mut world, 7, 3);
+    // Spec 0005, S6: it senses by contact alone. A character it sensed in
+    // its band would keep it in place, warning, as the waiting crowd never
+    // leaves (C25): it roams instead, and strikes whom it meets.
+    let contact_only = Species::NeutralCreature.parameters().with_sight_reach(0);
+    let second = world.create_entity(contact_only, at(7, 3), Controller::Simulation);
     let third = creature(&mut world, 7, 4);
     let west_of_third = character(&mut world, 6, 4);
     Crowd {
@@ -520,7 +525,8 @@ fn with_death(mut before: Snapshot, victim: EntityId, tile: TilePosition) -> Sna
 type Before = (Vec<(EntityId, Snapshot)>, usize);
 
 /// The crowd of `seed`, played up to the death of the victim. `None` when
-/// the victim still lives after `MOST_TURNS` turns.
+/// the victim still lives after `MOST_TURNS` turns, or when the first
+/// creature kills the character west of it.
 ///
 /// Before the death, the world holds an earlier corpse, a wounded
 /// character, a wounded hostile creature and an untouched neutral one: the
@@ -577,8 +583,11 @@ fn crowd_to_the_death(seed: u64) -> Option<(Crowd, Before)> {
                 Action::Wait
             }
         },
-        |world| !living(world, victim),
+        // A run where the first creature kills the character that strikes
+        // it never makes the striker ready: it ends there.
+        |world| !living(world, victim) || (!living(world, west_of_first) && living(world, first)),
     );
+    let died = died && !living(&crowd.world, victim);
     died.then_some((crowd, (before, seen)))
 }
 

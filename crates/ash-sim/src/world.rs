@@ -261,16 +261,18 @@ impl World {
         self.offers_of(self.awaited())
     }
 
-    /// The offers of `entity`: the actions the rules allow it, with their
-    /// costs (R9, R14).
-    fn offers_of(&self, entity: EntityId) -> Vec<Offer> {
+    /// The offers of `entity`, which is embodied: the actions the rules
+    /// allow it, with their costs (R9, R14). Test evidence for a creature,
+    /// whose offers no controller of a character receives (C30).
+    pub fn offers_of(&self, entity: EntityId) -> Vec<Offer> {
         self.offers_to(&Perception::of(self.store(), entity))
     }
 
     /// The offers of the viewer of `perception` (R9, R14).
     fn offers_to(&self, perception: &Perception<'_>) -> Vec<Offer> {
         let entity = perception.viewer();
-        action::offered(perception, entity)
+        action::offered(self.store(), perception, entity)
+            .into_iter()
             .map(|action| Offer {
                 action,
                 cost: action::becomes(self.store(), perception, entity, action).1,

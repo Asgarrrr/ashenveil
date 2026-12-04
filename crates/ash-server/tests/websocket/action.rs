@@ -11,6 +11,8 @@ pub fn to_wire(action: SimAction) -> WireAction {
         SimAction::Move(direction) => WireAction::Move(direction),
         SimAction::Wait => WireAction::Wait,
         SimAction::Attack(direction) => WireAction::Attack(direction),
+        // C37: no warn is offered to a character.
+        SimAction::Warn(target) => panic!("a warn at {target:?} is offered to a character"),
     }
 }
 

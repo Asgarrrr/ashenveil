@@ -27,4 +27,5 @@ pub mod regard;
 pub mod scheduler;
 mod sense;
 pub mod species;
+mod warn;
 pub mod world;

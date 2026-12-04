@@ -9,6 +9,7 @@ use ash_core::time::Time;
 use crate::action::Offer;
 use crate::combat::Condition;
 use crate::death::Died;
+use crate::intention;
 use crate::map::Map;
 use crate::sense;
 use crate::species::Species;
@@ -67,6 +68,8 @@ pub enum Outcome {
     Hit(EntityId),
     /// An attack missed this entity (A6).
     Missed(EntityId),
+    /// A warn told this entity that it stands too close (C29).
+    Warned(EntityId),
 }
 
 /// C5: what a character perceives of a creature's intention toward it: a
@@ -77,6 +80,9 @@ pub enum Disposition {
     Hostile,
     /// A character's move into the creature is a bump (A2).
     Neutral,
+    /// The creature intends to warn the character (C5, C25). A move into it
+    /// is a bump (A2).
+    Warning,
 }
 
 /// Whether `character` perceives `change`, a change of its lifetime (D5,
@@ -182,20 +188,15 @@ impl<'w> Perception<'w> {
     }
 
     /// The disposition of `entity` toward the viewer when it is a creature
-    /// (A4, C5): hostile when its intention targets the viewer, neutral
-    /// otherwise. `None` for a character: it forms no intention (C37).
+    /// (A4, C5): warning or hostile when its intention targets the viewer,
+    /// neutral otherwise. `None` for a character: it forms no intention
+    /// (C37).
     pub(crate) fn disposition(&self, entity: EntityId) -> Option<Disposition> {
         if self.species(entity) == Species::Character {
             return None;
         }
         let intention = self.store.own_state(entity).intention();
-        Some(
-            if intention.is_some_and(|intention| intention.target == self.viewer) {
-                Disposition::Hostile
-            } else {
-                Disposition::Neutral
-            },
-        )
+        Some(intention::disposition_toward(intention, self.viewer))
     }
 
     /// The condition of `entity` (A10, R16): a kind, never its hit points

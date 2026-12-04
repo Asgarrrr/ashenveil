@@ -147,7 +147,7 @@ fn given_hit_points(message: &ServerMessage) -> Vec<EntityId> {
                     let PerceivedEntity {
                         entity,
                         position: TilePosition { x: _, y: _, z: _ },
-                        disposition: None | Some(Disposition::Hostile | Disposition::Neutral),
+                        disposition: None | Some(Disposition::Hostile | Disposition::Neutral | Disposition::Warning),
                         health,
                     } = *perceived;
                     match health {
@@ -192,7 +192,8 @@ fn given_hit_points(message: &ServerMessage) -> Vec<EntityId> {
                     | Outcome::Waited
                     | Outcome::Bumped(_)
                     | Outcome::Hit(_)
-                    | Outcome::Missed(_),
+                    | Outcome::Missed(_)
+                    | Outcome::Warned(_),
                 )
                 | ChangeKind::Death
                 | ChangeKind::Condition(
@@ -201,7 +202,9 @@ fn given_hit_points(message: &ServerMessage) -> Vec<EntityId> {
                     | Condition::BadlyWounded
                     | Condition::Dying,
                 )
-                | ChangeKind::Disposition(Disposition::Hostile | Disposition::Neutral)
+                | ChangeKind::Disposition(
+                    Disposition::Hostile | Disposition::Neutral | Disposition::Warning,
+                )
                 | ChangeKind::Arrival(TilePosition { x: _, y: _, z: _ }),
         })
         | ServerMessage::Refused

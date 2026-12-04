@@ -44,6 +44,9 @@ pub enum Disposition {
     Hostile,
     /// A move into the creature is a bump (A2).
     Neutral,
+    /// The creature intends to warn the character (C5, C25). A move into it
+    /// is a bump (A2).
+    Warning,
 }
 
 /// What the character perceives of another entity's hit points (A10): a
@@ -127,6 +130,8 @@ pub enum Outcome {
     Hit(EntityId),
     /// An attack missed this entity (A6).
     Missed(EntityId),
+    /// A warn told this entity that it stands too close (C29).
+    Warned(EntityId),
 }
 
 /// What died: a character or a creature (D4).
@@ -301,6 +306,7 @@ impl Wire for Option<Disposition> {
             None => 0,
             Some(Disposition::Hostile) => 1,
             Some(Disposition::Neutral) => 2,
+            Some(Disposition::Warning) => 3,
         };
         tag.write(out);
     }
@@ -310,6 +316,7 @@ impl Wire for Option<Disposition> {
             0 => Ok(None),
             1 => Ok(Some(Disposition::Hostile)),
             2 => Ok(Some(Disposition::Neutral)),
+            3 => Ok(Some(Disposition::Warning)),
             _ => Err(DecodeError),
         }
     }
@@ -402,6 +409,10 @@ impl Wire for Outcome {
                 4_u8.write(out);
                 target.write(out);
             }
+            Self::Warned(target) => {
+                5_u8.write(out);
+                target.write(out);
+            }
         }
     }
 
@@ -412,6 +423,7 @@ impl Wire for Outcome {
             2 => EntityId::read(input).map(Self::Bumped),
             3 => EntityId::read(input).map(Self::Hit),
             4 => EntityId::read(input).map(Self::Missed),
+            5 => EntityId::read(input).map(Self::Warned),
             _ => Err(DecodeError),
         }
     }
@@ -449,9 +461,12 @@ impl Wire for PerceivedChange {
         let time = Time::read(input)?;
         let entity = EntityId::read(input)?;
         let kind = match tag {
-            // No entity bumps or strikes itself (R13, A3).
+            // No entity bumps, strikes or warns itself (R13, A3, C30).
             0 => match Outcome::read(input)? {
-                Outcome::Bumped(target) | Outcome::Hit(target) | Outcome::Missed(target)
+                Outcome::Bumped(target)
+                | Outcome::Hit(target)
+                | Outcome::Missed(target)
+                | Outcome::Warned(target)
                     if target == entity =>
                 {
                     return Err(DecodeError);

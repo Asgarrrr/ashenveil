@@ -9,6 +9,11 @@ pub fn to_wire(action: SimAction) -> WireAction {
         SimAction::Move(direction) => WireAction::Move(direction),
         SimAction::Wait => WireAction::Wait,
         SimAction::Attack(direction) => WireAction::Attack(direction),
+        // C37: the rules offer no warn to a character, so no controller of a
+        // character learns of one.
+        SimAction::Warn(target) => {
+            ash_core::invariant!("a warn at {target:?} is offered to a character")
+        }
     }
 }
 

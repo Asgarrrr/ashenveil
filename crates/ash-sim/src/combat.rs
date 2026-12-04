@@ -131,12 +131,15 @@ pub(crate) fn attack(
 /// A11: what the attack of `attacker` that ended in `outcome` changes after
 /// its hit or its miss, in order: what a hit does to its target, then the
 /// memory of the harm. A target that dies of the attack remembers nothing.
-/// Any other outcome changes nothing more: a bump is no harm (C10).
+/// Any other outcome changes nothing more: a bump and a warn are no harm
+/// (C10, C29).
 pub(crate) fn struck(store: &Store, attacker: EntityId, outcome: Outcome) -> Vec<Effect> {
     let (target, mut effects) = match outcome {
         Outcome::Hit(target) => (target, hit(store, target)),
         Outcome::Missed(target) => (target, Vec::new()),
-        Outcome::Stepped(_) | Outcome::Waited | Outcome::Bumped(_) => return Vec::new(),
+        Outcome::Stepped(_) | Outcome::Waited | Outcome::Bumped(_) | Outcome::Warned(_) => {
+            return Vec::new();
+        }
     };
     let died = effects
         .iter()

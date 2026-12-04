@@ -357,12 +357,28 @@ fn waits_of(creature: EntityId, changes: &[PerceivedChange]) -> Vec<PerceivedCha
         .collect()
 }
 
-/// The character strikes the creature, then steps south twice, then waits
+/// The steps of the character away from the creature: from the start tile
+/// through the door at (4, 5), to (4, 7). Spec 0005, S6: a creature warns
+/// a threat in its band, at 4 moves or fewer, and a warn heals nothing
+/// (C25, C29). From (4, 6) on, the wall of row 5 hides the character from
+/// the creature: it waits, then roams (C30, C31).
+const AWAY: [Direction; 8] = [
+    Direction::South,
+    Direction::South,
+    Direction::SouthEast,
+    Direction::East,
+    Direction::East,
+    Direction::South,
+    Direction::South,
+    Direction::South,
+];
+
+/// The character strikes the creature, then steps `AWAY`, then waits
 /// until the creature has waited `waits` times, or for `MOST_TURNS` turns.
 fn strike_and_step_away(world: &mut World, creature: EntityId, waits: usize) {
     assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
-    for _ in 0..2 {
-        assert_eq!(world.submit(Action::Move(Direction::South)), Ok(()));
+    for direction in AWAY {
+        assert_eq!(world.submit(Action::Move(direction)), Ok(()));
     }
     for _ in 0..MOST_TURNS {
         if waits_of(creature, world.perceived_changes()).len() >= waits {
@@ -391,7 +407,7 @@ fn creature_seed() -> u64 {
 fn a_wounded_creature_regains_its_hit_points_on_its_12th_wait() {
     let (mut world, character, creature) = creature_world(creature_seed());
 
-    // The character hits the creature once, then steps away twice.
+    // The character hits the creature once, then steps away.
     assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
     let condition = |time, condition| PerceivedChange {
         time,
@@ -417,12 +433,12 @@ fn a_wounded_creature_regains_its_hit_points_on_its_12th_wait() {
             },
         ]
     );
-    for _ in 0..2 {
+    for direction in AWAY {
         let seen = world.perceived_changes().len();
-        assert_eq!(world.submit(Action::Move(Direction::South)), Ok(()));
+        assert_eq!(world.submit(Action::Move(direction)), Ok(()));
         assert_eq!(
             world.perceived_changes()[seen].kind,
-            ChangeKind::Act(Outcome::Stepped(Direction::South))
+            ChangeKind::Act(Outcome::Stepped(direction))
         );
     }
 

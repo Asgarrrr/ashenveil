@@ -46,11 +46,11 @@ function tag(names, name) {
 }
 const MESSAGES = ["snapshot", "awaited", "perceived", "refused", "quarantined", "controller_taken"];
 const CHANGES = ["act", "death", "condition", "disposition", "arrival", "hit_points"];
-const OUTCOMES = ["stepped", "waited", "bumped", "hit", "missed"];
+const OUTCOMES = ["stepped", "waited", "bumped", "hit", "missed", "warned"];
 const ACTIONS = ["wait", "move", "attack"];
 const DIRECTIONS = ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"];
 const CONDITIONS = ["unhurt", "wounded", "badly_wounded", "dying"];
-const DISPOSITIONS = [null, "hostile", "neutral"];
+const DISPOSITIONS = [null, "hostile", "neutral", "warning"];
 
 const position = ({ x, y, z }) => [...u32(x), ...u32(y), ...u32(z)];
 const health = (perceived) =>
@@ -748,6 +748,38 @@ test("a rest is open with a hostile creature across a wall corner", async () => 
 
   assert.equal(page.status, RESTING);
   assert.deepEqual(page.socket.sent, [hello(0), waitOf(RESTER)]);
+});
+
+const warned = (time, entity, target) =>
+  perceived({ kind: "act", time, entity, outcome: { kind: "warned", target } });
+
+test("a rest is open with a warning creature on a tile that an offered attack points at", async () => {
+  // H10: creature 6, warning, east; only a hostile creature closes a rest.
+  const offers = [WAIT, attack("east")];
+  const page = await openPage(restGreeting([creature(6, 3, 2, "warning")], offers));
+  assert.deepEqual(page.actions, ["wait: 50", "attack east: 100", "rest: 3000 to full hit points"]);
+  page.press("KeyR");
+  page.socket.receive(waited(0, RESTER), warned(25, 6, RESTER), restTurn(1, offers));
+
+  assert.equal(page.status, RESTING);
+  assert.deepEqual(page.socket.sent, [hello(0), waitOf(RESTER), waitOf(RESTER)]);
+});
+
+test("the first warn stops a rest, and a rest ordered after it runs through the next warns", async () => {
+  // H9: creature 6, two tiles east, turns warning at its turn, right before
+  // its first warn. Its next warns change no disposition, and a warn is no
+  // attack.
+  const page = await openPage(restGreeting([creature(6, 4, 2, "neutral")], [WAIT]));
+  page.press("KeyR");
+  page.socket.receive(waited(0, RESTER), turned(25, 6, "warning"), warned(25, 6, RESTER), restTurn(1, [WAIT]));
+  assert.deepEqual(page.socket.sent, [hello(0), waitOf(RESTER)]);
+  assert.equal(page.status, "Rest stopped: a change of disposition.");
+
+  page.press("KeyR");
+  page.socket.receive(waited(50, RESTER), warned(50, 6, RESTER), warned(75, 6, RESTER), restTurn(2, [WAIT]));
+  page.socket.receive(waited(100, RESTER), warned(100, 6, RESTER), warned(125, 6, RESTER), restTurn(3, [WAIT]));
+  assert.deepEqual(page.socket.sent, [hello(0), waitOf(RESTER), waitOf(RESTER), waitOf(RESTER), waitOf(RESTER)]);
+  assert.equal(page.status, RESTING);
 });
 
 test("a neutral creature within reach, and a hostile creature out of it, leave the rest open", async () => {

@@ -30,7 +30,8 @@ export type Outcome =
   | { kind: "waited" }
   | { kind: "bumped"; target: number }
   | { kind: "hit"; target: number }
-  | { kind: "missed"; target: number };
+  | { kind: "missed"; target: number }
+  | { kind: "warned"; target: number };
 
 /**
  * What the character perceives of another entity's hit points (A10): a
@@ -65,8 +66,8 @@ export type PerceivedChange = { time: number; entity: number } & (
 
 export type Terrain = "floor" | "wall";
 
-/** How a creature stands toward the character (A4). */
-export type Disposition = "hostile" | "neutral";
+/** How a creature stands toward the character (A4, C5). */
+export type Disposition = "hostile" | "neutral" | "warning";
 
 export interface Position {
   x: number;
