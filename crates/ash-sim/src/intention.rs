@@ -83,14 +83,14 @@ impl Distance {
 /// a threat, with the action and the intention it chooses. A held
 /// intention ends when its target died within the senses of the creature;
 /// else an intention to attack ends when its pursuit is fruitless, and the
-/// creature adds its target to `ignored`; else it ends as `pursued` or
-/// `warned` says. The creature then chooses again, by the enter values. A
-/// sensed threat at the enter value of the alert distance or less, and not
-/// in `ignored`, sets an intention toward the nearest, among equals picked
-/// by a draw for the purpose target: to attack it in the critical zone, to
-/// warn it in the band. `None` with no intention: the drive is not active.
-/// An entity with no alert distance or no critical distance never forms
-/// one (C37).
+/// creature adds its target to `ignored` when no end of the ignoring holds
+/// at this turn; else it ends as `pursued` or `warned` says. The creature
+/// then chooses again, by the enter values. A sensed threat at the enter
+/// value of the alert distance or less, and not in `ignored`, sets an
+/// intention toward the nearest, among equals picked by a draw for the
+/// purpose target: to attack it in the critical zone, to warn it in the
+/// band. `None` with no intention: the drive is not active. An entity with
+/// no alert distance or no critical distance never forms one (C37).
 pub(crate) fn answer_a_threat(
     perception: &Perception<'_>,
     own_state: &OwnState<'_>,
@@ -115,7 +115,12 @@ pub(crate) fn answer_a_threat(
         // before the pursuit and its draws.
         if intention.answer == Answer::Attack && fruitless(own_state, intention, perception.time())
         {
-            ignored.push(intention.target);
+            // C33 ranks above amendment 12: `still_ignored` has already run
+            // at this turn, so an end of the ignoring that holds now must
+            // leave the target a candidate of the new choice.
+            if ignoring_holds(perception, &mut None, intention.target, alert.exit) {
+                ignored.push(intention.target);
+            }
             return None;
         }
         let action = match intention.answer {
@@ -201,24 +206,34 @@ pub(crate) fn still_ignored(
         // an alert distance pursues (C37).
         return ignored.to_vec();
     };
-    let from = perception.position(perception.viewer());
     let mut near = None;
     ignored
         .iter()
         .copied()
-        .filter(|&entity| {
-            perception.perceives(entity)
-                && perception.contact(entity) != Some(ContactKind::Strike)
-                && moves_within(
-                    perception,
-                    &mut near,
-                    from,
-                    perception.position(entity),
-                    alert.exit,
-                )
-                .is_some()
-        })
+        .filter(|&entity| ignoring_holds(perception, &mut near, entity, alert.exit))
         .collect()
+}
+
+/// C33: whether no end of the ignoring of `entity` holds at this turn of
+/// the viewer: it senses `entity` at `exit` moves or fewer, the exit value
+/// of its alert distance, and `entity` did not strike it since its last
+/// turn; a bump does not count. `near` as `moves_within` keeps it.
+fn ignoring_holds(
+    perception: &Perception<'_>,
+    near: &mut Option<Vec<(TilePosition, u32)>>,
+    entity: EntityId,
+    exit: u32,
+) -> bool {
+    perception.perceives(entity)
+        && perception.contact(entity) != Some(ContactKind::Strike)
+        && moves_within(
+            perception,
+            near,
+            perception.position(perception.viewer()),
+            perception.position(entity),
+            exit,
+        )
+        .is_some()
 }
 
 /// C18 to C20, C23, C31: the act of the viewer on its held `intention` to

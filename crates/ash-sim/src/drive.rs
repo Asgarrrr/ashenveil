@@ -28,7 +28,8 @@ impl Drive {
     /// The action and the intention this drive chooses when it is active,
     /// from what the entity perceives, its own state, the entities it
     /// ignores and its offers (ADR 0007). `None` when it is not active: the
-    /// next drive chooses. A give-up adds its target to `ignored` (C33).
+    /// next drive chooses. A give-up adds its target to `ignored` when no
+    /// end of the ignoring holds at this turn (C33).
     /// Every draw comes from `draws`, the handle of the entity (ADR 0006).
     /// The roam has no target, so it holds no intention (C22).
     pub(crate) fn chosen(
