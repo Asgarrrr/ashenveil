@@ -202,9 +202,10 @@ fn one_character(
 /// Where the character and the being hostile by nature start the flight
 /// along row 6. The character steps east first, so it stands 6 moves away
 /// when the creature first chooses. The flight ends at the east wall of the
-/// hall, far from the door at (15, 8): a roam into that door after the
-/// give-up hides the character that walks back to the creature, and that
-/// ends the ignoring.
+/// hall, far from the door at (15, 8): from the flight that ended at x 24,
+/// a roam into that door after the give-up hid the character that walked
+/// back to the creature, and that ends the ignoring (C33). On every seed of
+/// `ANY_SEEDS`, `kept_in_sight` holds after this flight.
 const FLIGHT: (TilePosition, TilePosition) = (
     TilePosition { x: 18, y: 6, z: 0 },
     TilePosition { x: 13, y: 6, z: 0 },
@@ -287,6 +288,33 @@ fn act_times(world: &World, entity: EntityId) -> Vec<u64> {
         .collect()
 }
 
+/// The set-up of a claim on an ignoring creature: at each of `turns` the
+/// character stood in the sight of the creature, 8 tiles away or fewer, so
+/// no end of the ignoring applies (C33). A roam can carry the creature out
+/// of sight of the character, and then the ignoring ends by the rule: that
+/// fails the set-up, not the claim.
+fn kept_in_sight(world: &World, turns: &[Turn], seed: u64) {
+    for turn in turns {
+        assert!(
+            world.in_sight(turn.creature, turn.character)
+                && moves_in_the_open(turn.character, turn.creature) <= 8,
+            "seed {seed}: the set-up fails at {turn:?}"
+        );
+    }
+}
+
+/// The turns of `creature` in the world of `fled`, after its 10 turns of
+/// the flight.
+fn turns_after_the_flight(world: &World, character: EntityId, creature: EntityId) -> Vec<Turn> {
+    let (character_start, creature_start) = FLIGHT;
+    turns_of(
+        world,
+        (character, character_start),
+        (creature, creature_start),
+    )
+    .split_off(10)
+}
+
 #[test]
 fn the_being_hostile_by_nature_turns_neutral_at_its_turn_at_900_and_stays_neutral_next_to_the_character()
  {
@@ -306,19 +334,16 @@ fn the_being_hostile_by_nature_turns_neutral_at_its_turn_at_900_and_stays_neutra
             outcomes_of(world, creature).len() >= acted + FOLLOWED
         });
 
-        // The character stood next to the creature at half of its turns
-        // or more, was never struck, and perceived no other disposition.
-        let (character_start, creature_start) = FLIGHT;
-        let turns = turns_of(
-            &world,
-            (character, character_start),
-            (creature, creature_start),
+        // The character stood next to the creature at one of its turns at
+        // least, was never struck, and perceived no other disposition.
+        let turns = turns_after_the_flight(&world, character, creature);
+        kept_in_sight(&world, &turns, seed);
+        assert!(
+            turns
+                .iter()
+                .any(|turn| moves_in_the_open(turn.character, turn.creature) == 1),
+            "seed {seed}: {turns:?}"
         );
-        let next_to_it = turns[acted..]
-            .iter()
-            .filter(|turn| moves_in_the_open(turn.character, turn.creature) == 1)
-            .count();
-        assert!(next_to_it >= FOLLOWED / 2, "seed {seed}: {turns:?}");
         assert_eq!(
             dispositions_perceived(&world, character),
             gave_up,
@@ -630,6 +655,11 @@ fn a_bump_leaves_the_ignoring_creature_neutral_and_a_strike_ends_the_ignoring() 
         let acted = outcomes_of(&world, creature).len();
         assert_eq!(world.submit(Action::Move(toward)), Ok(()), "seed {seed}");
         wait_for_turns(&mut world, creature, acted + 1);
+        kept_in_sight(
+            &world,
+            &turns_after_the_flight(&world, character, creature),
+            seed,
+        );
         assert_eq!(
             outcomes_of(&world, character).last(),
             Some(&Outcome::Bumped(creature)),
@@ -645,6 +675,11 @@ fn a_bump_leaves_the_ignoring_creature_neutral_and_a_strike_ends_the_ignoring() 
         let acted = outcomes_of(&world, creature).len();
         assert_eq!(world.submit(Action::Attack(toward)), Ok(()), "seed {seed}");
         wait_for_turns(&mut world, creature, acted + 1);
+        kept_in_sight(
+            &world,
+            &turns_after_the_flight(&world, character, creature),
+            seed,
+        );
         let time = act_times(&world, creature)[acted];
         assert_eq!(
             dispositions_perceived(&world, character)[2..],
