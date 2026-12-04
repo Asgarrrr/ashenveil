@@ -75,10 +75,6 @@ pub(crate) enum Effect {
     },
     /// The attack that `entity` makes, hit or miss, leaves this time of its
     /// last attack (C33, C39). Never the choice of `entity`.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "spec 0005, S7: a later commit writes it")
-    )]
     LastAttack { entity: EntityId, time: Time },
     /// A strike or a bump leaves `entity`, which lives on, this contact,
     /// after those it received since its last turn (C14, ADR 0007, clause
