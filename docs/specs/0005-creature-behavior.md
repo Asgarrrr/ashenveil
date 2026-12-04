@@ -551,7 +551,7 @@ server and the client together. A unit test named below is no
     warning value: the first warn stops a rest; a rest ordered after it
     runs through the next warns (H9).
 
-### - [ ] S7 — Give-up
+### - [x] S7 — Give-up
 
 - Files: `crates/ash-sim/src/{combat,own_state,drive,intention,species}.rs`,
   `crates/ash-sim/tests/give_up.rs` (new).
@@ -1412,3 +1412,265 @@ holds.
 19. For the design, a question: a target cornered next to the creature
     at the turn of the give-up is not struck at that turn; the creature
     turns neutral (amendment 10, C33 to the letter).
+
+### S7 — 2026-12-04, with the slice report
+
+Four `implementer` batches built the slice on one branch, each in a
+fresh context, with no stop. Batch 1: the signatures and the failing
+acceptance (`7005459`), the contact sense (`6b225df`), the time of the
+last attack (`5443084`) and the F6 entry (`7fd6a91`). Batch 2: the
+give-up and the ignored entities (`b7ffb53`), with the scenarios and the
+tests that the review of batch 1 asked for (`517a768` to `daf8a43`). A
+fix batch after the review of the whole slice (`29fa7b3` to `1615412`).
+A test batch after the mutation run and the review of the fix batch
+(`204cb8c` to `1e2ff56`). Amendments 1 to 12 are confirmed by the main
+session, by the human's delegation of 2026-12-04. Amendment 1 departs
+from two amendments of the entry before the slice, by the design; the
+human can reverse it. Items 13 to 17 are for the human; they change no
+code.
+
+1. Entry "S7 — 2026-12-04, before the slice", amendments 9 and 10 said
+   that a fruitless pursuit ends and the creature ignores its target,
+   with no condition. The review of the whole slice found the case that
+   C33 forbids: a character strikes the creature at 850, the creature
+   gives up at 900 and stays neutral. The ends of the ignoring had run
+   before the rule of the intention at that turn (amendment 12), so the
+   strike was lost. The delivered rule reads: at a fruitless pursuit the
+   intention ends; the creature ignores its target unless an end of the
+   ignoring holds at that turn (C33); it then chooses again (C32). So a
+   target that struck the creature since its last turn, or that the
+   creature does not sense within the exit value of its alert distance,
+   is given up but not ignored. When it is sensed within the enter
+   value, the creature forms a new intention at that turn, and the
+   count of C33 starts again from that turn. Amendment 12 stands. The
+   ruling follows the authority order: the design ranks above the spec.
+2. A past contact gives no death (C31). An entity sensed only by a
+   strike or a bump of an earlier turn is not sensed "now": the death of
+   that entity out of sight and not adjacent does not end the intention.
+   The review of batch 1 found the leak; `73a424a` fixes it with a test.
+3. An entity can hold several contacts at one turn. The store keeps them
+   in the order of their writes. For one toucher, the tile is the tile
+   of its last contact, and a strike outweighs a bump.
+4. A character holds contacts as a creature does: the rules of the
+   attack and of the bump do not read the controller. No rule of a
+   character reads them (C37).
+5. `controller::choose` computes the ignored entities once, before the
+   drives, and passes the set from drive to drive. `Drive::chosen`
+   returns the action and the intention. The store names no type of the
+   choice: the rule-reach check passes unchanged (ADR 0008).
+6. Amendment 8 of the entry before the slice says "whatever its target".
+   It equals the count of C33, "its last attack on that target": a
+   creature attacks its target alone, so an attack on another target
+   cannot come after the start of the current intention.
+7. Files, against amendment 4 of the entry before the slice:
+   `crates/ash-sim/src/perception/tests.rs` does not change. The claims
+   on the perception of a contact live in
+   `crates/ash-sim/src/world/tests.rs`, which builds the worlds they
+   need. Every other file of amendment 4 changes, and no file outside
+   it.
+8. Set-up of `give_up`. The flight starts with the character on
+   (18, 6) and the creature on (13, 6), and ends at the east wall of the
+   hall: no seed lets a longer flight stay in the hall. Each test that
+   claims "stays neutral in sight" first checks on the trace that the
+   creature keeps sight of the character. The tests of the hit and of
+   the miss that start the count again hold the character in a corridor
+   by two neutral creatures under player control.
+9. Acceptance gains, after three reviews and the mutation run (73 bugs
+   injected, 60 killed, 13 survived; 9 survivors now have a test that is
+   red under its bug; 4 are equivalent, item 12). `give_up` holds 16
+   tests. It gains: a strike on the creature before its give-up leaves
+   it hostile; a target out of the senses at the turn of the give-up is
+   given up but not ignored; at the turn of its give-up the creature
+   targets another threat at once, and draws nothing for the pursuit.
+   The unit tests gain: the give-up ignores a target at 8 moves and not
+   at 9; the new intention begins at the turn of the give-up; a give-up
+   adds its target once; the ignoring counts moves, not tiles; the
+   ignoring of each entity ends on its own and the rest keeps its
+   order; a creature warns no entity that it ignores in its band; a hit
+   that kills writes the time of the last attack; a refused command
+   leaves the ignored entities.
+10. Tests of earlier slices change as amendment 16 of the entry before
+    the slice says, and no further.
+11. Declared behaviors that follow from amendment 3 of the entry before
+    the slice. A neutral creature with no sight, struck by a character
+    that steps away, walks to the contact tile and then searches as C20
+    says. A creature whose target stood on a contact tile bumps another
+    entity that stands there now, when it does not perceive that entity
+    as an occupant.
+12. Equivalent mutants, recorded: a command of a player that keeps the
+    set of ignored entities where it writes an empty one (a character
+    ignores no entity, so the set is empty); the set written after the
+    intention; the time of the last attack of a stranger; a give-up
+    with no alert distance (no species holds one without the other).
+13. Cost, recorded on issue #133: a turn of a creature that ignores an
+    entity it senses takes three walks of the map, and the turn of a
+    give-up two. The check of amendment 1 adds one bounded walk at the
+    turn of a give-up; it is not measured again. No test target is
+    measurably slower.
+14. For the design, an observation from the play in the browser on
+    `daf8a43`. After a give-up the creature roams. When its roam takes
+    it beyond the exit value of its alert distance, the ignoring ends,
+    and it pursues again when the character comes back within the enter
+    value. A rest ordered next to the neutral creature ran 5 000 time
+    units, then stopped on "turns hostile" (H9). The give-up reads as a
+    respite, not as a lasting peace. C33 says so to the letter: "whoever
+    moved".
+15. For the design, item 19 of the entry before the slice stands: a
+    target cornered next to the creature at the turn of the give-up is
+    not struck at that turn. A test now pins it.
+16. `Perception::condition` and `Perception::disposition` read the live
+    state of an entity sensed only by a past contact. No rule of a
+    creature reads them; the page of a character shows them for one
+    turn. Recorded, no change.
+17. The play in the browser ran on `daf8a43`, before amendment 1. The
+    fix changes the turn of a give-up after a strike on the creature or
+    with a target out of its senses alone; unit and acceptance tests
+    cover both. The main session plays the scenes again with S8.
+18. S7 is delivered: `c125e16` (#137). Issue #76 is closed. Ticked on
+    2026-12-04 by the main session, by the human's delegation of
+    2026-12-04.
+
+### S8 — 2026-12-04, before the slice
+
+An `architect` read S8 against the code of `c56e577` and the entry of S7
+before any `implementer` started, as for S4 and S7. The slice as written
+cannot start. C34 gives no duration to two species, and every entity
+needs one. The end "the creature forgets" of C31 has no code for an
+intention to attack, and no acceptance line tests it. A creature cannot
+read the species of a target that it does not sense. Two acceptance lines
+name no observable, and the line on the stranger names no scenario.
+Amendments 1 to 15 are confirmed by the main session, by the human's
+delegation of 2026-12-04. Amendments 3 and 6 fill gaps by a reading; the
+human can reverse them. The body of S8 above is not rewritten: where an
+amendment and the body differ, the amendment holds. This entry rests on
+S7 as delivered (`c125e16`). Where it names amendment 10 of the entry
+"S7 — 2026-12-04, before the slice", amendment 1 of the entry "S7 —
+2026-12-04, with the slice report" holds with it.
+
+1. S8 stays one slice, one branch and one pull request, in one batch: one
+   `implementer` in a fresh context. It starts from `main` after S7 is
+   delivered. The first commit holds the signatures and
+   `memory_of_a_harm`, which fails by assertion.
+2. Files of S8: `crates/ash-sim/src/{regard,own_state,intention,species}.rs`,
+   `crates/ash-sim/src/regard/tests.rs` (new),
+   `crates/ash-sim/src/{action,intention,world}/tests.rs`,
+   `crates/ash-sim/tests/memory_of_a_harm.rs` (new), and
+   `docs/plans/0003-ecs-brainstorm.md` for the F6 entry. `drive.rs` and
+   `tests/ellipsis.rs` do not change: no drive changes, and the claim of
+   D12 lives in `memory_of_a_harm`. The server, the page, the fixtures and
+   the compile probes of `xtask` do not change: S8 changes no wire value,
+   no field of `Choice` and no signature that a probe names.
+3. The duration of the memory of a harm is a parameter of the species
+   (C2, C13): a count of time units, or never fades. The type names never
+   fades by a value of its own, not by an absent number. The neutral
+   creature has 20 000 (C34). C34 says "not applicable" for the being
+   hostile by nature, and C37 for the characters. Every attack still
+   leaves a memory in a target that lives (entry "S3 — 2026-12-02",
+   amendment 5). Reading: both have never fades. No hosted world can tell.
+   The base regard of the being hostile by nature toward the characters is
+   threat. No creature harms another without an authored regard. A
+   character answers no threat (C37). So the behavior of S3 to S7 stays.
+   Rejected: 20 000 for every species, a number that C34 does not give
+   them.
+4. The regard is derived when it is read (C12, C13), by subtraction: no
+   effect, no scheduled entry, no sweep
+   (`docs/plans/0008-bestiary-brainstorm.md`, section 2, item 4). A memory
+   lasts while the time of the read less the time of the harm is at most
+   the duration. It fades when more than the duration has passed: strictly
+   greater, as the patience (entry "S5 — 2026-12-04", amendment 8) and the
+   give-up time (entry "S7 — 2026-12-04, before the slice", amendment 9).
+   A memory of a harm at 0 holds at 20 000 and fades at the first turn
+   after it. A faded memory stays in the store until a new harm by its
+   species replaces it (C11). "No rule stores it" already holds:
+   `regard.rs` derives the regard, and the store holds the base regards
+   and the memories alone.
+5. The world computes the offers of a creature at its turn, before its
+   choice, from the same perception and the same time. So the offer of a
+   warn (entry "S6 — 2026-12-04", amendment 5) and the choice read the
+   same regard. A memory that fades between two turns of a creature
+   changes both at its next turn.
+6. The intention holds the species of its target. The choice writes it
+   with the intention, from the sense that forms the intention (C15, ADR
+   0007, clause 3). No offer reads it (clause 4). It is saved world state
+   with the intention (F6). So the creature forgets a target that it does
+   not sense: the perception gives the species of a sensed entity alone.
+   Rejected: the end by forgetting for a sensed target alone. A warning
+   creature that lost its target would stay warning up to its patience
+   after it forgot: 200 more for the neutral creature, more for a species
+   with a longer patience. Entry "S5 — 2026-12-03", amendment 3 added the
+   mark of a death to the belief for C31 in the same way.
+7. A kept intention reads in this order at a turn. The target died within
+   the senses: the intention ends. Else the creature no longer regards the
+   species of its target as a threat: the intention ends, and the creature
+   does not ignore its target (C13, C31). Else the order of entry "S7 —
+   2026-12-04, before the slice", amendment 10 holds. The check comes
+   before any draw. The creature then chooses again at the same turn
+   (C32). No species of C34 holds both a give-up time and a memory that
+   fades, so the order of those two ends shows in no hosted world.
+8. "The moment of forgetting has no perceived change of its own" holds by
+   construction: no effect is written at that moment. The change of
+   disposition comes at the next turn of the creature, as the end of its
+   intention, right before the act of that turn (C6).
+9. "A memory fades during an ellipsis as in play" needs no new mechanism.
+   The world runs every turn of a creature through the ellipsis, and each
+   read of the regard takes the time of its turn (D12, D19).
+10. Acceptance reads, for `cargo xtask accept memory_of_a_harm`, with the
+    parameters of C34:
+    - A character strikes the neutral creature at 0, then steps back to 3
+      moves. The creature warns at each of its turns, 25 apart, up to its
+      turn at 20 000. At its turn at 20 025 the character perceives the
+      change to neutral, then an act that is no warn.
+    - After that turn the creature holds no offer of a warn at the
+      character. The character walks toward it up to 21 000 and perceives
+      no warn, no attack and no change of disposition from it.
+    - The character stands next to the warning creature from 19 900. The
+      creature turns hostile and strikes at 19 900, 19 950 and 20 000. At
+      its turn at 20 050 it turns neutral and does not strike.
+    - The character steps out of the sight of the warning creature at
+      19 900, 3 moves away. The creature waits. It turns neutral at its
+      turn at 20 025, before its patience would end the intention at
+      20 100.
+    - The character strikes the creature again at 15 000 and steps back
+      (C11). The creature warns at its turns at 20 025 and 35 000, and
+      turns neutral at its turn at 35 025. The test takes a seed where the
+      four strikes of the creature around 15 000 leave the character
+      alive.
+    - A character strikes the creature at 0, waits in its band, and dies
+      next to it after 10 000. Its stranger arrives after 20 000. Within 3
+      moves of the creature and in its sight, the creature holds no offer
+      of a warn at the stranger. The stranger perceives no warn, no attack
+      and no change of disposition from it (D12).
+    - The run replays identically.
+    - Unit tests: a memory holds at an age equal to its duration and fades
+      one time unit later; a memory that never fades holds at the last
+      time; each species gives the duration of amendment 3.
+    - Guard, green before the slice: `cargo xtask accept aggression`. The
+      character that provoked the creature dies at 150. Its stranger
+      arrives at 10 150, and the creature warns it (D12).
+11. Amendment 10 replaces three lines of the body. "Does not react after"
+    names no observable. "Wary" is no glossary term, and "until 35 000"
+    names no boundary. "A stranger that arrives after 20 000" cannot
+    follow a death soon after the harm: the ellipsis lasts 10 000 (D18).
+    The death must come more than 10 000 after the last harm.
+12. Invariants gain: no effect and no scheduled entry fades a memory; the
+    species of the target of an intention is saved world state, and no
+    offer reads it.
+13. Tests of earlier slices: no claim changes. Under amendment 6 each
+    intention that a unit test writes out gains the species of its target:
+    9 on `c56e577`, in `crates/ash-sim/src/{action,intention,world}/tests.rs`,
+    plus those that S7 adds. A seeded search whose run passes 20 000 after
+    a harm on a neutral creature may find another seed. `character_death`
+    holds the longest such run. The slice report lists each test that
+    changes.
+14. Test time, estimated: 20 000 time units in the band take about 1 600
+    turns, and 35 000 about 2 800. The target `ellipsis` plays 10 000-unit
+    ellipses in 0.04 s, test profile. The target should take under 1 s. A
+    claim that reads no draw runs on one seed. The slice report measures
+    the time.
+15. Milestone, read: in play, a forgotten harm takes 20 000 time units
+    after the last strike. That is 400 waits; or one rest after the
+    strikes back, at most 6 000, then about 280 waits; or two deaths next
+    to the creature while it remembers, since each ellipsis passes 10 000.
+    The main session plays the five scenes in the browser on the hosted
+    world and records their log lines. The human plays them and judges the
+    numbers, which C34 calls provisional.
