@@ -2143,3 +2143,125 @@ fn the_ignoring_ends_beyond_the_exit_value_of_the_alert_distance() {
         assert_eq!(still.contains(&character), ignored, "{x}");
     }
 }
+
+/// C33, C23, spec 0005 S7, amendment 12: the exit value of the alert
+/// distance counts moves around the walls, not tiles. The being hostile by
+/// nature on (11, 7) sees the character on (5, 1) through the door at
+/// (8, 4): 6 tiles away, in its sight reach of 8, but 9 moves away, beyond
+/// the exit value 8. The ignoring ends.
+#[test]
+fn the_ignoring_ends_beyond_the_exit_value_of_the_alert_distance_in_moves_not_tiles() {
+    let at = |x, y| TilePosition { x, y, z: 0 };
+    let mut world = World::new(0, Speed::new(1));
+    let character = world.create_entity(
+        Species::Character.parameters(),
+        at(5, 1),
+        Controller::Player,
+    );
+    let creature = world.create_entity(
+        Species::BeingHostileByNature.parameters(),
+        at(11, 7),
+        Controller::Simulation,
+    );
+    world.apply(Effects {
+        in_order: alloc::vec![Effect::Ignore {
+            entity: creature,
+            ignored: alloc::vec![character],
+        }],
+        draws: None,
+    });
+    let perception = Perception::of(world.store(), creature);
+    let walk = world.store().map().moves_from(at(11, 7));
+    assert!(perception.perceives(character));
+    assert_eq!(
+        walk.into_iter().find(|&(tile, _)| tile == at(5, 1)),
+        Some((at(5, 1), 9))
+    );
+
+    let still = crate::intention::still_ignored(&perception, &world.store().own_state(creature));
+
+    assert_eq!(still, []);
+}
+
+/// C33, spec 0005 S7, amendment 12: the ignoring of each entity ends on its
+/// own, and the set keeps the order in which the creature began to ignore
+/// them. In the corridor at y 18, the being hostile by nature with a sight
+/// reach of 20 on (12, 18) ignores three characters, in an order that is
+/// not their creation order: on (16, 18), 4 moves away, on (25, 18), 13
+/// moves away, beyond the exit value 8, and on (14, 18), 2 moves away.
+#[test]
+fn the_ignoring_of_each_entity_ends_on_its_own_and_the_rest_keeps_its_order() {
+    let at = |x| TilePosition { x, y: 18, z: 0 };
+    let mut world = World::new(0, Speed::new(1));
+    let [near, far, middle] = [14, 25, 16]
+        .map(|x| world.create_entity(Species::Character.parameters(), at(x), Controller::Player));
+    let creature = world.create_entity(
+        Species::BeingHostileByNature
+            .parameters()
+            .with_sight_reach(20),
+        at(12),
+        Controller::Simulation,
+    );
+    world.apply(Effects {
+        in_order: alloc::vec![Effect::Ignore {
+            entity: creature,
+            ignored: alloc::vec![middle, far, near],
+        }],
+        draws: None,
+    });
+
+    let still = crate::intention::still_ignored(
+        &Perception::of(world.store(), creature),
+        &world.store().own_state(creature),
+    );
+
+    assert_eq!(still, [middle, near]);
+}
+
+/// C25, C33, spec 0005 S7, amendment 13: a creature forms no intention
+/// toward an entity it ignores, a warn included. The neutral creature on
+/// (20, 6), authored to regard the characters as a threat with a give-up
+/// time of 100 (C2), ignores the character on (17, 6), 3 moves away: in its
+/// band, sensed and within the exit value 4 of its alert distance, so the
+/// ignoring holds. It neither warns nor holds an intention at its turn at
+/// 0, nor at any turn before the next turn of the characters.
+#[test]
+fn a_creature_warns_no_entity_it_ignores_in_its_band() {
+    let at = |x| TilePosition { x, y: 6, z: 0 };
+    let mut world = World::new(0, Speed::new(1));
+    let character =
+        world.create_entity(Species::Character.parameters(), at(17), Controller::Player);
+    let wary = Species::NeutralCreature
+        .parameters()
+        .with_regard(Species::Character, Regard::Threat)
+        .with_give_up_time(100);
+    let creature = world.create_entity(wary, at(20), Controller::Simulation);
+    world.apply(Effects {
+        in_order: alloc::vec![Effect::Ignore {
+            entity: creature,
+            ignored: alloc::vec![character],
+        }],
+        draws: None,
+    });
+
+    for _ in 0..2 {
+        assert_eq!(world.submit(Action::Wait), Ok(()));
+    }
+
+    let acts: Vec<Outcome> = world
+        .perceived_changes()
+        .iter()
+        .filter(|change| change.entity == creature)
+        .filter_map(|change| match change.kind {
+            ChangeKind::Act(outcome) => Some(outcome),
+            _ => None,
+        })
+        .collect();
+    assert!(!acts.is_empty());
+    assert!(!acts.contains(&Outcome::Warned(character)), "{acts:?}");
+    let own_state = world.store().own_state(creature);
+    assert_eq!(
+        (own_state.intention(), own_state.ignored()),
+        (None, [character].as_slice())
+    );
+}

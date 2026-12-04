@@ -15,6 +15,7 @@
 //! The character every world starts with watches from the start tile
 //! (1, 1), out of the senses of every creature here, and waits.
 
+use ash_core::draw::Purpose;
 use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::{Direction, TilePosition};
 use ash_sim::action::Action;
@@ -953,6 +954,128 @@ fn a_creature_that_warns_past_its_give_up_time_keeps_warning() {
             [turned(0, creature, character, Disposition::Warning)],
             "seed {seed}"
         );
+    }
+}
+
+/// A being hostile by nature with a give-up time of 50, less than one of
+/// its turns at speed 1, a deviation the test authors (C2): a pursuit that
+/// began at its turn at 0 with no attack is fruitless at its turn at 100.
+fn impatient() -> Parameters {
+    Species::BeingHostileByNature
+        .parameters()
+        .with_give_up_time(50)
+}
+
+/// The changes of disposition of a give-up at 100 of a pursuit that began
+/// at 0.
+fn gave_up_at_100(creature: EntityId, character: EntityId) -> [PerceivedChange; 2] {
+    [
+        turned(0, creature, character, Disposition::Hostile),
+        turned(100, creature, character, Disposition::Neutral),
+    ]
+}
+
+#[test]
+fn a_target_out_of_the_senses_at_the_turn_of_the_give_up_is_given_up_but_not_ignored() {
+    // C33, amendment 10: the check of a fruitless pursuit comes before the
+    // senses. In the corridor at y 18, the character on (28, 18) waits at
+    // 0, 6 moves from the creature on (22, 18), which targets it and steps
+    // east. At 50 the character steps north to (28, 17), out of the sight
+    // of the creature, before its turn at 100. Its belief, 100 old, is
+    // within its patience of 600: only the give-up ends the intention at
+    // 100. The creature does not sense its target then, an end of the
+    // ignoring, so it ignores nothing (C32, C33). At 150 the character steps
+    // back to (28, 18), 6 moves or fewer from the creature, whatever its
+    // roam: at its next turn the creature turns hostile again.
+    let step = |world: &mut World, character, direction| {
+        play(
+            world,
+            |_, _| Action::Wait,
+            |world| world.awaited() == character,
+        );
+        assert_eq!(world.submit(Action::Move(direction)), Ok(()));
+    };
+    for seed in ANY_SEEDS {
+        let (mut world, character, creature) =
+            one_character(seed, (at(28, 18), Speed::new(1)), impatient(), at(22, 18));
+        wait_for_turns(&mut world, creature, 1);
+        step(&mut world, character, Direction::North);
+        assert!(!world.in_sight(world.position(creature), at(28, 17)));
+        wait_for_turns(&mut world, creature, 2);
+        assert_eq!(
+            dispositions_perceived(&world, character),
+            gave_up_at_100(creature, character),
+            "seed {seed}"
+        );
+
+        step(&mut world, character, Direction::South);
+        wait_for_turns(&mut world, creature, 3);
+
+        let [hostile, neutral] = gave_up_at_100(creature, character);
+        let next = act_times(&world, creature)[2];
+        assert_eq!(
+            dispositions_perceived(&world, character),
+            [
+                hostile,
+                neutral,
+                turned(next, creature, character, Disposition::Hostile)
+            ],
+            "seed {seed}"
+        );
+    }
+}
+
+#[test]
+fn at_the_turn_of_its_give_up_the_creature_targets_another_threat_at_once() {
+    // C32, amendment 9: the creature chooses again at the turn of the
+    // give-up, without the entity it ignores. The character on (15, 6),
+    // 2 moves from the creature on (13, 6), is the nearest at 0; the other
+    // character, on (13, 3), stands 3 moves away. At 100 the creature gives
+    // up the first and targets the other, 4 moves away or fewer.
+    for seed in ANY_SEEDS {
+        let mut world = Setup::new(seed, Speed::new(1));
+        let of_character = Species::Character.parameters();
+        let character = world.create_entity(of_character, at(15, 6), Controller::Player);
+        let other = world.create_entity(of_character, at(13, 3), Controller::Player);
+        let creature = world.create_entity(impatient(), at(13, 6), Controller::Simulation);
+        let mut world = world.start();
+
+        wait_for_turns(&mut world, creature, 2);
+
+        assert_eq!(
+            dispositions_perceived(&world, character),
+            gave_up_at_100(creature, character),
+            "seed {seed}"
+        );
+        assert_eq!(
+            dispositions_perceived(&world, other),
+            [turned(100, creature, other, Disposition::Hostile)],
+            "seed {seed}"
+        );
+    }
+}
+
+#[test]
+fn at_the_turn_of_its_give_up_the_creature_draws_nothing_for_the_pursuit() {
+    // Amendment 10: the check of a fruitless pursuit comes before any draw.
+    // The character waits on (19, 6), 6 moves from the creature on (13, 6).
+    // At 0 the creature targets it and draws one of three steps east. At
+    // 100 the character stands 5 moves away, where a pursuit would draw a
+    // step again; the give-up draws none.
+    for seed in ANY_SEEDS {
+        let (mut world, character, creature) =
+            one_character(seed, (at(19, 6), Speed::new(1)), impatient(), at(13, 6));
+        wait_for_turns(&mut world, creature, 1);
+        assert_eq!(world.draw_count(creature, Purpose::Step), 1, "seed {seed}");
+
+        wait_for_turns(&mut world, creature, 2);
+
+        assert_eq!(
+            dispositions_perceived(&world, character),
+            gave_up_at_100(creature, character),
+            "seed {seed}"
+        );
+        assert_eq!(world.draw_count(creature, Purpose::Step), 1, "seed {seed}");
     }
 }
 

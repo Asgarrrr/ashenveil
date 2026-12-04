@@ -433,3 +433,31 @@ fn a_pursuit_is_fruitless_past_the_give_up_time_from_the_later_of_its_start_and_
         assert!(at(fruitless_at), "began {began}, last attack {last_attack}");
     }
 }
+
+/// C33, spec 0005 S7, amendment 11: a give-up adds its target to the
+/// ignored entities once. The being hostile by nature on (13, 6), with a
+/// give-up time of 50 that the test authors (C2), targets the character
+/// 2 moves away at 0 and gives it up at its turn at 100.
+#[test]
+fn a_give_up_adds_its_target_to_the_ignored_entities_once() {
+    let at = |x| TilePosition { x, y: 6, z: 0 };
+    for seed in 0..16 {
+        let mut world = World::new(seed, Speed::new(1));
+        let character =
+            world.create_entity(Species::Character.parameters(), at(15), Controller::Player);
+        let creature = world.create_entity(
+            Species::BeingHostileByNature
+                .parameters()
+                .with_give_up_time(50),
+            at(13),
+            Controller::Simulation,
+        );
+        while world.clock() < Time::new(200) {
+            assert_eq!(world.submit(Action::Wait), Ok(()));
+        }
+
+        let own_state = world.store().own_state(creature);
+        assert_eq!(own_state.intention(), None, "seed {seed}");
+        assert_eq!(own_state.ignored(), [character], "seed {seed}");
+    }
+}
