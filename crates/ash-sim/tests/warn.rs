@@ -227,7 +227,7 @@ fn adjacent_it_strikes_and_when_the_character_steps_back_one_tile_it_warns_and_d
         let (mut world, character, creature) = provoked(seed);
         let script = [(100, Direction::West)];
         play(&mut world, scripted(character, &script), |world| {
-            world.clock().units() >= 200
+            world.clock().units() >= 200 && world.awaited() == character
         });
 
         let acts = acts_of(&world, creature);
@@ -485,16 +485,17 @@ fn a_creature_in_the_band_that_does_not_sense_its_target_waits_until_its_patienc
             provoked_at(seed, at(6, 1), at(6, 2), Direction::South);
         let script = [(100, Direction::West), (200, Direction::West)];
         play(&mut world, scripted(character, &script), |world| {
-            acts_of(world, creature).len() >= 18
+            acts_of(world, creature).len() >= 15
         });
 
+        // Two strikes at 0 and 50, four warns from 100, then the waits.
         let acts = acts_of(&world, creature);
         let waits: Vec<(u64, Outcome)> = (200..400)
             .step_by(25)
             .map(|time| (time, Outcome::Waited))
             .collect();
-        assert_eq!(acts[10..17], waits, "seed {seed}: {acts:?}");
-        assert_eq!(acts[17].0, 400, "seed {seed}: {acts:?}");
+        assert_eq!(acts[6..14], waits, "seed {seed}: {acts:?}");
+        assert_eq!(acts[14].0, 400, "seed {seed}: {acts:?}");
         assert_eq!(
             dispositions_perceived(&world, character),
             [

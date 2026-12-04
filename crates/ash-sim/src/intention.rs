@@ -34,7 +34,6 @@ pub(crate) struct Intention {
 /// C4, C25: how an intention answers a threat.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Answer {
-    #[expect(dead_code, reason = "spec 0005, S6: the rule of the band forms it")]
     /// Stay in place and warn the target: its zone is the band.
     Warn,
     /// Pursue the target and strike it: its zone is the critical zone.
@@ -73,34 +72,41 @@ impl Distance {
     }
 
     /// The exit value: a target beyond it leaves the zone (C24).
-    #[expect(dead_code, reason = "spec 0005, S6: the offer of a warn reads it")]
     pub(crate) fn exit(self) -> u32 {
         self.exit
     }
 }
 
-/// C18 to C20, C25 to C28, C31, C32: the turn of the drive that answers a
-/// threat. A held intention ends as `pursued` says; the creature then
-/// chooses again, by the enter value. A sensed threat at the enter value or
-/// less sets an intention to attack the nearest; among equals a draw for
-/// the purpose target picks. `None` with no intention: the drive is not
-/// active. An entity with no critical distance never forms one (C37).
+/// C18 to C20, C25 to C28, C30 to C32: the turn of the drive that answers
+/// a threat. A held intention ends as `pursued` or `warned` says; the
+/// creature then chooses again, by the enter values. A sensed threat at the
+/// enter value of the alert distance or less sets an intention toward the
+/// nearest, among equals picked by a draw for the purpose target: to attack
+/// it in the critical zone, to warn it in the band. `None` with no
+/// intention: the drive is not active. An entity with no alert distance or
+/// no critical distance never forms one (C37).
 pub(crate) fn answer_a_threat(
     perception: &Perception<'_>,
     own_state: &OwnState<'_>,
     draws: &mut Draws,
     offers: &[Offer],
 ) -> Option<Choice> {
-    let critical = own_state.critical_distance()?;
+    let (Some(alert), Some(critical)) = (own_state.alert_distance(), own_state.critical_distance())
+    else {
+        return None;
+    };
     let kept = own_state.intention().and_then(|intention| {
-        let action = pursued(
-            perception,
-            own_state,
-            draws,
-            offers,
-            intention,
-            critical.exit,
-        )?;
+        let action = match intention.answer {
+            Answer::Attack => pursued(
+                perception,
+                own_state,
+                draws,
+                offers,
+                intention,
+                critical.exit,
+            ),
+            Answer::Warn => warned(perception, own_state, offers, intention, critical.enter),
+        }?;
         Some(Choice {
             action,
             intention: Some(intention),
@@ -109,12 +115,18 @@ pub(crate) fn answer_a_threat(
     if kept.is_some() {
         return kept;
     }
-    let target = nearest_threat(perception, own_state, draws, critical.enter)?;
-    let Some(action) = act_on(perception, draws, offers, target, critical.enter) else {
-        ash_core::invariant!(
-            "{:?} chose {target:?} outside its critical zone",
-            perception.viewer()
-        )
+    let viewer = perception.viewer();
+    let (target, moves) = nearest_threat(perception, own_state, draws, alert.enter)?;
+    let (action, answer) = if moves <= critical.enter {
+        let Some(action) = act_on(perception, draws, offers, target, critical.enter) else {
+            ash_core::invariant!("{viewer:?} chose {target:?} outside its critical zone")
+        };
+        (action, Answer::Attack)
+    } else {
+        let Some(action) = warn_at(offers, target) else {
+            ash_core::invariant!("{viewer:?} has no warn offered at {target:?} in its band")
+        };
+        (action, Answer::Warn)
     };
     Some(Choice {
         action,
@@ -122,7 +134,7 @@ pub(crate) fn answer_a_threat(
             drive: Drive::AnswerAThreat,
             target,
             began: perception.time(),
-            answer: Answer::Attack,
+            answer,
         }),
     })
 }
@@ -166,43 +178,101 @@ fn pursued(
     step_toward(perception, draws, offers, belief.tile, exit)
 }
 
-/// C25, C27: the sensed threat nearest to the viewer in its critical zone
-/// at `enter`; among equals a draw for the purpose target picks. `None`
-/// with no threat in the zone.
+/// C25, C30, C31: the act of the viewer on its held intention to warn, or
+/// `None` when it ends. It ends when the target died within its senses,
+/// when the target enters the critical zone at `enter`, and when no warn at
+/// the target is offered: the target left beyond the exit value of the
+/// alert distance, or the viewer forgot its harm. Out of its senses, the
+/// target leaves no offer: the viewer waits in place until its belief is
+/// older than its patience.
+fn warned(
+    perception: &Perception<'_>,
+    own_state: &OwnState<'_>,
+    offers: &[Offer],
+    intention: Intention,
+    enter: u32,
+) -> Option<Action> {
+    let viewer = perception.viewer();
+    let (Some(belief), Some(patience)) = (own_state.belief(), own_state.patience()) else {
+        ash_core::invariant!("{viewer:?} holds an intention with no belief or no patience")
+    };
+    if belief.target_died {
+        return None;
+    }
+    let target = intention.target;
+    if !perception.perceives(target) {
+        return (!belief.is_older_than(patience, perception.time())).then_some(Action::Wait);
+    }
+    let from = perception.position(viewer);
+    let tile = perception.position(target);
+    let critical = floor(from, tile) <= enter
+        && moves_to(&perception.map().moves_within(from, enter), tile).is_some();
+    if critical {
+        return None;
+    }
+    warn_at(offers, target)
+}
+
+/// The offered warn at `target`, when there is one (C30).
+fn warn_at(offers: &[Offer], target: EntityId) -> Option<Action> {
+    offers
+        .iter()
+        .map(|offer| offer.action)
+        .find(|&action| action == Action::Warn(target))
+}
+
+/// C25, C27: the sensed threat nearest to the viewer at `enter` moves or
+/// fewer, with its count of moves; among equals a draw for the purpose
+/// target picks. `None` with no threat that near.
 fn nearest_threat(
     perception: &Perception<'_>,
     own_state: &OwnState<'_>,
     draws: &mut Draws,
     enter: u32,
-) -> Option<EntityId> {
+) -> Option<(EntityId, u32)> {
+    let threats = threats_within(perception, own_state, enter);
+    let nearest = threats.iter().map(|&(_, moves)| moves).min();
+    let nearest = threats
+        .iter()
+        .filter(|&&(_, moves)| Some(moves) == nearest)
+        .copied();
+    drive::pick_evenly(draws, Purpose::Target, nearest)
+}
+
+/// C23, C25, C30: every entity the viewer senses and whose species it
+/// regards as a threat, at `most` moves or fewer, with its count of moves,
+/// in creation order.
+pub(crate) fn threats_within(
+    perception: &Perception<'_>,
+    own_state: &OwnState<'_>,
+    most: u32,
+) -> Vec<(EntityId, u32)> {
     let viewer = perception.viewer();
-    // C23: a distance counts the moves from the creature's own tile. A move
-    // changes each coordinate by one at most, so the larger difference of
-    // the two is a floor on the count. The walk stops at `enter` moves, and
-    // waits for the first threat that floor does not rule out: most turns
-    // need none.
+    // C23: a distance counts the moves from the creature's own tile. The
+    // walk stops at `most` moves, and waits for the first threat that
+    // `floor` does not rule out: most turns need none.
     let from = perception.position(viewer);
-    let floor = |tile: TilePosition| from.x.abs_diff(tile.x).max(from.y.abs_diff(tile.y));
     let mut near = None;
-    let mut threats: Vec<(EntityId, u32)> = Vec::new();
+    let mut threats = Vec::new();
     for entity in perception.entities() {
         if entity == viewer || own_state.regard(perception.species(entity)) != Regard::Threat {
             continue;
         }
         let tile = perception.position(entity);
-        let moves = (floor(tile) <= enter)
-            .then(|| near.get_or_insert_with(|| perception.map().moves_within(from, enter)))
+        let moves = (floor(from, tile) <= most)
+            .then(|| near.get_or_insert_with(|| perception.map().moves_within(from, most)))
             .and_then(|near| moves_to(near, tile));
         if let Some(moves) = moves {
             threats.push((entity, moves));
         }
     }
-    let nearest = threats.iter().map(|&(_, moves)| moves).min();
-    let nearest = threats
-        .iter()
-        .filter(|&&(_, moves)| Some(moves) == nearest)
-        .map(|&(threat, _)| threat);
-    drive::pick_evenly(draws, Purpose::Target, nearest)
+    threats
+}
+
+/// A floor on the count of moves from `from` to `to`: a move changes each
+/// coordinate by one at most, so the larger difference of the two.
+fn floor(from: TilePosition, to: TilePosition) -> u32 {
+    from.x.abs_diff(to.x).max(from.y.abs_diff(to.y))
 }
 
 /// The count of moves to `tile` in `reached`, the result of a walk of the

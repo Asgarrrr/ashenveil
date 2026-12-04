@@ -246,7 +246,9 @@ fn a_character_under_the_simulation_answers_no_threat() {
 /// The threat at (7, 3) stands 2 moves away and the threat at (5, 3) 6
 /// moves away: no move joins either tile to its own, so neither is
 /// adjacent (#37). Both stand past the enter value 1 of its critical
-/// distance, so it forms no intention and draws no target.
+/// distance, so it attacks neither. The threat at (7, 3) alone stands in its
+/// band, at the enter value 3 of its alert distance or less: it warns that
+/// one, and draws no target (C25, spec 0005, S6).
 #[test]
 fn threats_across_a_wall_corner_stand_outside_a_critical_zone_of_1() {
     let at = |x, y| TilePosition { x, y, z: 0 };
@@ -267,21 +269,19 @@ fn threats_across_a_wall_corner_stand_outside_a_critical_zone_of_1() {
             .with_speed(Speed::new(1));
         let creature = world.create_entity(wary, at(6, 2), Controller::Simulation);
         world.create_entity(neutral, at(5, 3), Controller::Simulation);
-        world.create_entity(neutral, at(7, 3), Controller::Simulation);
+        let warned = world.create_entity(neutral, at(7, 3), Controller::Simulation);
         assert_eq!(world.submit(Action::Wait), Ok(()));
 
-        assert_eq!(
-            world.store().own_state(creature).intention(),
-            None,
-            "seed {seed}"
-        );
-        // It took one turn, and roamed.
+        let intention = world.store().own_state(creature).intention();
+        let answer = intention.map(|intention| (intention.target, intention.answer));
+        assert_eq!(answer, Some((warned, Answer::Warn)), "seed {seed}");
+        // It took one turn, and warned: no draw.
         assert_eq!(
             (
                 world.draw_count(creature, Purpose::Target),
                 world.draw_count(creature, Purpose::Roam)
             ),
-            (0, 1),
+            (0, 0),
             "seed {seed}"
         );
     }

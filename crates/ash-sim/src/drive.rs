@@ -46,14 +46,14 @@ impl Drive {
 }
 
 /// C22: one of `offers`, picked with a draw for the purpose roam. Attacks
-/// are set aside before the pick. `offers` holds only actions the rules
+/// and warns are set aside before the pick. `offers` holds only actions the rules
 /// allow, so the roam is never refused (R14). With no other offer it
 /// crashes through `invariant!`: waiting is always possible.
 pub(crate) fn roam(draws: &mut Draws, offers: &[Offer]) -> Action {
     let candidates = offers
         .iter()
         .map(|offer| offer.action)
-        .filter(|action| !matches!(action, Action::Attack(_)));
+        .filter(|action| !matches!(action, Action::Attack(_) | Action::Warn(_)));
     match pick_evenly(draws, Purpose::Roam, candidates) {
         Some(chosen) => chosen,
         None => ash_core::invariant!("the roam has no action to choose"),

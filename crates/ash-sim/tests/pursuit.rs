@@ -354,15 +354,15 @@ fn provoked(seed: u64) -> (World, EntityId, EntityId, EntityId) {
 }
 
 #[test]
-fn a_struck_neutral_creature_turns_hostile_and_strikes_at_its_next_turn_and_neutral_when_the_character_steps_back()
+fn a_struck_neutral_creature_turns_hostile_and_strikes_at_its_next_turn_and_warning_when_the_character_steps_back()
  {
     for seed in ANY_SEEDS {
         let (mut world, watcher, character, creature) = provoked(seed);
 
         // At zero the watcher waits and the character strikes. The creature
         // acts at zero and 50; the character steps back west at 100, then
-        // the watcher waits and the creature acts at 100. A roam that waits
-        // at 100 lets it act again at 125, which the claim does not read.
+        // the watcher waits and the creature acts at 100. A warn at 100 lets
+        // it act again at 125, which the claim does not read.
         assert_eq!(world.submit(Action::Wait), Ok(()));
         let seen = perceived_by(&world, character).len();
         assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
@@ -373,7 +373,7 @@ fn a_struck_neutral_creature_turns_hostile_and_strikes_at_its_next_turn_and_neut
 
         let outcomes = outcomes_of(&world, creature);
         assert!(outcomes.len() >= 3, "seed {seed}: {outcomes:?}");
-        let (first, second, roam) = (outcomes[0], outcomes[1], outcomes[2]);
+        let (first, second, warn) = (outcomes[0], outcomes[1], outcomes[2]);
         let own = outcomes_of(&world, character)[0];
         assert!(attacks(own, creature), "seed {seed}: {own:?}");
         assert!(attacks(first, character), "seed {seed}: {first:?}");
@@ -391,7 +391,7 @@ fn a_struck_neutral_creature_turns_hostile_and_strikes_at_its_next_turn_and_neut
 
         // C7: no change at the attack. C6: the change comes at the
         // creature's next turn, right before its strike. C32: it turns
-        // neutral at the turn the character leaves, and roams.
+        // warning at the turn the character leaves into its band, and warns.
         let mut expected = vec![change(0, character, ChangeKind::Act(own))];
         if hit(own) {
             expected.push(change(
@@ -415,8 +415,8 @@ fn a_struck_neutral_creature_turns_hostile_and_strikes_at_its_next_turn_and_neut
                 ChangeKind::Act(Outcome::Stepped(Direction::West)),
             ),
             change(100, watcher, ChangeKind::Act(Outcome::Waited)),
-            turned(100, creature, character, Disposition::Neutral),
-            change(100, creature, ChangeKind::Act(roam)),
+            turned(100, creature, character, Disposition::Warning),
+            change(100, creature, ChangeKind::Act(warn)),
         ]);
         let changes = perceived_by(&world, character);
         assert_eq!(
@@ -424,17 +424,14 @@ fn a_struck_neutral_creature_turns_hostile_and_strikes_at_its_next_turn_and_neut
             expected,
             "seed {seed}"
         );
-        // Each of its later turns roams or strikes: none steps.
-        let roams = outcomes[2..]
-            .iter()
-            .filter(|&&outcome| !attacks(outcome, character))
-            .count();
-        assert!(!attacks(roam, character), "seed {seed}: {roam:?}");
-        assert_eq!(
-            world.draw_count(creature, Purpose::Roam),
-            u64::try_from(roams).expect("a count"),
-            "seed {seed}"
+        // Spec 0005, S6: each of its later turns warns: none roams or steps.
+        assert!(
+            outcomes[2..]
+                .iter()
+                .all(|&outcome| outcome == Outcome::Warned(character)),
+            "seed {seed}: {outcomes:?}"
         );
+        assert_eq!(world.draw_count(creature, Purpose::Roam), 0, "seed {seed}");
         assert_eq!(world.draw_count(creature, Purpose::Step), 0, "seed {seed}");
     }
 }

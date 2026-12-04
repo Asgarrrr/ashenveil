@@ -316,6 +316,7 @@ impl Wire for Option<Disposition> {
             0 => Ok(None),
             1 => Ok(Some(Disposition::Hostile)),
             2 => Ok(Some(Disposition::Neutral)),
+            3 => Ok(Some(Disposition::Warning)),
             _ => Err(DecodeError),
         }
     }
@@ -422,6 +423,7 @@ impl Wire for Outcome {
             2 => EntityId::read(input).map(Self::Bumped),
             3 => EntityId::read(input).map(Self::Hit),
             4 => EntityId::read(input).map(Self::Missed),
+            5 => EntityId::read(input).map(Self::Warned),
             _ => Err(DecodeError),
         }
     }
@@ -459,9 +461,12 @@ impl Wire for PerceivedChange {
         let time = Time::read(input)?;
         let entity = EntityId::read(input)?;
         let kind = match tag {
-            // No entity bumps or strikes itself (R13, A3).
+            // No entity bumps, strikes or warns itself (R13, A3, C30).
             0 => match Outcome::read(input)? {
-                Outcome::Bumped(target) | Outcome::Hit(target) | Outcome::Missed(target)
+                Outcome::Bumped(target)
+                | Outcome::Hit(target)
+                | Outcome::Missed(target)
+                | Outcome::Warned(target)
                     if target == entity =>
                 {
                     return Err(DecodeError);

@@ -487,7 +487,11 @@ fn crowd(seed: u64) -> Crowd {
     let first = creature(&mut world, 5, 1);
     let east_of_first = character(&mut world, 6, 1);
     let north_of_second = character(&mut world, 7, 2);
-    let second = creature(&mut world, 7, 3);
+    // Spec 0005, S6: it senses by contact alone. A character it sensed in
+    // its band would keep it in place, warning, as the waiting crowd never
+    // leaves (C25): it roams instead, and strikes whom it meets.
+    let contact_only = Species::NeutralCreature.parameters().with_sight_reach(0);
+    let second = world.create_entity(contact_only, at(7, 3), Controller::Simulation);
     let third = creature(&mut world, 7, 4);
     let west_of_third = character(&mut world, 6, 4);
     Crowd {

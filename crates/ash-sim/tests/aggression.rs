@@ -777,7 +777,7 @@ fn a_neutral_creature_that_a_character_provoked_kills_it_and_strikes_its_strange
             .collect()
     };
     for _ in 0..MOST_TURNS {
-        if struck_and_felt(&world).len() >= 5 {
+        if struck_and_felt(&world).len() >= 6 {
             break;
         }
         assert_eq!(world.submit(Action::Wait), Ok(()));
@@ -787,15 +787,28 @@ fn a_neutral_creature_that_a_character_provoked_kills_it_and_strikes_its_strange
         seen.first(),
         Some(&change(arrived, stranger, ChangeKind::Arrival(at(1, 1))))
     );
+    // C25, spec 0005, S6: in its band, before the stranger is next to it,
+    // the creature turns warning.
     let felt = struck_and_felt(&world);
-    let first = felt
-        .first()
-        .expect("the creature struck the stranger")
-        .time
-        .units();
+    let time_of = |rank: usize| {
+        felt.get(rank)
+            .expect("the creature struck the stranger")
+            .time
+            .units()
+    };
+    let (warned, first) = (time_of(0), time_of(1));
+    let turned_warning = change(
+        warned,
+        creature,
+        ChangeKind::Disposition {
+            toward: stranger,
+            disposition: Disposition::Warning,
+        },
+    );
     assert_eq!(
         felt[..],
         [
+            turned_warning,
             turned_hostile(first, creature, stranger),
             act(first, creature, Outcome::Hit(stranger)),
             hit_points(first, stranger, 7),
