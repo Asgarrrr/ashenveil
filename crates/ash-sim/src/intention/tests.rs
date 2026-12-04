@@ -10,6 +10,8 @@ use crate::belief::Belief;
 use crate::controller::Controller;
 use crate::map::Map;
 use crate::perception::Outcome;
+use crate::regard::{Duration, MemoryOfAHarm};
+use crate::species::Parameters;
 use crate::world::World;
 
 /// C4: an intention keeps the time of the turn it formed while it lasts.
@@ -57,6 +59,7 @@ fn a_kept_intention_keeps_the_time_it_began() {
             target: character,
             began,
             answer: Answer::Attack,
+            target_species: Species::Character,
         })
     );
 }
@@ -161,6 +164,7 @@ fn a_creature_that_senses_its_target_again_keeps_its_intention_and_renews_its_be
                     target: character,
                     began: Time::ZERO,
                     answer: Answer::Attack,
+                    target_species: Species::Character,
                 }),
                 "seed {seed}: {seen:?}"
             );
@@ -214,6 +218,7 @@ fn a_creature_that_regards_its_own_species_as_a_threat_targets_another_of_it() {
                 target: other,
                 began: Time::ZERO,
                 answer: Answer::Attack,
+                target_species: Species::NeutralCreature,
             }),
             "seed {seed}"
         );
@@ -325,6 +330,7 @@ fn a_kept_warn_keeps_the_time_it_began() {
             target: character,
             began: Time::ZERO,
             answer: Answer::Warn,
+            target_species: Species::Character,
         })
     );
 }
@@ -371,6 +377,7 @@ fn a_new_target_turns_the_old_one_neutral_then_the_new_one_warning_or_hostile() 
             target: new,
             began: world.clock(),
             answer,
+            target_species: Species::Character,
         };
         let effects = written(world.store(), creature, Some(chosen));
 
@@ -418,6 +425,7 @@ fn a_pursuit_is_fruitless_past_the_give_up_time_from_the_later_of_its_start_and_
             target: EntityId::new(1),
             began: Time::new(began),
             answer: Answer::Attack,
+            target_species: Species::Character,
         };
         let own_state = OwnState::new(
             &parameters,
@@ -460,4 +468,152 @@ fn a_give_up_adds_its_target_to_the_ignored_entities_once() {
         assert_eq!(own_state.intention(), None, "seed {seed}");
         assert_eq!(own_state.ignored(), [character], "seed {seed}");
     }
+}
+
+/// C13, C31, C33, spec 0005, S8, amendment 7: the end by forgetting comes
+/// before the give-up, and the creature does not ignore its target. A being
+/// hostile by nature, authored to regard the characters as indifferent and
+/// to forget a harm after 800, its give-up time (C2), holds at 900 an
+/// intention to attack begun at 0 toward the character 2 moves away, in its
+/// sight, with a memory of a harm by the characters at 0. Both ends hold at
+/// 900. A memory that never fades leaves the give-up alone: it ignores the
+/// character.
+#[test]
+fn a_creature_that_forgets_at_the_turn_of_its_give_up_ignores_nothing() {
+    let at = |x| TilePosition { x, y: 6, z: 0 };
+    let mut world = World::new(0, Speed::new(1));
+    let character =
+        world.create_entity(Species::Character.parameters(), at(15), Controller::Player);
+    let indifferent = Species::BeingHostileByNature
+        .parameters()
+        .with_regard(Species::Character, Regard::Indifferent);
+    let creature = world.create_entity(indifferent, at(13), Controller::Player);
+    while world.clock() < Time::new(900) {
+        assert_eq!(world.submit(Action::Wait), Ok(()));
+    }
+    let memories = [MemoryOfAHarm {
+        species: Species::Character,
+        time: Time::ZERO,
+    }];
+    let intention = Intention {
+        drive: Drive::AnswerAThreat,
+        target: character,
+        began: Time::ZERO,
+        answer: Answer::Attack,
+        target_species: Species::Character,
+    };
+    let belief = Belief {
+        tile: at(15),
+        time: Time::new(800),
+        target_died: false,
+    };
+    let perception = Perception::of(world.store(), creature);
+    let offers = world.offers_of(creature);
+
+    for (memory_duration, ignores) in [
+        (Duration::TimeUnits(800), Vec::new()),
+        (Duration::NeverFades, alloc::vec![character]),
+    ] {
+        let parameters = Parameters {
+            memory_duration,
+            ..indifferent
+        };
+        let own_state = OwnState::new(
+            &parameters,
+            &memories,
+            Some(intention),
+            Some(belief),
+            None,
+            &[],
+        );
+        let mut ignored = Vec::new();
+
+        let chosen = answer_a_threat(
+            &perception,
+            &own_state,
+            &mut ignored,
+            &mut Draws::of_unit_test(0, creature),
+            &offers,
+        );
+
+        assert_eq!(chosen, None, "{memory_duration:?}");
+        assert_eq!(ignored, ignores, "{memory_duration:?}");
+    }
+}
+
+/// C13, C31, C32, spec 0005, S8, amendment 7: the creature chooses again at
+/// the turn it forgets. A neutral creature, authored to regard its own
+/// species as a threat and to forget a harm after 800 (C2), holds at 900 an
+/// intention to warn begun at 0 toward the character 2 moves away, with a
+/// memory of a harm by the characters at 0. Another neutral creature stands
+/// 3 moves away, in its band: the creature warns it at that turn.
+#[test]
+fn a_creature_that_forgets_its_target_warns_another_threat_in_its_band_at_that_turn() {
+    let at = |x| TilePosition { x, y: 6, z: 0 };
+    let mut world = World::new(0, Speed::new(1));
+    let character =
+        world.create_entity(Species::Character.parameters(), at(15), Controller::Player);
+    let wary = Species::NeutralCreature
+        .parameters()
+        .with_regard(Species::NeutralCreature, Regard::Threat);
+    let creature = world.create_entity(wary, at(13), Controller::Player);
+    let other = world.create_entity(
+        Species::NeutralCreature.parameters(),
+        at(10),
+        Controller::Player,
+    );
+    while world.clock() < Time::new(900) {
+        assert_eq!(world.submit(Action::Wait), Ok(()));
+    }
+    let now = world.clock();
+    let memories = [MemoryOfAHarm {
+        species: Species::Character,
+        time: Time::ZERO,
+    }];
+    let intention = Intention {
+        drive: Drive::AnswerAThreat,
+        target: character,
+        began: Time::ZERO,
+        answer: Answer::Warn,
+        target_species: Species::Character,
+    };
+    let belief = Belief {
+        tile: at(15),
+        time: now,
+        target_died: false,
+    };
+    let parameters = Parameters {
+        memory_duration: Duration::TimeUnits(800),
+        ..wary
+    };
+    let own_state = OwnState::new(
+        &parameters,
+        &memories,
+        Some(intention),
+        Some(belief),
+        None,
+        &[],
+    );
+
+    let chosen = answer_a_threat(
+        &Perception::of(world.store(), creature),
+        &own_state,
+        &mut Vec::new(),
+        &mut Draws::of_unit_test(0, creature),
+        &world.offers_of(creature),
+    );
+
+    assert_eq!(
+        chosen,
+        Some((
+            Action::Warn(other),
+            Intention {
+                drive: Drive::AnswerAThreat,
+                target: other,
+                began: now,
+                answer: Answer::Warn,
+                target_species: Species::NeutralCreature,
+            }
+        ))
+    );
 }

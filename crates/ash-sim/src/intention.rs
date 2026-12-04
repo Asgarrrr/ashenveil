@@ -31,6 +31,10 @@ pub(crate) struct Intention {
     pub(crate) began: Time,
     /// C4: whether it is to warn its target or to attack it.
     pub(crate) answer: Answer,
+    /// C15, C31: the species of the target, from the sense that formed the
+    /// intention. The end by forgetting reads it, so a creature forgets a
+    /// target out of its senses too.
+    pub(crate) target_species: Species,
 }
 
 /// C4, C25: how an intention answers a threat.
@@ -82,16 +86,17 @@ impl Distance {
 /// C18 to C20, C25 to C28, C30 to C33: the turn of the drive that answers
 /// a threat, with the action and the intention it chooses. A held
 /// intention ends when its target died within the senses of the creature;
-/// else, for an intention to attack, when its pursuit is fruitless; else as
-/// `pursued` or `warned` says. At a fruitless pursuit the creature adds its
-/// target to `ignored`, unless an end of the ignoring holds at this turn
-/// (C33). The creature then chooses again, by the enter values. A sensed
-/// threat at the enter value of the alert distance or less, and not in
-/// `ignored`, sets an intention toward the nearest, among equals picked by
-/// a draw for the purpose target: to attack it in the critical zone, to
-/// warn it in the band. `None` with no intention: the drive is not active.
-/// An entity with no alert distance or no critical distance never forms one
-/// (C37).
+/// else when the creature no longer regards the species of its target as a
+/// threat (C13, C31); else, for an intention to attack, when its pursuit is
+/// fruitless; else as `pursued` or `warned` says. At a fruitless pursuit
+/// the creature adds its target to `ignored`, unless an end of the ignoring
+/// holds at this turn (C33). The creature then chooses again, by the enter
+/// values. A sensed threat at the enter value of the alert distance or
+/// less, and not in `ignored`, sets an intention toward the nearest, among
+/// equals picked by a draw for the purpose target: to attack it in the
+/// critical zone, to warn it in the band. `None` with no intention: the
+/// drive is not active. An entity with no alert distance or no critical
+/// distance never forms one (C37).
 pub(crate) fn answer_a_threat(
     perception: &Perception<'_>,
     own_state: &OwnState<'_>,
@@ -109,6 +114,12 @@ pub(crate) fn answer_a_threat(
             ash_core::invariant!("{viewer:?} holds an intention with no belief or no patience")
         };
         if belief.target_died {
+            return None;
+        }
+        // Spec 0005, S8, amendments 6 and 7: the species the intention
+        // holds, not the senses, so a target out of the senses is forgotten
+        // too. A forgotten target is no fruitless pursuit: it is not ignored.
+        if own_state.regard(intention.target_species, perception.time()) != Regard::Threat {
             return None;
         }
         // Spec 0005, S7, amendment 10: a target the creature could strike at
@@ -169,6 +180,7 @@ pub(crate) fn answer_a_threat(
             target,
             began: perception.time(),
             answer,
+            target_species: perception.species(target),
         },
     ))
 }
@@ -276,9 +288,10 @@ fn pursued(
 /// with its `belief` of a target that did not die within its senses, or
 /// `None` when the intention ends. It ends when the target enters the
 /// critical zone at `enter`, and when no warn at the target is offered: the
-/// target left beyond the exit value of the alert distance, or the viewer
-/// forgot its harm. Out of its senses, the target leaves no offer: the
-/// viewer waits in place until its belief is older than its `patience`.
+/// target left beyond the exit value of the alert distance. A forgotten
+/// harm ends the intention before this rule. Out of its senses, the target
+/// leaves no offer: the viewer waits in place until its belief is older
+/// than its `patience`.
 fn warned(
     perception: &Perception<'_>,
     own_state: &OwnState<'_>,
@@ -345,7 +358,9 @@ pub(crate) fn threats_within(
     let mut near = None;
     let mut threats = Vec::new();
     for entity in perception.entities() {
-        if entity == viewer || own_state.regard(perception.species(entity)) != Regard::Threat {
+        if entity == viewer
+            || own_state.regard(perception.species(entity), perception.time()) != Regard::Threat
+        {
             continue;
         }
         let tile = perception.position(entity);

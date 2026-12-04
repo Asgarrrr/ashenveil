@@ -16,21 +16,48 @@ pub enum Regard {
 }
 
 /// C11: what an entity keeps of an attack on it, hit or miss. It holds at
-/// most one per species, and recognizes no individual. Until spec 0005, S8,
-/// it lasts for good.
+/// most one per species, and recognizes no individual. It lasts for the
+/// duration of the species of its holder (C13).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct MemoryOfAHarm {
     /// The species of the attacker.
     pub(crate) species: Species,
-    /// The time of the last harm by that species. Spec 0005, S8 reads it.
+    /// The time of the last harm by that species.
     pub(crate) time: Time,
 }
 
-/// C12: the regard toward a species, from the base regard toward it and the
-/// memory of a harm by it: while the memory lasts, the species is a threat.
-pub(crate) fn regard(base: Regard, memory: Option<MemoryOfAHarm>) -> Regard {
-    match memory {
-        Some(_) => Regard::Threat,
-        None => base,
-    }
+/// C13: how long a memory of a harm lasts, which the species of its holder
+/// sets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Duration {
+    /// A count of time units.
+    TimeUnits(u64),
+    /// The memory lasts for good.
+    NeverFades,
 }
+
+/// C12, C13: the regard toward a species at `now`, from the base regard
+/// toward it and the memory of a harm by it: while the memory lasts for
+/// `duration`, the species is a threat. Spec 0005, S8, amendment 4: derived
+/// at each read by subtraction, so no effect and no scheduled entry fades a
+/// memory. It fades when more than `duration` has passed since the harm.
+pub(crate) fn regard(
+    base: Regard,
+    memory: Option<MemoryOfAHarm>,
+    duration: Duration,
+    now: Time,
+) -> Regard {
+    let lasts = memory.is_some_and(|memory| match duration {
+        Duration::NeverFades => true,
+        // A harm is written at the time of its turn and read later, so the
+        // subtraction cannot fail; were it to, the harm is not old.
+        Duration::TimeUnits(units) => now
+            .units()
+            .checked_sub(memory.time.units())
+            .is_none_or(|age| age <= units),
+    });
+    if lasts { Regard::Threat } else { base }
+}
+
+#[cfg(test)]
+mod tests;

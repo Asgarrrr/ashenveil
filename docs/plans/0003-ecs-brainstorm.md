@@ -207,6 +207,14 @@ of each entity are saved, in the stores: the entity, its tile and the
 kind, strike or bump (C14). They are perception, never own state (C40).
 The give-up time is a parameter (C34).
 
+2026-12-04, spec 0005 S8: the intention of each entity now also holds the
+species of its target, saved with it in the stores (C15, C31). Only the
+choice of the entity writes it (ADR 0007, clause 3); no offer reads it
+(clause 4). The duration of the memory of a harm is a parameter: a count
+of time units, or never fades (C13, C34). The regard stays derivable: from
+the base regard, the memories, that duration and the time of the read. No
+effect and no scheduled entry fades a memory.
+
 - A test restores a world while it awaits a controller. The next offers
   and the order of perceived changes must match the original run (R19).
 - A new field must be classified before it merges. Any in-flight exchange
