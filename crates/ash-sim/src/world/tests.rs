@@ -1691,3 +1691,30 @@ fn two_worlds_that_differ_by_one_intention_differ() {
 
     assert_ne!(intending, world);
 }
+
+/// F6, spec 0005 S5: the belief is saved world state. Two worlds that
+/// differ by one belief alone differ.
+#[test]
+fn two_worlds_that_differ_by_one_belief_differ() {
+    let mut world = World::new(0, Speed::new(1));
+    let creature = world.create_entity(
+        Species::BeingHostileByNature.parameters(),
+        TilePosition { x: 20, y: 6, z: 0 },
+        Controller::Simulation,
+    );
+    let mut believing = world.clone();
+
+    believing.apply(Effects {
+        in_order: alloc::vec![Effect::Believe {
+            entity: creature,
+            belief: Some(crate::belief::Belief {
+                tile: TilePosition { x: 1, y: 1, z: 0 },
+                time: world.clock(),
+                target_died: false,
+            }),
+        }],
+        draws: None,
+    });
+
+    assert_ne!(believing, world);
+}

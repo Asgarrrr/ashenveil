@@ -248,3 +248,6 @@ pub struct Turn {
     /// H10: the waiting that brings it to its maximum hit points.
     pub time_to_full_hit_points: u64,
 }
+
+#[cfg(test)]
+mod tests;

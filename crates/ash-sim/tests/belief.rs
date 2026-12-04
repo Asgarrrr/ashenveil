@@ -553,6 +553,62 @@ fn a_creature_that_senses_the_death_of_its_target_holds_no_intention_after_its_n
 }
 
 #[test]
+fn a_creature_that_senses_its_target_killed_by_another_entity_holds_no_intention_after_its_next_turn()
+ {
+    // C31, amendment 3, amendment 4: in the hall, a second being hostile
+    // by nature, the killer, at speed 2, strikes the character next to it
+    // at 0, 50, 100 and 150, four hits on these seeds. The creature 6 moves
+    // away targets the character at zero and steps toward it at 0 and 100,
+    // 4 tiles away at the death: it never strikes. At its next turn, at
+    // 200, it holds no intention and regards no other entity as a threat,
+    // so it roams; it does not walk on to the tile of the corpse.
+    let setup = |seed| {
+        let mut world = Setup::new(seed, Speed::new(1));
+        let character = world.create_entity(
+            Species::Character.parameters(),
+            at(13, 6),
+            Controller::Player,
+        );
+        let hostile = Species::BeingHostileByNature.parameters();
+        let killer = world.create_entity(
+            hostile.with_speed(Speed::new(2)),
+            at(12, 6),
+            Controller::Simulation,
+        );
+        let creature = world.create_entity(hostile, at(19, 6), Controller::Simulation);
+        (world.start(), character, killer, creature)
+    };
+    let (_, _, killer, _) = setup(0);
+    let seeds: [u64; 4] = seeds_where(|seed| (0..4).all(|index| strikes(seed, killer, index)));
+    for seed in seeds {
+        let (mut world, character, killer, creature) = setup(seed);
+
+        wait_for_turns(&mut world, creature, 3);
+
+        let died: Vec<PerceivedChange> = world
+            .perceived_changes()
+            .iter()
+            .filter(|change| change.kind == ChangeKind::Death)
+            .copied()
+            .collect();
+        assert_eq!(
+            died,
+            [change(150, character, ChangeKind::Death)],
+            "seed {seed}"
+        );
+        let struck = |attacker| {
+            outcomes_of(&world, attacker)
+                .into_iter()
+                .filter(|&outcome| attacks(outcome, character))
+                .count()
+        };
+        assert_eq!((struck(killer), struck(creature)), (4, 0), "seed {seed}");
+        assert_eq!(act_times(&world, creature), [0, 100, 200], "seed {seed}");
+        assert_eq!(world.draw_count(creature, Purpose::Roam), 1, "seed {seed}");
+    }
+}
+
+#[test]
 fn a_creature_whose_target_dies_out_of_its_senses_keeps_its_intention_until_its_patience_also_when_it_then_senses_the_corpse()
  {
     // C20, C31, amendment 4. The creature sees its target at (28, 14) at

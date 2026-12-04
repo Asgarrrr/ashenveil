@@ -96,3 +96,6 @@ pub(crate) fn died(store: &Store, dead: EntityId) -> Vec<Effect> {
         })
         .collect()
 }
+
+#[cfg(test)]
+mod tests;
