@@ -42,7 +42,7 @@ use attacks::attacks;
 use change::change;
 use outcomes::outcomes_of;
 use perceived_disposition::disposition;
-use seed::seed_where;
+use seed::{seed_where, seeds_where};
 use strike::strikes;
 use tile::at;
 
@@ -277,6 +277,191 @@ fn a_creature_with_a_sight_reach_of_0_senses_a_character_on_an_adjacent_tile_by_
         let (mut world, character, creature) = one_character(seed, at(14, 6), blind(), at(12, 6));
         wait_for_turns(&mut world, creature, 1);
         assert_eq!(dispositions_perceived(&world, character), [], "seed {seed}");
+        assert_eq!(world.draw_count(creature, Purpose::Roam), 1, "seed {seed}");
+    }
+}
+
+/// Entry "Issue #37", amendment 1, and entry "S5 — 2026-12-03", amendment
+/// 1: contact reaches the adjacent tiles, never across a wall corner. The
+/// floor tiles (17, 3) and (18, 2) are diagonal neighbours, and the wall at
+/// (18, 3), a corner of the pillar of the hall, refuses the move between
+/// them: they are two moves apart. A creature with a sight reach of 0 on
+/// either tile does not sense a character on the other.
+#[test]
+fn a_creature_with_a_sight_reach_of_0_does_not_sense_a_character_across_a_wall_corner() {
+    let blind = || {
+        Species::BeingHostileByNature
+            .parameters()
+            .with_sight_reach(0)
+    };
+    for seed in ANY_SEEDS {
+        for (character, creature) in [(at(18, 2), at(17, 3)), (at(17, 3), at(18, 2))] {
+            let (mut world, character, creature) =
+                one_character(seed, character, blind(), creature);
+            wait_for_turns(&mut world, creature, 1);
+            assert_eq!(
+                dispositions_perceived(&world, character),
+                [],
+                "seed {seed}: {creature:?}"
+            );
+            assert_eq!(
+                world.draw_count(creature, Purpose::Roam),
+                1,
+                "seed {seed}: {creature:?}"
+            );
+        }
+    }
+}
+
+/// C14, read in the Context of spec 0005: "The reach counts tiles, a
+/// diagonal as one." The test authors a sight reach of 2 on the creature
+/// (C2). In the open hall, a character 2 tiles away on the diagonal, 2
+/// moves, is sensed, and the creature turns hostile at once. A character 3
+/// tiles away, in the critical zone too, is not sensed.
+#[test]
+fn the_sight_reach_counts_tiles_a_diagonal_step_as_one() {
+    let near_sighted = || {
+        Species::BeingHostileByNature
+            .parameters()
+            .with_sight_reach(2)
+    };
+    for seed in ANY_SEEDS {
+        let (mut world, character, creature) =
+            one_character(seed, at(14, 4), near_sighted(), at(12, 6));
+        wait_for_turns(&mut world, creature, 1);
+        assert_eq!(
+            dispositions_perceived(&world, character),
+            [turned(0, creature, character, Disposition::Hostile)],
+            "seed {seed}"
+        );
+        assert_eq!(world.draw_count(creature, Purpose::Roam), 0, "seed {seed}");
+
+        let (mut world, character, creature) =
+            one_character(seed, at(15, 4), near_sighted(), at(12, 6));
+        wait_for_turns(&mut world, creature, 1);
+        assert_eq!(dispositions_perceived(&world, character), [], "seed {seed}");
+        assert_eq!(world.draw_count(creature, Purpose::Roam), 1, "seed {seed}");
+    }
+}
+
+/// C14, C20, C34: the being hostile by nature has a sight reach of 8 and a
+/// patience of 600. In the corridor of row 9, a character at speed 2 flees
+/// east from it, then down the column x 28 and west along row 18, out of
+/// its sight for good. The creature turns hostile at zero, 6 tiles away.
+/// From then on it acts before the character at the same time, so at its
+/// turn at `100 k` the character stands `5 + k` tiles away on the row. At
+/// 300, 8 tiles away, the creature senses it: its belief takes (23, 9) and
+/// 300. At 400, 9 tiles away, it does not, and walks on toward the believed
+/// tile. The belief passes 600 at its turn at 1000: the intention ends, and
+/// it turns neutral.
+#[test]
+fn a_being_hostile_by_nature_senses_its_target_8_tiles_away_not_9_and_its_belief_ends_the_intention_past_600()
+ {
+    for seed in ANY_SEEDS {
+        let mut world = Setup::new(seed, Speed::new(1));
+        let fast = Species::Character.parameters().with_speed(Speed::new(2));
+        let character = world.create_entity(fast, at(17, 9), Controller::Player);
+        let hostile = Species::BeingHostileByNature.parameters();
+        let creature = world.create_entity(hostile, at(12, 9), Controller::Simulation);
+        let mut world = world.start();
+        let flees = |world: &World, awaited: EntityId| {
+            if awaited != character {
+                return Action::Wait;
+            }
+            let TilePosition { x, y, .. } = world.position(character);
+            if y == 9 && x < 28 {
+                Action::Move(Direction::East)
+            } else if y < 18 {
+                Action::Move(Direction::South)
+            } else {
+                Action::Move(Direction::West)
+            }
+        };
+
+        play(&mut world, flees, |world| {
+            outcomes_of(world, creature).len() >= 11
+        });
+
+        assert_eq!(
+            dispositions_perceived(&world, character),
+            [
+                turned(0, creature, character, Disposition::Hostile),
+                turned(1000, creature, character, Disposition::Neutral),
+            ],
+            "seed {seed}"
+        );
+        assert_eq!(
+            act_times(&world, creature),
+            [0, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000],
+            "seed {seed}"
+        );
+    }
+}
+
+/// C31, entry "S5 — 2026-12-03", amendment 3: a death marks the belief of
+/// a creature "whose intention targets the dying entity". The creature
+/// pursues the character of `round_the_corner`, out of its sight from 100,
+/// and reaches (28, 14) at its turn at 500. Down the column, a second
+/// character, the victim, bumps into a third, the killer, which strikes it
+/// from 400 at speed 2 and kills it with four hits at 550, 3 tiles from the
+/// creature. That death is not the death of its target: at 600 the
+/// creature searches, as the roam chooses, and keeps its intention, hostile
+/// to its target. It does not turn to the killer, 4 moves away.
+#[test]
+fn the_death_of_an_entity_other_than_its_target_within_its_senses_leaves_its_intention() {
+    let setup = |seed| {
+        let mut world = Setup::new(seed, Speed::new(1));
+        let character = Species::Character.parameters();
+        let target = world.create_entity(character, at(27, 14), Controller::Player);
+        let victim = world.create_entity(character, at(28, 17), Controller::Player);
+        let killer = world.create_entity(
+            character.with_speed(Speed::new(2)),
+            at(28, 18),
+            Controller::Player,
+        );
+        let hostile = Species::BeingHostileByNature.parameters();
+        let creature = world.create_entity(hostile, at(22, 14), Controller::Simulation);
+        (world.start(), target, victim, killer, creature)
+    };
+    let (_, _, _, killer, _) = setup(0);
+    let seeds: [u64; 4] = seeds_where(|seed| (0..4).all(|index| strikes(seed, killer, index)));
+    for seed in seeds {
+        let (mut world, target, victim, killer, creature) = setup(seed);
+        let mut rounds = round_the_corner(target);
+        let mut act = |world: &World, awaited: EntityId| {
+            if awaited == victim {
+                Action::Move(Direction::South)
+            } else if awaited == killer && world.clock().units() >= 400 && world.is_embodied(victim)
+            {
+                Action::Attack(Direction::North)
+            } else {
+                rounds(world, awaited)
+            }
+        };
+
+        play(&mut world, &mut act, |world| {
+            outcomes_of(world, creature).len() >= 6
+        });
+        assert_eq!(world.position(creature), at(28, 14), "seed {seed}");
+
+        play(&mut world, &mut act, |world| {
+            outcomes_of(world, creature).len() >= 7
+        });
+
+        let died: Vec<u64> = world
+            .perceived_changes()
+            .iter()
+            .filter(|change| change.kind == ChangeKind::Death)
+            .map(|change| change.time.units())
+            .collect();
+        assert_eq!(died, [550], "seed {seed}");
+        assert_eq!(act_times(&world, creature)[6], 600, "seed {seed}");
+        assert_eq!(
+            dispositions_perceived(&world, target),
+            [turned(0, creature, target, Disposition::Hostile)],
+            "seed {seed}"
+        );
+        assert_eq!(dispositions_perceived(&world, killer), [], "seed {seed}");
         assert_eq!(world.draw_count(creature, Purpose::Roam), 1, "seed {seed}");
     }
 }

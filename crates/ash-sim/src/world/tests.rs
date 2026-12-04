@@ -1091,6 +1091,41 @@ fn a_creature_created_hostile_has_a_healing_time_of_100() {
     assert_eq!(world.store().healing_time(creature).get(), 100);
 }
 
+/// C17, C34, C37, spec 0005, S5: "The sight reaches and the patiences are
+/// those of C34." A creation receives them from its species: a character
+/// perceives the whole map and holds no patience, the being hostile by
+/// nature sees 8 tiles with a patience of 600, the neutral creature 6 tiles
+/// with a patience of 200.
+#[test]
+fn each_species_gives_its_creations_the_sight_and_the_patience_of_c34() {
+    let mut world = World::new(0, Speed::new(1));
+    let species = [
+        Species::Character,
+        Species::BeingHostileByNature,
+        Species::NeutralCreature,
+    ];
+    let held: Vec<(sense::Sight, Option<u64>)> = (2..)
+        .zip(species)
+        .map(|(x, species)| {
+            let tile = TilePosition { x, y: 1, z: 0 };
+            // The controller gives no parameter (C3): one serves all.
+            let entity = world.create_entity(species.parameters(), tile, Controller::Simulation);
+            (
+                world.store().sight(entity),
+                world.store().own_state(entity).patience(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        held,
+        [
+            (sense::Sight::WholeMap, None),
+            (sense::Sight::Reach(8), Some(600)),
+            (sense::Sight::Reach(6), Some(200)),
+        ]
+    );
+}
+
 /// H2, H4: a neutral creature, created with the healing time of a
 /// creature and struck to 5 of 6, regains its hit point on its 4th wait
 /// of 25, which keeps no remainder.
