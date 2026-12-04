@@ -200,34 +200,35 @@ fn the_being_hostile_by_nature_turns_hostile_when_the_character_steps_from_7_mov
 
 #[test]
 fn its_steps_follow_a_shortest_path_around_a_wall() {
-    // The creature in the hall at (9, 5) sees the character in the old room
-    // at (7, 3), 2 tiles away, through the door at (8, 4) (C14, spec 0005,
-    // S5). The walls at (8, 3), (8, 5) and (7, 5) bar the diagonals: the
-    // shortest way passes (9, 4), the door and (7, 4), 4 moves, so 3 steps
-    // reach (7, 4), next to the character.
+    // In the inner room, the creature at (22, 11) sees the character at
+    // (16, 13), 6 moves away, past the pillar of walls at x 18 and 19, rows
+    // 13 and 14 (C14, spec 0005, S5). The shortest way keeps north of the
+    // pillar, by row 12: 5 steps reach a tile next to the character, and
+    // the creature strikes at its 6th turn. A pursuer that took the move
+    // nearest to the character in a straight line would step to (20, 13),
+    // against the pillar, and need a 6th step.
     for seed in ANY_SEEDS {
         let (mut world, character, creature) = one_character(
             seed,
-            (at(7, 3), Speed::new(1)),
+            (at(16, 13), Speed::new(1)),
             Species::BeingHostileByNature,
-            at(9, 5),
+            at(22, 11),
         );
 
         play(
             &mut world,
             |_, _| Action::Wait,
-            |world| outcomes_of(world, creature).len() >= 4,
+            |world| outcomes_of(world, creature).len() >= 6,
         );
 
         let outcomes = outcomes_of(&world, creature);
         assert!(
-            outcomes[..3]
+            outcomes[..5]
                 .iter()
                 .all(|outcome| matches!(outcome, Outcome::Stepped(_))),
             "seed {seed}: {outcomes:?}"
         );
-        assert!(attacks(outcomes[3], character), "seed {seed}: {outcomes:?}");
-        assert_eq!(world.position(creature), at(7, 4), "seed {seed}");
+        assert!(attacks(outcomes[5], character), "seed {seed}: {outcomes:?}");
     }
 }
 
