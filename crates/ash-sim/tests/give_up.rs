@@ -359,6 +359,76 @@ fn the_being_hostile_by_nature_turns_neutral_at_its_turn_at_900_and_stays_neutra
     }
 }
 
+/// The character of `flight`: ids do not depend on the seed.
+fn flier() -> EntityId {
+    flight(0).1
+}
+
+/// The character steps east along row 6 at 0, 100, 200, 300 and 400, from
+/// x 18 to x 23, then waits, until the turn of the being hostile by nature
+/// at 900. The creature gains one move at each of its turns from 500 and
+/// steps next to the character at its turn at 800. With `strike`, the
+/// character attacks it at its own turn at 850.
+fn cornered(seed: u64, strike: bool) -> (World, EntityId, EntityId) {
+    let (mut world, character, creature) = flight(seed);
+    play(
+        &mut world,
+        |world, awaited| {
+            if awaited != character {
+                Action::Wait
+            } else if outcomes_of(world, character).len() < 5 {
+                Action::Move(Direction::East)
+            } else if strike && world.clock().units() == 850 {
+                Action::Attack(next_to(world, creature).expect("the creature stands next to it"))
+            } else {
+                Action::Wait
+            }
+        },
+        |world| outcomes_of(world, creature).len() >= 10,
+    );
+    (world, character, creature)
+}
+
+#[test]
+fn a_strike_on_the_creature_before_its_give_up_leaves_it_hostile_and_it_attacks() {
+    // C33: a strike since its last turn ends the ignoring, so the creature
+    // ignores nothing at its fruitless turn at 900. It chooses again at that
+    // turn (C32): the same target, so no change of disposition.
+    let hit = seed_where(|seed| strikes(seed, flier(), 0));
+    let miss = seed_where(|seed| !strikes(seed, flier(), 0));
+    for (seed, struck) in [(hit, true), (miss, false)] {
+        let (world, character, creature) = cornered(seed, true);
+
+        let expected = if struck {
+            Outcome::Hit(creature)
+        } else {
+            Outcome::Missed(creature)
+        };
+        assert_eq!(
+            outcomes_of(&world, character).last(),
+            Some(&expected),
+            "seed {seed}"
+        );
+        assert_eq!(
+            act_times(&world, character).last(),
+            Some(&850),
+            "seed {seed}"
+        );
+        assert_eq!(
+            dispositions_perceived(&world, character),
+            [turned(0, creature, character, Disposition::Hostile)],
+            "seed {seed}"
+        );
+        assert_eq!(
+            act_times(&world, creature).get(9),
+            Some(&900),
+            "seed {seed}"
+        );
+        let outcomes = outcomes_of(&world, creature);
+        assert!(attacks(outcomes[9], character), "seed {seed}: {outcomes:?}");
+    }
+}
+
 /// The character at (15, 6) and the being hostile by nature at (9, 6),
 /// before any command.
 fn struck_setup(seed: u64) -> (World, EntityId, EntityId) {

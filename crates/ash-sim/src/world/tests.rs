@@ -1994,6 +1994,89 @@ fn of_several_contacts_by_one_entity_a_strike_outweighs_a_bump_and_the_last_give
     }
 }
 
+/// C31 to C33: a fruitless pursuit of a target the creature does not sense
+/// ends the intention and ignores nothing: one end of the ignoring already
+/// holds. The being hostile by nature, with an authored give-up time of 40,
+/// joins at 50 on (12, 6) with an intention to attack begun at 0 toward the
+/// character on (22, 6), 10 moves away, out of its sight. Before its next
+/// turn the character stands 3 moves east of it: it pursues it again.
+#[test]
+fn a_fruitless_pursuit_of_a_target_out_of_the_senses_ignores_nothing() {
+    let at = |x, y| TilePosition { x, y, z: 0 };
+    let mut world = World::new(0, Speed::new(1));
+    let target = world.create_entity(
+        Species::Character.parameters(),
+        at(22, 6),
+        Controller::Player,
+    );
+    for _ in 0..2 {
+        assert_eq!(world.submit(Action::Wait), Ok(()));
+    }
+    assert_eq!(world.clock(), Time::new(50));
+    let creature = world.create_entity(
+        Species::BeingHostileByNature
+            .parameters()
+            .with_give_up_time(40),
+        at(12, 6),
+        Controller::Simulation,
+    );
+    world.apply(Effects {
+        in_order: alloc::vec![
+            Effect::Intend {
+                entity: creature,
+                intention: Some(Intention {
+                    drive: Drive::AnswerAThreat,
+                    target,
+                    began: Time::ZERO,
+                    answer: Answer::Attack,
+                }),
+            },
+            Effect::Believe {
+                entity: creature,
+                belief: Some(crate::belief::Belief {
+                    tile: at(22, 6),
+                    time: Time::ZERO,
+                    target_died: false,
+                }),
+            },
+        ],
+        draws: None,
+    });
+    let acts = |world: &World| {
+        world
+            .perceived_changes()
+            .iter()
+            .filter(|change| change.entity == creature)
+            .filter(|change| matches!(change.kind, ChangeKind::Act(_)))
+            .map(|change| change.time)
+            .collect::<Vec<_>>()
+    };
+    wait_until(&mut world, |world| !acts(world).is_empty());
+    assert_eq!(acts(&world), [Time::new(50)]);
+    let gave_up = world.store().own_state(creature);
+    assert_eq!((gave_up.intention(), gave_up.ignored()), (None, &[][..]));
+
+    let near = world.position(creature);
+    world.apply(Effects {
+        in_order: alloc::vec![Effect::Place {
+            entity: target,
+            position: at(near.x + 3, near.y),
+        }],
+        draws: None,
+    });
+    wait_until(&mut world, |world| acts(world).len() >= 2);
+
+    assert_eq!(
+        world.store().own_state(creature).intention(),
+        Some(Intention {
+            drive: Drive::AnswerAThreat,
+            target,
+            began: acts(&world)[1],
+            answer: Answer::Attack,
+        })
+    );
+}
+
 /// C33, spec 0005 S7, amendment 12: the exit value of the alert distance,
 /// not of the critical distance, bounds the ignoring. The being hostile by
 /// nature has 6 / 8 for both, so the test authors an alert distance of
