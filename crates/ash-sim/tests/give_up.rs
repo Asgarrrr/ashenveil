@@ -200,10 +200,13 @@ fn one_character(
 
 /// Where the character and the being hostile by nature start the flight
 /// along row 6. The character steps east first, so it stands 6 moves away
-/// when the creature first chooses.
+/// when the creature first chooses. The flight ends at the east wall of the
+/// hall, far from the door at (15, 8): a roam into that door after the
+/// give-up hides the character that walks back to the creature, and that
+/// ends the ignoring.
 const FLIGHT: (TilePosition, TilePosition) = (
-    TilePosition { x: 14, y: 6, z: 0 },
-    TilePosition { x: 9, y: 6, z: 0 },
+    TilePosition { x: 18, y: 6, z: 0 },
+    TilePosition { x: 13, y: 6, z: 0 },
 );
 
 /// The world of the flight along row 6, before any command.
