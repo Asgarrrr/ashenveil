@@ -1993,3 +1993,40 @@ fn of_several_contacts_by_one_entity_a_strike_outweighs_a_bump_and_the_last_give
         );
     }
 }
+
+/// C33, spec 0005 S7, amendment 12: the exit value of the alert distance,
+/// not of the critical distance, bounds the ignoring. The being hostile by
+/// nature has 6 / 8 for both, so the test authors an alert distance of
+/// 6 / 10 and a sight reach of 20 (C2, C24). In the corridor at y 18, it
+/// stands on (12, 18) and ignores the character: 10 moves away, the
+/// ignoring holds; 11 moves away, it ends.
+#[test]
+fn the_ignoring_ends_beyond_the_exit_value_of_the_alert_distance() {
+    let at = |x| TilePosition { x, y: 18, z: 0 };
+    let parameters = Parameters {
+        alert_distance: Some(crate::intention::Distance::new(6, 10)),
+        ..Species::BeingHostileByNature
+            .parameters()
+            .with_sight_reach(20)
+    };
+    for (x, ignored) in [(22, true), (23, false)] {
+        let mut world = World::new(0, Speed::new(1));
+        let character =
+            world.create_entity(Species::Character.parameters(), at(x), Controller::Player);
+        let creature = world.create_entity(parameters, at(12), Controller::Simulation);
+        world.apply(Effects {
+            in_order: alloc::vec![Effect::Ignore {
+                entity: creature,
+                ignored: alloc::vec![character],
+            }],
+            draws: None,
+        });
+
+        let still = crate::intention::still_ignored(
+            &Perception::of(world.store(), creature),
+            &world.store().own_state(creature),
+        );
+
+        assert_eq!(still.contains(&character), ignored, "{x}");
+    }
+}
