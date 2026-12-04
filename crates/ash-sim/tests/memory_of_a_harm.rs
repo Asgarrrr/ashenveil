@@ -10,7 +10,7 @@
 //! difference of their coordinates. In the old room, the wall at (5, 2)
 //! stands at the corner of the tiles (5, 1), (6, 1), (5, 2) and (6, 2).
 //!
-//! In the hall and on (6, 1), the character every world starts with
+//! But in the test of the stranger, the character every world starts with
 //! watches from the start tile (1, 1), out of the band of the creature, and
 //! waits.
 
