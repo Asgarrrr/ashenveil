@@ -6,6 +6,7 @@ use ash_core::tile::Direction;
 
 use super::*;
 use crate::action::Action;
+use crate::belief::Belief;
 use crate::controller::Controller;
 use crate::map::Map;
 use crate::world::World;
@@ -66,9 +67,11 @@ fn a_kept_intention_keeps_the_time_it_began() {
 /// seeds. At its turn at 650 its belief is 650 old, and the character stands
 /// in its sight again: at (28, 17), 8 moves away, past the enter value and
 /// at the exit value, or at (28, 14), 5 moves away. Either way it keeps its
-/// intention, begun at zero, and stays hostile.
+/// intention, begun at zero, and stays hostile, and its belief takes the
+/// tile of the character and the time 650.
 #[test]
-fn a_creature_that_senses_its_target_again_keeps_its_intention_past_its_patience() {
+fn a_creature_that_senses_its_target_again_keeps_its_intention_and_renews_its_belief_past_its_patience()
+ {
     let at = |x, y| TilePosition { x, y, z: 0 };
     let south = |from: u64, to: u64| (from..=to).step_by(50);
     // Down to (28, 18), west into the corridor of row 18, back east at 575
@@ -133,7 +136,22 @@ fn a_creature_that_senses_its_target_again_keeps_its_intention_past_its_patience
             assert_eq!(world.draw_count(creature, Purpose::Roam), 1, "seed {seed}");
 
             play_until(&mut world, 8);
+            let renewed = world
+                .perceived_changes()
+                .iter()
+                .rfind(|change| change.entity == creature)
+                .map(|change| change.time);
+            assert_eq!(renewed, Some(Time::new(650)), "seed {seed}");
             assert_eq!(world.position(character), seen, "seed {seed}");
+            assert_eq!(
+                world.store().own_state(creature).belief(),
+                Some(Belief {
+                    tile: seen,
+                    time: Time::new(650),
+                    target_died: false,
+                }),
+                "seed {seed}: {seen:?}"
+            );
             assert_eq!(
                 world.store().own_state(creature).intention(),
                 Some(Intention {
