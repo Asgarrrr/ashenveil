@@ -835,6 +835,59 @@ fn a_target_out_of_the_senses_is_taken_only_by_a_threat_that_struck() {
     }
 }
 
+/// C27, C28: the zone comes before the strike. A wary neutral creature at
+/// speed 1 on (20, 6), under a player connection so the test chooses for
+/// it, holds at 50 an intention to attack `target` next to it, begun at
+/// zero; `target` did not strike. `other`, at speed 5, steps east from
+/// (18, 6) at 0, strikes it at 20, and steps back west at 40: 2 moves away,
+/// in the band, in its sight. The intention stays the same, its start
+/// included, so the count of C33 does not restart.
+#[test]
+fn a_striker_in_the_band_leaves_the_intention_toward_a_critical_target_unchanged() {
+    let at = |x| TilePosition { x, y: 6, z: 0 };
+    let mut world = World::new(0, Speed::new(1));
+    let character = Species::Character.parameters();
+    let target = world.create_entity(character, at(21), Controller::Player);
+    let fast = character.with_speed(Speed::new(5));
+    let other = world.create_entity(fast, at(18), Controller::Player);
+    let wary = Species::NeutralCreature
+        .parameters()
+        .with_regard(Species::Character, Regard::Threat)
+        .with_speed(Speed::new(1));
+    let creature = world.create_entity(wary, at(20), Controller::Player);
+    while !(world.awaited() == creature && world.clock() == Time::new(50)) {
+        let action = match (world.awaited() == other, world.clock().units()) {
+            (true, 0) => Action::Move(Direction::East),
+            (true, 20) => Action::Attack(Direction::East),
+            (true, 40) => Action::Move(Direction::West),
+            _ => Action::Wait,
+        };
+        assert_eq!(world.submit(action), Ok(()), "{action:?}");
+    }
+    let perception = Perception::of(world.store(), creature);
+    assert_eq!(perception.position(other), at(18));
+    assert_eq!(perception.contact(other), Some(ContactKind::Strike));
+    let belief = Belief {
+        tile: at(21),
+        time: world.clock(),
+        target_died: false,
+    };
+    let own_state = OwnState::new(&wary, &[], Some(attacking(target)), Some(belief), None, &[]);
+
+    let chosen = answer_a_threat(
+        &perception,
+        &own_state,
+        &mut Vec::new(),
+        &mut Draws::of_unit_test(0, creature),
+        &world.offers_of(creature),
+    );
+
+    assert_eq!(
+        chosen.map(|(_, intention)| intention),
+        Some(attacking(target))
+    );
+}
+
 /// C24: "The critical distance is never the larger of the two." Read for
 /// both values: neither the enter value nor the exit value of the critical
 /// distance is above that of the alert distance. Checked on the parameters
