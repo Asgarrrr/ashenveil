@@ -15,7 +15,6 @@
 //! 5 ####.####
 //! ```
 
-use ash_core::draw::{self, Purpose};
 use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::Direction;
 use ash_sim::action::Action;
@@ -166,10 +165,8 @@ fn a_bumped_creature_does_not_strike_back() {
 
 /// The narrow passage at (7, 3) holds a neutral creature, with a wall on
 /// both of its sides. The hunter stands north of it and the second
-/// character south. The hunter is created first, so of the two candidates
-/// of the creature's target pick, in creation order, the hunter comes
-/// first. The character every world starts with watches from the start
-/// tile.
+/// character south. The character every world starts with watches from the
+/// start tile.
 fn passage(seed: u64) -> (World, [EntityId; 2], EntityId) {
     let mut world = Setup::new(seed, Speed::new(1));
     let character = Species::Character.parameters();
@@ -180,53 +177,68 @@ fn passage(seed: u64) -> (World, [EntityId; 2], EntityId) {
     (world.start(), [hunter, second], creature)
 }
 
-/// A precondition, not the claim: the first draw of `creature` for the
-/// purpose target designates the second of two candidates, in creation
-/// order.
-fn the_draw_targets_the_second_created(seed: u64, creature: EntityId) -> bool {
-    draw::draw(seed, Purpose::Target, creature, 0) % 2 == 1
-}
-
 #[test]
 fn a_creature_that_a_character_strikes_regards_every_character_as_a_threat() {
-    let (_, _, creature) = passage(0);
-    let seed = seed_where(|seed| the_draw_targets_the_second_created(seed, creature));
-    let (mut world, [hunter, second], creature) = passage(seed);
-    let watcher = world.awaited();
+    for seed in ANY_SEEDS {
+        let (mut world, [hunter, second], creature) = passage(seed);
+        let watcher = world.awaited();
 
-    // The watcher waits, then the hunter strikes the creature south. The
-    // creature acts next, at zero.
-    wait(&mut world, 1);
-    assert_eq!(world.awaited(), hunter);
-    assert_eq!(world.submit(Action::Attack(Direction::South)), Ok(()));
-
-    // C11: it recognizes no individual. It strikes the second character,
-    // which never struck it. C5: only its target perceives it hostile.
-    let outcomes = outcomes_of(&world, creature);
-    assert!(
-        outcomes
-            .first()
-            .is_some_and(|&outcome| attacks(outcome, second)),
-        "{outcomes:?}"
-    );
-    for (viewer, expected) in [
-        (watcher, Disposition::Neutral),
-        (hunter, Disposition::Neutral),
-        (second, Disposition::Hostile),
-    ] {
-        assert_eq!(
-            disposition(&world, viewer, creature),
-            Some(expected),
-            "{viewer:?}"
+        // The watcher waits, then the hunter strikes the creature south. The
+        // creature acts next, at zero, and strikes the hunter, the most
+        // urgent threat (C27).
+        wait(&mut world, 1);
+        assert_eq!(world.awaited(), hunter);
+        assert_eq!(world.submit(Action::Attack(Direction::South)), Ok(()));
+        let outcomes = outcomes_of(&world, creature);
+        assert!(
+            outcomes
+                .first()
+                .is_some_and(|&outcome| attacks(outcome, hunter)),
+            "seed {seed}: {outcomes:?}"
         );
-    }
 
-    // The seed and the command log replay the run.
-    let (mut replay, ..) = passage(seed);
-    for &action in world.command_log() {
-        assert_eq!(replay.submit(action), Ok(()), "{action:?}");
+        // At 100 the hunter steps north to (7, 1), 2 moves away, out of the
+        // critical zone. The creature, at speed 2, acts at 0, 50 and 100.
+        while world.clock().units() < 100 || world.awaited() != hunter {
+            assert_eq!(world.submit(Action::Wait), Ok(()), "seed {seed}");
+        }
+        assert_eq!(world.submit(Action::Move(Direction::North)), Ok(()));
+        assert_eq!(world.position(hunter), at(7, 1), "seed {seed}");
+        while outcomes_of(&world, creature).len() < 3 {
+            assert_eq!(world.submit(Action::Wait), Ok(()), "seed {seed}");
+        }
+        assert_eq!(world.clock().units(), 100, "seed {seed}");
+
+        // C11: it recognizes no individual. At 100 it strikes the second
+        // character, which never struck it. C5: only its target perceives it
+        // hostile.
+        assert!(
+            outcomes_of(&world, second)
+                .iter()
+                .all(|&outcome| !attacks(outcome, creature)),
+            "seed {seed}"
+        );
+        let outcomes = outcomes_of(&world, creature);
+        assert!(attacks(outcomes[2], second), "seed {seed}: {outcomes:?}");
+        for (viewer, expected) in [
+            (watcher, Disposition::Neutral),
+            (hunter, Disposition::Neutral),
+            (second, Disposition::Hostile),
+        ] {
+            assert_eq!(
+                disposition(&world, viewer, creature),
+                Some(expected),
+                "seed {seed}: {viewer:?}"
+            );
+        }
+
+        // The seed and the command log replay the run.
+        let (mut replay, ..) = passage(seed);
+        for &action in world.command_log() {
+            assert_eq!(replay.submit(action), Ok(()), "seed {seed}: {action:?}");
+        }
+        assert_eq!(replay, world, "seed {seed}");
     }
-    assert_eq!(replay, world);
 }
 
 #[test]

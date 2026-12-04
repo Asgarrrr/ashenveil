@@ -3,6 +3,8 @@
 //! it (C24 to C28, C30 to C32), with the give-up and the ignored entities
 //! (C33).
 
+use core::cmp::Reverse;
+
 use alloc::vec::Vec;
 
 use ash_core::draw::Purpose;
@@ -88,11 +90,12 @@ impl Distance {
 /// intention ends when its target died within the senses of the creature;
 /// else when the creature no longer regards the species of its target as a
 /// threat (C13, C31); else, for an intention to attack, when its pursuit is
-/// fruitless; else as `pursued` or `warned` says. At a fruitless pursuit
-/// the creature adds its target to `ignored`, unless an end of the ignoring
-/// holds at this turn (C33). The creature then chooses again, by the enter
-/// values. A sensed threat at the enter value of the alert distance or
-/// less, and not in `ignored`, sets an intention toward the nearest, among
+/// fruitless; else when a more urgent threat takes its target (C28); else
+/// as `pursued` or `warned` says. At a fruitless pursuit the creature adds
+/// its target to `ignored`, unless an end of the ignoring holds at this
+/// turn (C33). The creature then chooses again, by the enter values. A
+/// sensed threat at the enter value of the alert distance or less, and not
+/// in `ignored`, sets an intention toward the most urgent (C27), among
 /// equals picked by a draw for the purpose target: to attack it in the
 /// critical zone, to warn it in the band. `None` with no intention: the
 /// drive is not active. An entity with no alert distance or no critical
@@ -136,6 +139,18 @@ pub(crate) fn answer_a_threat(
             }
             return None;
         }
+        // C28, C31, ADR 0006, clause 4: a take ends the intention before any
+        // draw of its pursuit, and after the give-up (spec 0007, reading 1).
+        if taken(
+            perception,
+            own_state,
+            ignored,
+            intention,
+            alert.enter,
+            critical.enter,
+        ) {
+            return None;
+        }
         let action = match intention.answer {
             Answer::Attack => pursued(
                 perception,
@@ -161,7 +176,14 @@ pub(crate) fn answer_a_threat(
     if kept.is_some() {
         return kept;
     }
-    let (target, moves) = nearest_threat(perception, own_state, ignored, draws, alert.enter)?;
+    let (target, moves) = most_urgent_threat(
+        perception,
+        own_state,
+        ignored,
+        draws,
+        alert.enter,
+        critical.enter,
+    )?;
     let (action, answer) = if moves <= critical.enter {
         let Some(action) = act_on(perception, draws, offers, target, critical.enter) else {
             ash_core::invariant!("{viewer:?} chose {target:?} outside its critical zone")
@@ -322,27 +344,75 @@ fn warn_at(offers: &[Offer], target: EntityId) -> Option<Action> {
         .find(|&action| action == Action::Warn(target))
 }
 
-/// C25, C27, C33: the sensed threat nearest to the viewer at `enter` moves
-/// or fewer, with its count of moves; among equals a draw for the purpose
-/// target picks. An entity in `ignored` is no candidate. `None` with no
-/// threat that near.
-fn nearest_threat(
+/// C27, C28: whether another candidate is more urgent than the target of
+/// the held `intention`, so it takes the target. A candidate is a sensed
+/// threat at `alert` moves or fewer, not in `ignored`; its zone is critical
+/// at `critical` moves or fewer. The distance alone never takes the target,
+/// and nothing is drawn.
+fn taken(
+    perception: &Perception<'_>,
+    own_state: &OwnState<'_>,
+    ignored: &[EntityId],
+    intention: Intention,
+    alert: u32,
+    critical: u32,
+) -> bool {
+    let target = intention.target;
+    // C24, C28, spec 0007, readings 2 and 3: the target holds the zone of its
+    // answer while C25 keeps it, by the exit values, sensed or not. A target
+    // out of the senses struck nothing since the last turn: a strike would
+    // give it to the senses (spec 0005, S7, amendment 3).
+    let held = (
+        intention.answer == Answer::Attack,
+        perception.perceives(target) && struck(perception, target),
+    );
+    // C27: the zone first, then the strike, so the larger pair is the more
+    // urgent.
+    threats_within(perception, own_state, alert)
+        .into_iter()
+        .filter(|&(threat, _)| threat != target && !ignored.contains(&threat))
+        .any(|(threat, moves)| (moves <= critical, struck(perception, threat)) > held)
+}
+
+/// C25, C27, C33: the most urgent sensed threat at `alert` moves or fewer,
+/// with its count of moves. It ranks the candidates by the zone, critical
+/// at `critical` moves or fewer, then by a strike since the last turn of
+/// the viewer, then by the nearest; among equals a draw for the purpose
+/// target picks (C42). An entity in `ignored` is no candidate. `None` with
+/// no threat that near.
+fn most_urgent_threat(
     perception: &Perception<'_>,
     own_state: &OwnState<'_>,
     ignored: &[EntityId],
     draws: &mut Draws,
-    enter: u32,
+    alert: u32,
+    critical: u32,
 ) -> Option<(EntityId, u32)> {
     // Spec 0005, S7, amendment 13: `threats_within` also serves the offer of
     // a warn, which reads no ignored entity, so only this search drops them.
-    let mut threats = threats_within(perception, own_state, enter);
+    let mut threats = threats_within(perception, own_state, alert);
     threats.retain(|(threat, _)| !ignored.contains(threat));
-    let nearest = threats.iter().map(|&(_, moves)| moves).min();
-    let nearest = threats
+    // C27: the zone, then the strike, then the nearest, so the largest key
+    // is the most urgent.
+    let rank = |&(threat, moves): &(EntityId, u32)| {
+        (
+            moves <= critical,
+            struck(perception, threat),
+            Reverse(moves),
+        )
+    };
+    let most = threats.iter().map(rank).max();
+    let most_urgent = threats
         .iter()
-        .filter(|&&(_, moves)| Some(moves) == nearest)
+        .filter(|&threat| Some(rank(threat)) == most)
         .copied();
-    drive::pick_evenly(draws, Purpose::Target, nearest)
+    drive::pick_evenly(draws, Purpose::Target, most_urgent)
+}
+
+/// C27: whether `entity`, which the viewer senses, struck it since its last
+/// turn. A bump is no strike.
+fn struck(perception: &Perception<'_>, entity: EntityId) -> bool {
+    perception.contact(entity) == Some(ContactKind::Strike)
 }
 
 /// C23, C25, C30: every entity the viewer senses and whose species it
