@@ -852,6 +852,24 @@ test("the model holds three dispositions, and the map draws each apart", () => {
   assert.equal(new Set(styles).size, 4, `${styles}`);
 });
 
+test("another character is not drawn in the color of a hostile creature", () => {
+  // A1, A4: the color of a hostile creature says that a move into it is an
+  // attack. A move into another character is a bump; it has no
+  // disposition.
+  const world = new PerceivedWorld();
+  world.apply({ kind: "awaited", time: 0, entity: 0, actions: [] });
+  world.apply(
+    snapshot([
+      perceivedEntity(0, 0, 0, null, hitPoints(10, 10)),
+      perceivedEntity(1, 1, 0, null),
+      perceivedEntity(2, 2, 0, "hostile"),
+    ]),
+  );
+
+  const [, other, hostile] = glyphs(world).map(({ style }) => style);
+  assert.notEqual(other, hostile);
+});
+
 test("a warn decodes to its target, and the log line says whom it warned", () => {
   // An act is kind 0, then outcome 5 for a warn and its target.
   const bytes = Uint8Array.of(2, 0, 44, 1, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 5, 0, 0, 0, 0);

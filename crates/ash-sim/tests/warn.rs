@@ -19,7 +19,7 @@ use ash_sim::combat::Condition;
 use ash_sim::controller::Controller;
 use ash_sim::perception::{ChangeKind, Disposition, Outcome, PerceivedChange};
 use ash_sim::regard::Regard;
-use ash_sim::species::Species;
+use ash_sim::species::{Parameters, Species};
 use ash_sim::world::{Setup, World};
 
 use ash_core::time::ActionCost;
@@ -30,15 +30,21 @@ mod attacks;
 mod change;
 #[path = "perception/perceived_by.rs"]
 mod perceived_by;
+#[path = "perception/perceived_disposition.rs"]
+mod perceived_disposition;
 #[path = "draw/seed.rs"]
 mod seed;
+#[path = "draw/strike.rs"]
+mod strike;
 #[path = "world/tile.rs"]
 mod tile;
 
 use attacks::attacks;
 use change::change;
 use perceived_by::perceived_by;
-use seed::seed_where;
+use perceived_disposition::disposition;
+use seed::{seed_where, seeds_where};
+use strike::strikes;
 use tile::at;
 
 /// The seeds of a claim that holds on every seed: whatever the draws pick,
@@ -305,23 +311,34 @@ fn a_warned_character_that_steps_next_to_it_is_struck_with_the_change_to_hostile
 }
 
 /// The world of a neutral creature on (9, 7) that regards the characters
-/// as a threat, as a provoked one does (C2, C12), and the character on
-/// `character`. Three entities stand on the floor tiles next to the
-/// creature, so no move takes it off its tile: each is a bump (R13). They
-/// are neutral creatures under a player connection, which waits: the
-/// creature regards their species as indifferent (C9). The watcher, the
-/// character and those three wait before the creature at zero (R8).
-fn hemmed_in(seed: u64, character: TilePosition) -> (World, EntityId, EntityId) {
+/// as a threat, as a provoked one does (C2, C12), and a character for each
+/// of `characters`, with its parameters and its tile. Three entities stand
+/// on the floor tiles next to the creature, so no move takes it off its
+/// tile: each is a bump (R13). They are neutral creatures under a player
+/// connection, which waits: the creature regards their species as
+/// indifferent (C9). The watcher, the characters and those three wait
+/// before the creature at zero (R8).
+fn hemmed_in_with<const N: usize>(
+    seed: u64,
+    characters: [(Parameters, TilePosition); N],
+) -> (World, [EntityId; N], EntityId) {
     let mut setup = Setup::new(seed, Speed::new(1));
-    let parameters = Species::Character.parameters();
-    let character = setup.create_entity(parameters, character, Controller::Player);
+    let characters = characters
+        .map(|(parameters, tile)| setup.create_entity(parameters, tile, Controller::Player));
     let neutral = Species::NeutralCreature.parameters();
     for tile in [at(9, 6), at(10, 6), at(10, 7)] {
         setup.create_entity(neutral, tile, Controller::Player);
     }
     let wary = neutral.with_regard(Species::Character, Regard::Threat);
     let creature = setup.create_entity(wary, at(9, 7), Controller::Simulation);
-    (setup.start(), character, creature)
+    (setup.start(), characters, creature)
+}
+
+/// The world of `hemmed_in_with`, with one character on `character`.
+fn hemmed_in(seed: u64, character: TilePosition) -> (World, EntityId, EntityId) {
+    let parameters = Species::Character.parameters();
+    let (world, [character], creature) = hemmed_in_with(seed, [(parameters, character)]);
+    (world, character, creature)
 }
 
 #[test]
@@ -555,6 +572,318 @@ fn the_being_hostile_by_nature_never_warns() {
                 Disposition::Neutral,
                 Disposition::Hostile
             ],
+            "seed {seed}"
+        );
+    }
+}
+
+#[test]
+fn the_being_hostile_by_nature_is_offered_a_warn_at_7_and_8_moves_not_at_9() {
+    // C24, C30, C34: the alert distance of the being hostile by nature is
+    // 6 / 8, so a warn is offered at a threat 8 moves away or less. It
+    // regards the characters as a threat (C9). It stands on (19, 6) and sees
+    // 20 tiles far, so the character east of it along row 6 stays in its
+    // sight at 9 moves.
+    for (moves, offered) in [(7, true), (8, true), (9, false)] {
+        let mut setup = Setup::new(0, Speed::new(1));
+        let character = Species::Character.parameters();
+        let character = setup.create_entity(character, at(19 + moves, 6), Controller::Player);
+        let far_sighted = Species::BeingHostileByNature
+            .parameters()
+            .with_sight_reach(20);
+        let creature = setup.create_entity(far_sighted, at(19, 6), Controller::Simulation);
+        let world = setup.start();
+
+        let warns: Vec<Action> = world
+            .offers_of(creature)
+            .into_iter()
+            .map(|offer| offer.action)
+            .filter(|action| matches!(action, Action::Warn(_)))
+            .collect();
+        let expected = if offered {
+            vec![Action::Warn(character)]
+        } else {
+            Vec::new()
+        };
+        assert_eq!(warns, expected, "{moves} moves");
+    }
+}
+
+#[test]
+fn a_kept_warn_keeps_its_target_when_another_character_steps_nearer_in_the_band() {
+    // C27, C28: `target` on (12, 7) stands 3 moves from the creature, and
+    // `other` on (13, 4) 4 moves away: the creature warns `target`. `other`
+    // steps south-west at 100, to 3 moves, and at 200, to (11, 6), 2 moves
+    // away, nearer than `target` and still in the band. The creature keeps
+    // warning `target`; `other` perceives no change of disposition.
+    let character = Species::Character.parameters();
+    for seed in ANY_SEEDS {
+        let (mut world, [target, other], creature) =
+            hemmed_in_with(seed, [(character, at(12, 7)), (character, at(13, 4))]);
+        let script = [(100, Direction::SouthWest), (200, Direction::SouthWest)];
+        play(&mut world, scripted(other, &script), |world| {
+            acts_of(world, creature)
+                .last()
+                .is_some_and(|&(time, _)| time >= 300)
+        });
+
+        assert_eq!(world.position(other), at(11, 6), "seed {seed}");
+        let acts = acts_of(&world, creature);
+        assert!(
+            acts.iter()
+                .all(|&(_, outcome)| outcome == Outcome::Warned(target)),
+            "seed {seed}: {acts:?}"
+        );
+        assert_eq!(dispositions_perceived(&world, other), [], "seed {seed}");
+        assert_eq!(
+            dispositions_perceived(&world, target),
+            [turned(0, creature, target, Disposition::Warning)],
+            "seed {seed}"
+        );
+    }
+}
+
+#[test]
+fn of_two_characters_in_its_band_it_warns_the_nearest_alone_and_every_character_perceives_its_warns()
+ {
+    // C5, C27, C29: `far` on (13, 7), 4 moves from the creature, is created
+    // first, then `near` on (12, 6), 3 moves away. Both stand at the exit
+    // value of its alert distance or less: a warn at each is offered, first
+    // at `far` (C30). The creature warns `near` at each of its turns, 0 to
+    // 75. `far` perceives each warn, perceives the creature neutral, and no
+    // change of disposition.
+    let character = Species::Character.parameters();
+    for seed in ANY_SEEDS {
+        let (mut world, [far, near], creature) =
+            hemmed_in_with(seed, [(character, at(13, 7)), (character, at(12, 6))]);
+        play(
+            &mut world,
+            |_, _| Action::Wait,
+            |world| acts_of(world, creature).len() >= 4,
+        );
+
+        let warns: Vec<PerceivedChange> = (0..100)
+            .step_by(25)
+            .map(|time| act(time, creature, Outcome::Warned(near)))
+            .collect();
+        assert_eq!(changes_of(&world, far, creature), warns, "seed {seed}");
+        let mut expected = vec![turned(0, creature, near, Disposition::Warning)];
+        expected.extend(warns);
+        assert_eq!(changes_of(&world, near, creature), expected, "seed {seed}");
+        assert_eq!(dispositions_perceived(&world, far), [], "seed {seed}");
+        assert_eq!(
+            disposition(&world, near, creature),
+            Some(Disposition::Warning),
+            "seed {seed}"
+        );
+        assert_eq!(
+            disposition(&world, far, creature),
+            Some(Disposition::Neutral),
+            "seed {seed}"
+        );
+    }
+}
+
+#[test]
+fn a_creature_that_attacks_holds_the_offer_of_a_warn_at_its_target_last_among_its_offers() {
+    // C30, R14: the offer reads the senses and the parameters, never the
+    // intention. After its strike at zero, the provoked creature holds its
+    // intention to attack the character next to it, to the west. Its offers:
+    // the wait, the moves clockwise from the north, the attack, then the
+    // warn, which costs 25 at speed 2.
+    for seed in ANY_SEEDS {
+        let (mut world, character, creature) = provoked(seed);
+        play(
+            &mut world,
+            |_, _| Action::Wait,
+            |world| !acts_of(world, creature).is_empty(),
+        );
+        assert!(
+            attacks(acts_of(&world, creature)[0].1, character),
+            "seed {seed}"
+        );
+
+        let offer = |action, cost| Offer {
+            action,
+            cost: ActionCost::new(cost),
+        };
+        let mut expected = vec![offer(Action::Wait, 25)];
+        expected.extend(Direction::ALL.map(|direction| offer(Action::Move(direction), 50)));
+        expected.push(offer(Action::Attack(Direction::West), 50));
+        expected.push(offer(Action::Warn(character), 25));
+        assert_eq!(world.offers_of(creature), expected, "seed {seed}");
+    }
+}
+
+#[test]
+fn a_warn_is_allowed_only_at_an_entity_that_the_rules_offer_it_at() {
+    // C30, R14: a wary neutral creature on (9, 7) acts under a player
+    // connection, with the character on (12, 7), 3 moves away, and a
+    // neutral creature next to it on (10, 7). It is offered a warn at the
+    // character alone: the neutral creature is no threat to it, and the
+    // watcher on (1, 1) stands out of its sight.
+    let mut setup = Setup::new(0, Speed::new(1));
+    let parameters = Species::Character.parameters();
+    let character = setup.create_entity(parameters, at(12, 7), Controller::Player);
+    let neutral = Species::NeutralCreature.parameters();
+    let neighbour = setup.create_entity(neutral, at(10, 7), Controller::Player);
+    let wary = neutral.with_regard(Species::Character, Regard::Threat);
+    let creature = setup.create_entity(wary, at(9, 7), Controller::Player);
+    let mut world = setup.start();
+    let watcher = world.awaited();
+    while world.awaited() != creature {
+        assert_eq!(world.submit(Action::Wait), Ok(()));
+    }
+    let warns: Vec<Action> = world
+        .offers()
+        .into_iter()
+        .map(|offer| offer.action)
+        .filter(|action| matches!(action, Action::Warn(_)))
+        .collect();
+    assert_eq!(warns, [Action::Warn(character)]);
+
+    for target in [neighbour, watcher, creature] {
+        let before = world.clone();
+        assert_eq!(
+            world.submit(Action::Warn(target)),
+            Err(Refused),
+            "{target:?}"
+        );
+        assert_eq!(world, before, "{target:?}");
+    }
+    assert_eq!(world.submit(Action::Warn(character)), Ok(()));
+    assert_eq!(acts_of(&world, creature), [(0, Outcome::Warned(character))]);
+}
+
+#[test]
+fn a_move_into_a_warning_creature_is_a_bump() {
+    // A1, A2, C5: only a move into a creature perceived as hostile is an
+    // attack. The wary creature on (20, 6) acts at speed 1: it warns at zero,
+    // and its next turn comes at 50. The character, at speed 5, steps west
+    // from (23, 6) at zero, to 2 moves away, and at 20, next to it, then
+    // moves into it at 40, while it is still warning.
+    for seed in ANY_SEEDS {
+        let mut setup = Setup::new(seed, Speed::new(1));
+        let fast = Species::Character.parameters().with_speed(Speed::new(5));
+        let character = setup.create_entity(fast, at(23, 6), Controller::Player);
+        let wary = Species::NeutralCreature
+            .parameters()
+            .with_regard(Species::Character, Regard::Threat)
+            .with_speed(Speed::new(1));
+        let creature = setup.create_entity(wary, at(20, 6), Controller::Simulation);
+        let mut world = setup.start();
+        let script = [
+            (0, Direction::West),
+            (20, Direction::West),
+            (40, Direction::West),
+        ];
+        play(&mut world, scripted(character, &script), |world| {
+            acts_of(world, character).len() >= 3
+        });
+
+        assert_eq!(
+            acts_of(&world, character)[2],
+            (40, Outcome::Bumped(creature)),
+            "seed {seed}"
+        );
+        assert_eq!(
+            changes_of(&world, character, creature),
+            [
+                turned(0, creature, character, Disposition::Warning),
+                act(0, creature, Outcome::Warned(character)),
+            ],
+            "seed {seed}"
+        );
+    }
+}
+
+#[test]
+fn a_warned_creature_remembers_no_harm_so_it_is_offered_no_warn_back() {
+    // C10, C29: a warn has no other effect. The creature on (20, 6) regards
+    // the neutral creatures as a threat, and warns the neutral creature on
+    // (23, 6) at zero. That one acts under a player connection and waits.
+    // It still regards its own species as indifferent: no warn at the
+    // warner, 3 moves away, is offered to it.
+    for seed in ANY_SEEDS {
+        let mut setup = Setup::new(seed, Speed::new(1));
+        let neutral = Species::NeutralCreature.parameters();
+        let warned = setup.create_entity(neutral, at(23, 6), Controller::Player);
+        let wary = neutral.with_regard(Species::NeutralCreature, Regard::Threat);
+        let warner = setup.create_entity(wary, at(20, 6), Controller::Simulation);
+        let mut world = setup.start();
+        play(
+            &mut world,
+            |_, _| Action::Wait,
+            |world| !acts_of(world, warner).is_empty(),
+        );
+
+        assert_eq!(
+            acts_of(&world, warner),
+            [(0, Outcome::Warned(warned))],
+            "seed {seed}"
+        );
+        assert!(!offers_a_warn(&world.offers_of(warned)), "seed {seed}");
+    }
+}
+
+#[test]
+fn a_creature_whose_warned_target_dies_within_its_senses_chooses_again_at_its_next_turn() {
+    // C31, C32: the victim on (12, 7) stands 3 moves from the creature of
+    // `hemmed_in_with`, which warns it. The killer on (13, 7), at speed 2, 4
+    // moves away, strikes it from zero, on seeds where its first four
+    // attacks hit: the victim dies at 150, in the sight of the creature.
+    // The killer then steps west, 3 moves away. The creature warns it at its
+    // first turn after the step, not once its belief of the victim is older
+    // than its patience.
+    let character = Species::Character.parameters();
+    let characters = [
+        (character, at(12, 7)),
+        (character.with_speed(Speed::new(2)), at(13, 7)),
+    ];
+    let (_, [_, killer], _) = hemmed_in_with(0, characters);
+    let seeds: [u64; 4] = seeds_where(|seed| (0..4).all(|index| strikes(seed, killer, index)));
+    for seed in seeds {
+        let (mut world, [victim, killer], creature) = hemmed_in_with(seed, characters);
+        let stepped = |world: &World| {
+            acts_of(world, killer)
+                .into_iter()
+                .find(|&(_, outcome)| matches!(outcome, Outcome::Stepped(_)))
+                .map(|(time, _)| time)
+        };
+        play(
+            &mut world,
+            |world, awaited| match awaited {
+                awaited if awaited != killer => Action::Wait,
+                _ if world.is_embodied(victim) => Action::Attack(Direction::West),
+                _ if world.position(killer) == at(13, 7) => Action::Move(Direction::West),
+                _ => Action::Wait,
+            },
+            |world| {
+                stepped(world).is_some_and(|step| {
+                    acts_of(world, creature)
+                        .iter()
+                        .any(|&(time, _)| time >= step)
+                })
+            },
+        );
+
+        let died: Vec<u64> = world
+            .perceived_changes()
+            .iter()
+            .filter(|change| change.kind == ChangeKind::Death)
+            .map(|change| change.time.units())
+            .collect();
+        assert_eq!(died, [150], "seed {seed}");
+        let step = stepped(&world).expect("a step");
+        let acts = acts_of(&world, creature);
+        let &(back, outcome) = acts
+            .iter()
+            .find(|&&(time, _)| time >= step)
+            .expect("an act after the step");
+        assert_eq!(outcome, Outcome::Warned(killer), "seed {seed}: {acts:?}");
+        assert_eq!(
+            dispositions_perceived(&world, killer),
+            [turned(back, creature, killer, Disposition::Warning)],
             "seed {seed}"
         );
     }

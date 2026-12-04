@@ -9,6 +9,7 @@ use crate::action::Action;
 use crate::belief::Belief;
 use crate::controller::Controller;
 use crate::map::Map;
+use crate::perception::Outcome;
 use crate::world::World;
 
 /// C4: an intention keeps the time of the turn it formed while it lasts.
@@ -283,6 +284,121 @@ fn threats_across_a_wall_corner_stand_outside_a_critical_zone_of_1() {
             ),
             (0, 0),
             "seed {seed}"
+        );
+    }
+}
+
+/// C4, C28: a kept warn keeps the time it began. The character on (7, 3)
+/// stands across the wall corner of (6, 3) from the wary creature on
+/// (6, 2): 2 moves away (#37), in its band and out of its critical zone.
+/// The creature warns it at zero, then at 25: its intention keeps the time
+/// zero.
+#[test]
+fn a_kept_warn_keeps_the_time_it_began() {
+    let at = |x, y| TilePosition { x, y, z: 0 };
+    let mut world = World::new(0, Speed::new(1));
+    let character = world.create_entity(
+        Species::Character.parameters(),
+        at(7, 3),
+        Controller::Player,
+    );
+    let wary = Species::NeutralCreature
+        .parameters()
+        .with_regard(Species::Character, Regard::Threat);
+    let creature = world.create_entity(wary, at(6, 2), Controller::Simulation);
+    // The watcher and the character wait at zero.
+    for _ in 0..2 {
+        assert_eq!(world.submit(Action::Wait), Ok(()));
+    }
+
+    let warns = world
+        .perceived_changes()
+        .iter()
+        .filter(|change| change.entity == creature)
+        .filter(|change| change.kind == ChangeKind::Act(Outcome::Warned(character)))
+        .count();
+    assert!(warns >= 2, "{warns} warns");
+    assert_eq!(
+        world.store().own_state(creature).intention(),
+        Some(Intention {
+            drive: Drive::AnswerAThreat,
+            target: character,
+            began: Time::ZERO,
+            answer: Answer::Warn,
+        })
+    );
+}
+
+/// C5, C6: when the target changes, the write of the intention comes first,
+/// then the change toward the old target, then the change toward the new
+/// one, whatever the answers. The wary creature on (6, 2) warns `old` on
+/// (7, 3), 2 moves away across the wall corner of (6, 3) (#37). `new` on
+/// (10, 2) stands 4 moves away or more. Its next intention is to warn `new`,
+/// or to attack it.
+#[test]
+fn a_new_target_turns_the_old_one_neutral_then_the_new_one_warning_or_hostile() {
+    let at = |x, y| TilePosition { x, y, z: 0 };
+    let mut world = World::new(0, Speed::new(1));
+    let character = Species::Character.parameters();
+    let old = world.create_entity(character, at(7, 3), Controller::Player);
+    let new = world.create_entity(character, at(10, 2), Controller::Player);
+    let wary = Species::NeutralCreature
+        .parameters()
+        .with_regard(Species::Character, Regard::Threat);
+    let creature = world.create_entity(wary, at(6, 2), Controller::Simulation);
+    let warns_old = |world: &World| {
+        world
+            .store()
+            .own_state(creature)
+            .intention()
+            .map(|intention| (intention.target, intention.answer))
+            == Some((old, Answer::Warn))
+    };
+    for _ in 0..8 {
+        if warns_old(&world) {
+            break;
+        }
+        assert_eq!(world.submit(Action::Wait), Ok(()));
+    }
+    assert!(warns_old(&world));
+
+    for (answer, disposition) in [
+        (Answer::Warn, Disposition::Warning),
+        (Answer::Attack, Disposition::Hostile),
+    ] {
+        let chosen = Intention {
+            drive: Drive::AnswerAThreat,
+            target: new,
+            began: world.clock(),
+            answer,
+        };
+        let effects = written(world.store(), creature, Some(chosen));
+
+        assert!(
+            matches!(effects.first(), Some(Effect::Intend { intention, .. })
+                if *intention == Some(chosen)),
+            "{answer:?}"
+        );
+        let changes: Vec<ChangeKind> = effects
+            .iter()
+            .filter_map(|effect| match effect {
+                Effect::Perceive(change) => Some(change.kind),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            changes,
+            [
+                ChangeKind::Disposition {
+                    toward: old,
+                    disposition: Disposition::Neutral,
+                },
+                ChangeKind::Disposition {
+                    toward: new,
+                    disposition,
+                },
+            ],
+            "{answer:?}"
         );
     }
 }
