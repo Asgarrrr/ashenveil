@@ -5,6 +5,8 @@
 //! file (`walk` is `crates/<crate>/tests/walk.rs`), or a Node test of the web
 //! client (`web_model` is `web/tests/web_model.test.js`). The name must match
 //! exactly one of them across the repository, and only that test runs.
+//!
+//! The `web` step of `cargo xtask verify` runs every Node test the same way.
 
 use std::path::Path;
 use std::process::{Command, ExitCode, Stdio};
@@ -30,6 +32,46 @@ pub fn run(root: &Path, test: &str) -> ExitCode {
             eprintln!("accept: {message}");
             ExitCode::FAILURE
         }
+    }
+}
+
+/// The `web` step of `cargo xtask verify`: builds the client, then runs every
+/// Node test file of `web/tests/`, as `accept` runs one.
+pub fn web_tests(root: &Path) -> Result<(), String> {
+    play::build_client(root)?;
+    run_web_tests(root)
+}
+
+/// Runs each `web/tests/*.test.js`, even after a failure, so one run
+/// reports all of them.
+fn run_web_tests(root: &Path) -> Result<(), String> {
+    let dir = root.join("web/tests");
+    let entries = std::fs::read_dir(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+    let mut files = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(|error| format!("{}: {error}", dir.display()))?;
+        if let Some(name) = entry.file_name().to_str()
+            && name.ends_with(".test.js")
+        {
+            files.push(format!("web/tests/{name}"));
+        }
+    }
+    if files.is_empty() {
+        // Like `ran no test`: a step that runs nothing proves nothing.
+        return Err("no web test found under web/tests".to_owned());
+    }
+    files.sort();
+    let failures: Vec<String> = files
+        .into_iter()
+        .filter_map(|file| {
+            let acceptance = Acceptance::Web { file };
+            execute(&mut acceptance.command(root), &acceptance).err()
+        })
+        .collect();
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(failures.join("; "))
     }
 }
 
