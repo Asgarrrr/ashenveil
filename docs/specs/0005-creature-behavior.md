@@ -451,7 +451,7 @@ server and the client together. A unit test named below is no
   - Guard, green before the slice: `cargo xtask accept web_model` — a
     change to neutral shows the creature neutral.
 
-### - [ ] S5 — Sight and belief
+### - [x] S5 — Sight and belief
 
 - Files: `crates/ash-sim/src/{world,action,perception,own_state,drive,intention,species}.rs`,
   `crates/ash-sim/src/{sense,belief}.rs` (new),
@@ -1161,3 +1161,5 @@ values as they are.
     straight open line leaves its sight at the turn it passes 8 moves.
     There the end "the target leaves" never applies: the creature walks
     to the believed tile and loses its target by the patience.
+14. S5 is delivered: `af4b87c` (#130). Ticked on 2026-12-04, by the
+    human's answer to the slice report.
