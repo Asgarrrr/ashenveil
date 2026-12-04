@@ -888,6 +888,221 @@ fn a_striker_in_the_band_leaves_the_intention_toward_a_critical_target_unchanged
     );
 }
 
+/// The world where `a` on (`a_x`, 6) and `b` on (`b_x`, 6), both
+/// characters at speed 10, take their acts in order at their turns from
+/// zero, then wait. A creature with `parameters`, at speed 1, stands on
+/// (`creature_x`, 6) under a player connection, so the test chooses for
+/// it, and waits at zero. The world then awaits the creature at 50, with
+/// the contacts of every act after its turn at zero.
+fn acted_on_until_50(
+    parameters: Parameters,
+    creature_x: u32,
+    (a_x, a_acts): (u32, &[Action]),
+    (b_x, b_acts): (u32, &[Action]),
+) -> (World, EntityId, EntityId, EntityId) {
+    let at = |x| TilePosition { x, y: 6, z: 0 };
+    let mut world = World::new(0, Speed::new(1));
+    let fast = Species::Character.parameters().with_speed(Speed::new(10));
+    let a = world.create_entity(fast, at(a_x), Controller::Player);
+    let b = world.create_entity(fast, at(b_x), Controller::Player);
+    let slow = parameters.with_speed(Speed::new(1));
+    let creature = world.create_entity(slow, at(creature_x), Controller::Player);
+    let (mut a_acts, mut b_acts) = (a_acts.iter().copied(), b_acts.iter().copied());
+    while !(world.awaited() == creature && world.clock() == Time::new(50)) {
+        let awaited = world.awaited();
+        let act = if awaited == a {
+            a_acts.next()
+        } else if awaited == b {
+            b_acts.next()
+        } else {
+            None
+        };
+        let action = act.unwrap_or(Action::Wait);
+        assert_eq!(world.submit(action), Ok(()), "{awaited:?}: {action:?}");
+    }
+    assert_eq!((a_acts.next(), b_acts.next()), (None, None));
+    (world, creature, a, b)
+}
+
+/// The intention that the creature of `acted_on_until_50` chooses at 50, as
+/// if it held `intention`, with its belief of the target on its tile at 50,
+/// and ignored `ignored`; with the draw indices it consumed for the purpose
+/// target.
+fn chosen_at_50(
+    world: &World,
+    parameters: &Parameters,
+    creature: EntityId,
+    intention: Option<Intention>,
+    ignored: &[EntityId],
+) -> (Option<Intention>, Range<u64>) {
+    let belief = intention.map(|intention| Belief {
+        tile: world.position(intention.target),
+        time: world.clock(),
+        target_died: false,
+    });
+    let own_state = OwnState::new(parameters, &[], intention, belief, None, &[]);
+    let mut draws = Draws::of_unit_test(0, creature);
+    let chosen = answer_a_threat(
+        &Perception::of(world.store(), creature),
+        &own_state,
+        &mut ignored.to_vec(),
+        &mut draws,
+        &world.offers_of(creature),
+    );
+    let targets = draws
+        .consumed()
+        .find(|&(purpose, _)| purpose == Purpose::Target)
+        .map(|(_, consumed)| consumed);
+    (
+        chosen.map(|(_, intention)| intention),
+        targets.expect("every purpose has a range"),
+    )
+}
+
+/// The intention to warn `target` begun at zero.
+fn warning(target: EntityId) -> Intention {
+    Intention {
+        answer: Answer::Warn,
+        ..attacking(target)
+    }
+}
+
+/// `b` steps east, strikes the creature east of it, then steps west.
+const STRIKE_AND_STEP_BACK: [Action; 3] = [
+    Action::Move(Direction::East),
+    Action::Attack(Direction::East),
+    Action::Move(Direction::West),
+];
+
+/// The wary neutral creature of `warn.rs`: it regards the characters as a
+/// threat.
+fn wary() -> Parameters {
+    Species::NeutralCreature
+        .parameters()
+        .with_regard(Species::Character, Regard::Threat)
+}
+
+/// C27: at a choice with no intention, the zone comes before the strike.
+/// The wary creature on (20, 6) holds no intention. `a`, next to it, did
+/// not strike; `b` struck it, then stepped back to (18, 6), 2 moves away, in
+/// its band and in its sight. It attacks `a`.
+#[test]
+fn with_no_intention_a_target_in_the_critical_zone_comes_before_a_striker_in_the_band() {
+    let (world, creature, a, b) =
+        acted_on_until_50(wary(), 20, (21, &[]), (18, &STRIKE_AND_STEP_BACK));
+    let perception = Perception::of(world.store(), creature);
+    assert_eq!(perception.position(b), TilePosition { x: 18, y: 6, z: 0 });
+    assert_eq!(perception.contact(b), Some(ContactKind::Strike));
+
+    let (chosen, _) = chosen_at_50(&world, &wary(), creature, None, &[]);
+
+    let answer = chosen.map(|intention| (intention.target, intention.answer));
+    assert_eq!(answer, Some((a, Answer::Attack)));
+}
+
+/// C27, C28: a striker in the band takes the target of a warn in the band
+/// that did not strike. The wary creature on (20, 6) warns `a` on (23, 6),
+/// 3 moves away. `b` struck it, then stepped back to (18, 6), 2 moves away.
+/// It turns to `b`, to warn it.
+#[test]
+fn a_striker_in_the_band_takes_the_target_of_a_warn() {
+    let (world, creature, a, b) =
+        acted_on_until_50(wary(), 20, (23, &[]), (18, &STRIKE_AND_STEP_BACK));
+
+    let (chosen, _) = chosen_at_50(&world, &wary(), creature, Some(warning(a)), &[]);
+
+    let answer = chosen.map(|intention| (intention.target, intention.answer));
+    assert_eq!(answer, Some((b, Answer::Warn)));
+}
+
+/// C25, C28: a threat beyond the enter value of the alert distance is no
+/// candidate, even when it struck. The
+/// wary creature on (20, 6) warns `a` on (23, 6). `b` struck it, then
+/// stepped back to (16, 6), 4 moves away, in its sight. The warn toward `a`
+/// stays the same, its start included.
+#[test]
+fn a_striker_beyond_the_enter_value_of_the_alert_distance_does_not_take_the_target() {
+    let west = Action::Move(Direction::West);
+    let (world, creature, a, b) = acted_on_until_50(
+        wary(),
+        20,
+        (23, &[]),
+        (
+            18,
+            &[STRIKE_AND_STEP_BACK.as_slice(), &[west, west]].concat(),
+        ),
+    );
+    let perception = Perception::of(world.store(), creature);
+    assert_eq!(perception.position(b), TilePosition { x: 16, y: 6, z: 0 });
+    assert_eq!(perception.contact(b), Some(ContactKind::Strike));
+
+    let (chosen, _) = chosen_at_50(&world, &wary(), creature, Some(warning(a)), &[]);
+
+    assert_eq!(chosen, Some(warning(a)));
+}
+
+/// C27: at a choice with no intention, the strike comes before the distance.
+/// The being hostile by nature on (13, 6) holds no intention. `a`, next to
+/// it, did not strike; `b` struck it, then stepped back to (11, 6), 2 moves
+/// away. Both stand in its critical zone. It attacks `b`, and draws nothing
+/// for the purpose target.
+#[test]
+fn with_no_intention_a_farther_striker_comes_before_a_nearer_threat_that_did_not_strike() {
+    let hostile = Species::BeingHostileByNature.parameters();
+    let (world, creature, _, b) =
+        acted_on_until_50(hostile, 13, (14, &[]), (11, &STRIKE_AND_STEP_BACK));
+
+    let (chosen, targets) = chosen_at_50(&world, &hostile, creature, None, &[]);
+
+    let answer = chosen.map(|intention| (intention.target, intention.answer));
+    assert_eq!(answer, Some((b, Answer::Attack)));
+    assert_eq!(targets, 0..0);
+}
+
+/// C27, C42: at a choice with no intention, a bump is no strike. `a` and `b`
+/// stand on either side of the being hostile by nature on (13, 6), 1 move
+/// away; `b` bumped it at 10. They are equals, so it draws once for the
+/// purpose target.
+#[test]
+fn with_no_intention_a_bump_leaves_two_threats_equal() {
+    let hostile = Species::BeingHostileByNature.parameters();
+    let bump = [Action::Wait, Action::Move(Direction::West)];
+    let (world, creature, _, b) = acted_on_until_50(hostile, 13, (12, &[]), (14, &bump));
+    let perception = Perception::of(world.store(), creature);
+    assert_eq!(perception.contact(b), Some(ContactKind::Bump));
+
+    let (_, targets) = chosen_at_50(&world, &hostile, creature, None, &[]);
+
+    assert_eq!(targets, 0..1);
+}
+
+/// C27, C28: a bump by the target is no strike of the target. The being
+/// hostile by nature on (13, 6) attacks `a` on (14, 6). At 10 `a` bumps it
+/// and `b`, on (12, 6) in the same zone, strikes it. `b` takes the target.
+#[test]
+fn a_bump_by_the_target_does_not_keep_it_from_a_striker_in_the_same_zone() {
+    let hostile = Species::BeingHostileByNature.parameters();
+    let (world, creature, a, b) = acted_on_until_50(
+        hostile,
+        13,
+        (14, &[Action::Wait, Action::Move(Direction::West)]),
+        (12, &[Action::Wait, Action::Attack(Direction::East)]),
+    );
+    let perception = Perception::of(world.store(), creature);
+    assert_eq!(perception.contact(a), Some(ContactKind::Bump));
+    assert_eq!(perception.contact(b), Some(ContactKind::Strike));
+
+    let (chosen, _) = chosen_at_50(&world, &hostile, creature, Some(attacking(a)), &[]);
+
+    assert_eq!(
+        chosen,
+        Some(Intention {
+            began: Time::new(50),
+            ..attacking(b)
+        })
+    );
+}
+
 /// C24: "The critical distance is never the larger of the two." Read for
 /// both values: neither the enter value nor the exit value of the critical
 /// distance is above that of the alert distance. Checked on the parameters
