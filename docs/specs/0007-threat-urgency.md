@@ -2,8 +2,10 @@
 
 ## Status
 
-Proposed (2026-12-04). The slicing, the readings and the open readings
-below wait for the human.
+Approved (2026-12-04). The human approved the slicing, and ruled on open
+readings 1 and 2: option (a) for both. Reading 3 stays open. The slice
+follows its option (a) as a reading of the main session; no species
+reaches the case.
 
 ## Context
 
@@ -104,8 +106,8 @@ Interplay with other rules:
   creature forms a new one at that turn (C32). C33 counts from the start
   of the intention. So the count toward the new target starts at the turn
   of the take. The old target is not ignored: only a fruitless pursuit
-  writes an ignored entity. The case where both ends hold at one turn is
-  open reading 1.
+  writes an ignored entity. When both ends hold at one turn, the give-up
+  comes first (reading 1).
 - **An ignored entity that strikes (C33).** The ignoring ends at the
   creature's next turn, before the rule of the intention. The entity is a
   candidate again, and its strike counts (C27). It takes the target from a
@@ -246,8 +248,11 @@ one file.
     same turn by the enter values, as a creature with no intention
     (C32).
   - The ends of a kept intention read in this order. The target died. The
-    creature forgot. The pursuit is fruitless, pending open reading 1. A
-    more urgent threat takes the target. Then `pursued` or `warned` runs.
+    creature forgot. The pursuit is fruitless (reading 1). A more urgent
+    threat takes the target. Then `pursued` or `warned` runs.
+  - A target out of the senses of the creature holds the zone of its
+    believed tile (reading 2). A sensed threat in that zone that did not
+    strike does not take it.
   - The signatures commit: `nearest_threat` becomes
     `most_urgent_threat`, and a function says whether a more urgent
     threat takes the target. Both keep today's behavior on that commit,
@@ -336,7 +341,12 @@ one file.
       strike (C33, C27).
     - A take draws nothing for the purpose step.
     - A bump does not take the target.
-    - The case of open reading 1, as the human rules.
+    - Reading 1: a pursuit is fruitless at the turn where another threat
+      is more urgent. The creature ignores its old target, then answers
+      the other threat at that turn.
+    - Reading 2: a creature searches for a target out of its senses. A
+      sensed threat in the same zone that did not strike does not take
+      the target; one that struck takes it.
   - Earlier targets: `cargo xtask accept warn`, `give_up`, `aggression`,
     `memory_of_a_harm`, `pursuit` and `keyed_draws` pass with no change
     of claim. So do `belief`, `hostility` and `death`, by estimate.
@@ -349,8 +359,9 @@ one file.
 
 ## Open readings for the human
 
-The design leaves these cases open. The slice cannot start until the
-human picks an option for readings 1 and 2. Reading 3 blocks nothing.
+The design leaves these cases open. The human ruled on readings 1 and 2
+on 2026-12-04: option (a) for both. Reading 3 blocks nothing and stays
+open.
 
 1. **Two ends at one turn: a fruitless pursuit and a more urgent threat.**
    C31 lists the ends and orders none. Option (a): the give-up comes
