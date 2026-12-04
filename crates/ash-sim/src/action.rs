@@ -15,6 +15,7 @@ use crate::healing;
 use crate::intention;
 use crate::perception::{ChangeKind, Outcome, PerceivedChange, Perception};
 use crate::scheduler::Entry;
+use crate::sense::{self, ContactKind};
 use crate::warn;
 use crate::world::{Draws, Store};
 
@@ -153,10 +154,14 @@ pub(crate) fn resolve(
         Action::Wait => Outcome::Waited,
         Action::Move(direction) => {
             let to = store.position(actor).step(direction);
-            // R13, A2: a move into any other occupied tile is a bump. The
-            // mover stays and pays the move; nothing else changes.
+            // R13, A2, C14: a move into any other occupied tile is a bump.
+            // The mover stays and pays the move; nothing else changes but
+            // the contact that the bumped entity senses.
             match store.occupant(to) {
-                Some(occupant) => Outcome::Bumped(occupant),
+                Some(occupant) => {
+                    in_order.push(sense::touched(store, actor, occupant, ContactKind::Bump));
+                    Outcome::Bumped(occupant)
+                }
                 None => {
                     in_order.push(Effect::Place {
                         entity: actor,
@@ -188,6 +193,9 @@ pub(crate) fn resolve(
     in_order.extend(belief::written(
         store, perception, actor, intention, &in_order,
     ));
+    // C14: what the entity sensed by contact lasts until the end of its
+    // turn.
+    in_order.extend(sense::ended(store, actor));
     in_order.push(Effect::EndTurn {
         due: store.clock().after(cost),
     });

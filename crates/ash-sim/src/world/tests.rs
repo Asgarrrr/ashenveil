@@ -722,8 +722,9 @@ fn every_offer_costs_the_time_its_submission_charges() {
 }
 
 /// The move of `mover` toward `direction` into `target`, resolved on the
-/// turn of `mover` at time zero: a bump that draws nothing and costs 50,
-/// 100 divided by the speed of 2 of the mover (R6).
+/// turn of `mover` at time zero: a bump that draws nothing, costs 50, 100
+/// divided by the speed of 2 of the mover (R6), and writes nothing but the
+/// contact that `target` senses (C14).
 fn assert_bump(mut world: World, mover: EntityId, direction: Direction, target: EntityId) {
     // The character's turn ends, so the mover's comes at zero.
     world.apply(Effects {
@@ -759,13 +760,29 @@ fn assert_bump(mut world: World, mover: EntityId, direction: Direction, target: 
     );
     let mut changes = Vec::new();
     let mut ends = Vec::new();
+    let mut contacts = Vec::new();
     for effect in effects {
         match effect {
             Effect::Perceive(change) => changes.push(change),
             Effect::EndTurn { due } => ends.push(due),
+            Effect::Contact { entity, contact } => contacts.push((entity, contact)),
             _ => panic!("{controller:?}: an effect besides the bump"),
         }
     }
+    // C14: a bump writes nothing but the contact, from the tile of the
+    // mover.
+    assert_eq!(
+        contacts,
+        [(
+            target,
+            sense::Contact {
+                entity: mover,
+                tile: world.store().position(mover),
+                kind: sense::ContactKind::Bump,
+            }
+        )],
+        "{controller:?}"
+    );
     assert_eq!(
         changes,
         [PerceivedChange {

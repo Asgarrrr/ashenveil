@@ -83,13 +83,8 @@ pub(crate) enum Effect {
     /// A strike or a bump leaves `entity`, which lives on, this contact,
     /// after those it received since its last turn (C14, ADR 0007, clause
     /// 5).
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "spec 0005, S7: a later commit writes it")
-    )]
     Contact { entity: EntityId, contact: Contact },
     /// The turn of `entity` ends: it holds no contact any more (C14).
-    #[expect(dead_code, reason = "spec 0005, S7: a later commit writes it")]
     EndContacts { entity: EntityId },
     /// A death leaves this corpse, after every corpse of an earlier death
     /// (D2). No effect removes or moves a corpse.

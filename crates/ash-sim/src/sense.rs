@@ -6,6 +6,7 @@
 use ash_core::entity::EntityId;
 use ash_core::tile::{Direction, Terrain, TilePosition};
 
+use crate::effect::Effect;
 use crate::map::Map;
 use crate::world::Store;
 
@@ -40,6 +41,30 @@ pub(crate) struct Contact {
     /// The tile it struck or bumped from, as it stood then.
     pub(crate) tile: TilePosition,
     pub(crate) kind: ContactKind,
+}
+
+/// C14, ADR 0007, clause 5: the contact that `toucher`, from the tile where
+/// it stands, leaves in `touched`, which lives on.
+pub(crate) fn touched(
+    store: &Store,
+    toucher: EntityId,
+    touched: EntityId,
+    kind: ContactKind,
+) -> Effect {
+    Effect::Contact {
+        entity: touched,
+        contact: Contact {
+            entity: toucher,
+            tile: store.position(toucher),
+            kind,
+        },
+    }
+}
+
+/// C14: the end of the contacts of `entity` at the end of its turn.
+/// Nothing when it holds none.
+pub(crate) fn ended(store: &Store, entity: EntityId) -> Option<Effect> {
+    (!store.contacts(entity).is_empty()).then_some(Effect::EndContacts { entity })
 }
 
 /// C14: whether `viewer` senses `entity`, both embodied: by its sight, by

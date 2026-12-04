@@ -13,6 +13,7 @@ use crate::death;
 use crate::effect::Effect;
 use crate::perception::{ChangeKind, Disposition, Outcome, PerceivedChange, Perception};
 use crate::regard::MemoryOfAHarm;
+use crate::sense::{self, ContactKind};
 use crate::species::Species;
 use crate::world::{Draws, Store};
 
@@ -130,9 +131,9 @@ pub(crate) fn attack(
 
 /// A11: what the attack of `attacker` that ended in `outcome` changes after
 /// its hit or its miss, in order: what a hit does to its target, then the
-/// memory of the harm. A target that dies of the attack remembers nothing.
-/// Any other outcome changes nothing more: a bump and a warn are no harm
-/// (C10, C29).
+/// memory of the harm, then the contact of the strike (C14). A target that
+/// dies of the attack remembers nothing and holds no contact. Any other
+/// outcome changes nothing more: a bump and a warn are no harm (C10, C29).
 pub(crate) fn struck(store: &Store, attacker: EntityId, outcome: Outcome) -> Vec<Effect> {
     let (target, mut effects) = match outcome {
         Outcome::Hit(target) => (target, hit(store, target)),
@@ -146,6 +147,7 @@ pub(crate) fn struck(store: &Store, attacker: EntityId, outcome: Outcome) -> Vec
         .any(|effect| matches!(effect, Effect::Remove { entity } if *entity == target));
     if !died {
         effects.push(harmed(store, attacker, target));
+        effects.push(sense::touched(store, attacker, target, ContactKind::Strike));
     }
     effects
 }
