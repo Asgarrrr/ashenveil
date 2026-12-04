@@ -98,12 +98,13 @@ pub(crate) fn answer_a_threat(
 
 /// C18 to C20, C23, C31: the act of the viewer on its held `intention`, or
 /// `None` when the intention ends. It ends when the target died within its
-/// senses, or when its belief is older than its patience: a target that
-/// died or left out of its senses is lost that way. A sensed target is
-/// pursued in the critical zone at `exit`. Out of its senses, the viewer
-/// takes one step to the believed tile while that tile stands in the zone;
-/// on that tile it searches, as the roam chooses. A pursuit never reads
-/// the true position of a target the viewer does not sense.
+/// senses, or when the viewer does not sense its target and its belief is
+/// older than its patience: a target that died or left out of its senses is
+/// lost that way. A sensed target is pursued in the critical zone at
+/// `exit`. Out of its senses, the viewer takes one step to the believed
+/// tile while that tile stands in the zone; on that tile it searches, as
+/// the roam chooses. A pursuit never reads the true position of a target
+/// the viewer does not sense.
 fn pursued(
     perception: &Perception<'_>,
     own_state: &OwnState<'_>,
@@ -116,12 +117,17 @@ fn pursued(
     let (Some(belief), Some(patience)) = (own_state.belief(), own_state.patience()) else {
         ash_core::invariant!("{viewer:?} holds an intention with no belief or no patience")
     };
-    if belief.target_died || belief.is_older_than(patience, perception.time()) {
+    if belief.target_died {
         return None;
     }
+    // C18: a sensed target renews the belief at this turn, so only a target
+    // out of the senses can be lost.
     let target = intention.target;
     if perception.perceives(target) {
         return act_on(perception, draws, offers, target, exit);
+    }
+    if belief.is_older_than(patience, perception.time()) {
+        return None;
     }
     if perception.position(viewer) == belief.tile {
         return Some(drive::roam(draws, offers));

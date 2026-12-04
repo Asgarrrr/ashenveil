@@ -1,4 +1,8 @@
+use core::num::NonZeroU64;
+
+use ash_core::draw;
 use ash_core::entity::Speed;
+use ash_core::tile::Direction;
 
 use super::*;
 use crate::action::Action;
@@ -52,6 +56,110 @@ fn a_kept_intention_keeps_the_time_it_began() {
             began,
         })
     );
+}
+
+/// C18, C20, C31: a target the creature senses again is not lost, however
+/// old its belief. The being hostile by nature at (22, 9) sees the
+/// character at (28, 9), 6 moves away, at zero; the character, at speed 2,
+/// waits, walks down the column x 28, out of its sight, and hides, while the
+/// creature walks to (28, 9). It searches there at 600, by a wait on these
+/// seeds. At its turn at 650 its belief is 650 old, and the character stands
+/// in its sight again: at (28, 17), 8 moves away, past the enter value and
+/// at the exit value, or at (28, 14), 5 moves away. Either way it keeps its
+/// intention, begun at zero, and stays hostile.
+#[test]
+fn a_creature_that_senses_its_target_again_keeps_its_intention_past_its_patience() {
+    let at = |x, y| TilePosition { x, y, z: 0 };
+    let south = |from: u64, to: u64| (from..=to).step_by(50);
+    // Down to (28, 18), west into the corridor of row 18, back east at 575
+    // and north to (28, 17) at 625.
+    let far: Vec<(u64, Direction)> = south(25, 425)
+        .map(|time| (time, Direction::South))
+        .chain([
+            (475, Direction::West),
+            (575, Direction::East),
+            (625, Direction::North),
+        ])
+        .collect();
+    // Down to (28, 14), west into the opening of the inner room, back east
+    // to (28, 14) at 625.
+    let near: Vec<(u64, Direction)> = south(25, 225)
+        .map(|time| (time, Direction::South))
+        .chain([(275, Direction::West), (625, Direction::East)])
+        .collect();
+    // At (28, 9) the roam picks among the wait and the moves south and
+    // west, in that order (R14).
+    let three = NonZeroU64::new(3).expect("3 is not zero");
+    for (path, seen) in [(far, at(28, 17)), (near, at(28, 14))] {
+        for seed in (0..64)
+            .filter(|&seed| {
+                let creature = EntityId::new(2);
+                draw::below(draw::draw(seed, Purpose::Roam, creature, 0), three) == 0
+            })
+            .take(4)
+        {
+            let mut world = World::new(seed, Speed::new(1));
+            let fast = Species::Character.parameters().with_speed(Speed::new(2));
+            let character = world.create_entity(fast, at(28, 9), Controller::Player);
+            let hostile = Species::BeingHostileByNature.parameters();
+            let creature = world.create_entity(hostile, at(22, 9), Controller::Simulation);
+            assert_eq!(creature, EntityId::new(2));
+            let acts = |world: &World| {
+                world
+                    .perceived_changes()
+                    .iter()
+                    .filter(|change| change.entity == creature)
+                    .filter(|change| matches!(change.kind, ChangeKind::Act(_)))
+                    .count()
+            };
+
+            let play_until = |world: &mut World, turns: usize| {
+                while acts(world) < turns {
+                    let time = world.clock().units();
+                    let step = path.iter().find(|&&(at, _)| at == time);
+                    let action = match step {
+                        Some(&(_, direction)) if world.awaited() == character => {
+                            Action::Move(direction)
+                        }
+                        _ => Action::Wait,
+                    };
+                    assert_eq!(world.submit(action), Ok(()), "seed {seed}: {action:?}");
+                }
+            };
+
+            // The search at 600: one roam, a wait.
+            play_until(&mut world, 7);
+            assert_eq!(world.position(creature), at(28, 9), "seed {seed}");
+            assert_eq!(world.draw_count(creature, Purpose::Roam), 1, "seed {seed}");
+
+            play_until(&mut world, 8);
+            assert_eq!(world.position(character), seen, "seed {seed}");
+            assert_eq!(
+                world.store().own_state(creature).intention(),
+                Some(Intention {
+                    drive: Drive::AnswerAThreat,
+                    target: character,
+                    began: Time::ZERO,
+                }),
+                "seed {seed}: {seen:?}"
+            );
+            let dispositions: Vec<(u64, Disposition)> = world
+                .perceived_changes()
+                .iter()
+                .filter_map(|change| match change.kind {
+                    ChangeKind::Disposition { disposition, .. } => {
+                        Some((change.time.units(), disposition))
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(
+                dispositions,
+                [(0, Disposition::Hostile)],
+                "seed {seed}: {seen:?}"
+            );
+        }
+    }
 }
 
 /// The world where the watcher waits at zero, then `first` acts at zero:
