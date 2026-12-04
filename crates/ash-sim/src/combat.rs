@@ -110,8 +110,8 @@ pub(crate) fn attack(
     if !store.map().allows_move(from, direction) {
         ash_core::invariant!("{attacker:?} attacks {to:?}, which is not adjacent")
     }
-    // Under whole-map perception (R16), the target the rules allowed is
-    // there.
+    // The rules allowed the attack on an entity the attacker senses on
+    // `to`, and the store is the one they read: the target is there.
     let Some(target) = store.occupant(to) else {
         ash_core::invariant!("{attacker:?} attacks {to:?}, which no entity holds")
     };

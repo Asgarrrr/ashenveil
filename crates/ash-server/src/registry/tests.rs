@@ -96,7 +96,7 @@ fn each_world_of_a_registry_starts_from_its_own_seed() {
 
 /// The claim holds on every seed, so the tokens are literals.
 #[test]
-fn only_the_world_of_the_near_entry_holds_its_creatures_on_their_tiles_before_s2() {
+fn only_the_world_of_the_near_entry_holds_its_creatures_on_their_near_tiles() {
     let at = |x, y| TilePosition { x, y, z: 0 };
     let (near, other) = (ResumeToken(3), ResumeToken(4));
     let registry = Registry::with_near_creatures(near);
@@ -110,11 +110,12 @@ fn only_the_world_of_the_near_entry_holds_its_creatures_on_their_tiles_before_s2
         world
     };
     // Spec 0005, S2, amendment 1: the skeleton world, except that the
-    // creatures stand where they stood on the map before S2.
+    // hostile creature stands at (7, 1), in sight of the start tile, and
+    // the neutral one where it stood on the map before S2.
     let mut expected = Setup::new(world_seed(near), Speed::new(1));
     expected.create_entity(
         Species::BeingHostileByNature.parameters(),
-        at(7, 4),
+        at(7, 1),
         Controller::Simulation,
     );
     expected.create_entity(

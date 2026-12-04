@@ -175,11 +175,11 @@ fn bump_and_attack_token() -> ResumeToken {
 /// it, then a step onto its tile.
 const DEATH: [Action; 6] = [
     Action::Move(East),
-    Action::Move(SouthEast),
+    Action::Move(East),
     Action::Wait,
-    Action::Attack(SouthEast),
-    Action::Attack(SouthEast),
-    Action::Move(SouthEast),
+    Action::Attack(East),
+    Action::Attack(East),
+    Action::Move(East),
 ];
 
 /// The token of the death fixture: both attacks hit the hostile creature,
@@ -199,11 +199,11 @@ fn death_token() -> ResumeToken {
         outcomes
             == [
                 Outcome::Stepped(East),
-                Outcome::Stepped(SouthEast),
+                Outcome::Stepped(East),
                 Outcome::Waited,
                 Outcome::Hit(HOSTILE),
                 Outcome::Hit(HOSTILE),
-                Outcome::Stepped(SouthEast),
+                Outcome::Stepped(East),
             ]
             && acts(&world, HOSTILE).iter().any(|&(time, outcome)| {
                 (hits[0]..hits[1]).contains(&time)

@@ -1,0 +1,130 @@
+//! Senses: how an entity perceives the other entities (C14 to C17). Every
+//! entity knows the terrain (C16); the senses limit only what it perceives
+//! of the other entities.
+
+use ash_core::entity::EntityId;
+use ash_core::tile::{Direction, Terrain, TilePosition};
+
+use crate::map::Map;
+use crate::world::Store;
+
+/// C14, C17: what the sight of an entity reaches.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Sight {
+    /// C17: the whole map and every entity on it. The provisional setting
+    /// of the characters (spec 0005, S5, amendment 6).
+    WholeMap,
+    /// C14: the entities at this many tiles or fewer, a diagonal step as
+    /// one, on a straight line that crosses no wall.
+    Reach(u32),
+}
+
+/// C14: whether `viewer` senses `entity`, both embodied: by its sight, or
+/// by contact on an adjacent tile. An entity senses itself.
+pub(crate) fn senses(store: &Store, viewer: EntityId, entity: EntityId) -> bool {
+    viewer == entity
+        || senses_across(
+            store.map(),
+            store.sight(viewer),
+            store.position(viewer),
+            store.position(entity),
+        )
+}
+
+/// C14: whether an entity with `sight` on `from` senses another entity on
+/// `to`. It draws at most one line of sight.
+pub(crate) fn senses_across(map: &Map, sight: Sight, from: TilePosition, to: TilePosition) -> bool {
+    let reach = match sight {
+        Sight::WholeMap => return true,
+        Sight::Reach(reach) => reach,
+    };
+    let tiles = from.x.abs_diff(to.x).max(from.y.abs_diff(to.y));
+    is_adjacent(map, from, to) || (tiles <= reach && in_sight(map, from, to))
+}
+
+/// Adjacent (`CONTEXT.md`): one move joins `from` to `to` (R11, #37).
+fn is_adjacent(map: &Map, from: TilePosition, to: TilePosition) -> bool {
+    Direction::ALL
+        .into_iter()
+        .any(|direction| from.step(direction) == to && map.allows_move(from, direction))
+}
+
+/// C14, read in the Context of spec 0005: whether the straight line between
+/// the centers of `from` and `to` crosses no wall. A wall blocks it when the
+/// line crosses the inside of its tile. A line through the corner point of
+/// four tiles passes between the two tiles it only touches: it is blocked
+/// when both are walls. The rule is geometric, so it is the same in both
+/// directions.
+///
+/// A tile is a square of side 1 around its center. The line, of direction
+/// (dx, dy), lies at a distance from the center of a tile proportional to
+/// `cross`, and the half-width of the square across the line is
+/// proportional to (|dx| + |dy|) / 2: the line crosses the inside when
+/// `2 |cross|` is below `|dx| + |dy|`, and touches a corner when it is
+/// equal. Only the tiles between the two, by their coordinates, can meet
+/// the line between its ends.
+pub(crate) fn in_sight(map: &Map, from: TilePosition, to: TilePosition) -> bool {
+    let dx = difference(to.x, from.x);
+    let dy = difference(to.y, from.y);
+    let span = exact(dx.unsigned_abs().checked_add(dy.unsigned_abs()));
+    for y in from.y.min(to.y)..=from.y.max(to.y) {
+        for x in from.x.min(to.x)..=from.x.max(to.x) {
+            let tile = TilePosition { x, y, z: from.z };
+            if tile == from || tile == to || map.terrain(tile) == Terrain::Floor {
+                continue;
+            }
+            let cross = exact(
+                dx.checked_mul(difference(y, from.y))
+                    .zip(dy.checked_mul(difference(x, from.x)))
+                    .and_then(|(along, across)| along.checked_sub(across)),
+            );
+            let twice = exact(cross.unsigned_abs().checked_mul(2));
+            if twice < span {
+                return false;
+            }
+            if twice == span && map.terrain(across_the_corner(tile, cross, dx, dy)) == Terrain::Wall
+            {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// The tile across the corner point of `tile` that the line touches: the
+/// other tile the line passes between there. Its corner (x + ex / 2,
+/// y + ey / 2) lies on the line when `2 cross + dx ey - dy ex` is zero.
+fn across_the_corner(tile: TilePosition, cross: i128, dx: i128, dy: i128) -> TilePosition {
+    let corners = [(1, 1), (1, -1), (-1, 1), (-1, -1)];
+    let on_the_line = |&(ex, ey): &(i32, i32)| {
+        let offset = dx
+            .checked_mul(i128::from(ey))
+            .zip(dy.checked_mul(i128::from(ex)))
+            .and_then(|(along, across)| along.checked_sub(across));
+        cross
+            .checked_mul(2)
+            .zip(offset)
+            .and_then(|(twice, offset)| twice.checked_add(offset))
+            == Some(0)
+    };
+    let Some((ex, ey)) = corners.into_iter().find(on_the_line) else {
+        ash_core::invariant!("the line touches no corner of {tile:?}")
+    };
+    match (tile.x.checked_add_signed(ex), tile.y.checked_add_signed(ey)) {
+        (Some(x), Some(y)) => TilePosition { x, y, z: tile.z },
+        _ => ash_core::invariant!("no tile lies across the corner of {tile:?}"),
+    }
+}
+
+/// `to - from`, which no coordinate can overflow.
+fn difference(to: u32, from: u32) -> i128 {
+    exact(i128::from(to).checked_sub(i128::from(from)))
+}
+
+/// `value`, which the coordinates of a map never overflow.
+fn exact<T>(value: Option<T>) -> T {
+    match value {
+        Some(value) => value,
+        None => ash_core::invariant!("a line of sight overflows"),
+    }
+}

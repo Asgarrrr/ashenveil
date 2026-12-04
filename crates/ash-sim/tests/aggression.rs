@@ -501,29 +501,23 @@ fn a_neutral_creature_next_to_a_character_never_attacks_until_provoked() {
 
 #[test]
 fn a_hostile_creature_does_not_strike_on_the_diagonal_across_a_wall_corner() {
-    // A3: (5, 2) and (6, 3) are walls. No move passes between them (R11),
-    // so the two tiles are not adjacent and no attack strikes across: the
-    // creature steps round the walls toward its target (C25, #37). Round
-    // the walls, the character on the start tile stands as many moves away
-    // as the cornered one: the draw for the target designates the cornered
-    // one, the second created (C27).
-    let cast = |seed| {
-        let mut world = Setup::new(seed, Speed::new(1));
-        let cornered = world.create_entity(
-            Species::Character.parameters(),
-            at(5, 3),
-            Controller::Player,
-        );
-        let creature = world.create_entity(
-            Species::BeingHostileByNature.parameters(),
-            at(6, 2),
-            Controller::Simulation,
-        );
-        (world.start(), cornered, creature)
-    };
-    let (.., creature) = cast(0);
-    let seed = seed_where(|seed| first_pick_of_two(seed, creature) == 1);
-    let (mut world, cornered, creature) = cast(seed);
+    // A3: (6, 3) is a wall and (7, 2) floor. No move passes between them
+    // (R11), so (6, 2) and (7, 3) are not adjacent and no attack strikes
+    // across: the creature steps round the wall toward its target (C25,
+    // #37). The line between the two tiles passes the corner of one wall
+    // alone, so the creature sees its target (C14, spec 0005, S5).
+    let mut world = Setup::new(0, Speed::new(1));
+    let cornered = world.create_entity(
+        Species::Character.parameters(),
+        at(7, 3),
+        Controller::Player,
+    );
+    let creature = world.create_entity(
+        Species::BeingHostileByNature.parameters(),
+        at(6, 2),
+        Controller::Simulation,
+    );
+    let mut world = world.start();
     let first = world.awaited();
 
     for _ in 0..2 {
@@ -532,17 +526,13 @@ fn a_hostile_creature_does_not_strike_on_the_diagonal_across_a_wall_corner() {
 
     let changes = world.perceived_changes();
     assert_eq!(
-        changes[..changes.len().min(3)],
+        changes[..changes.len().min(4)],
         [
             act(0, first, Outcome::Waited),
             act(0, cornered, Outcome::Waited),
             turned_hostile(0, creature, cornered),
+            act(0, creature, Outcome::Stepped(Direction::East)),
         ]
-    );
-    let outcomes = outcomes_of(&world, creature);
-    assert!(
-        matches!(outcomes[..], [Outcome::Stepped(_)]),
-        "{outcomes:?}"
     );
 }
 

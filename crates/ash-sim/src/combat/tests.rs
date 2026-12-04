@@ -127,7 +127,7 @@ fn the_resolution_of_a_hit_across_a_threshold_returns_the_condition_change() {
         TilePosition { x: 2, y: 1, z: 0 },
         Controller::Simulation,
     );
-    let perception = Perception::whole_map(world.store(), attacker);
+    let perception = Perception::of(world.store(), attacker);
 
     let Ok(effects) = action::resolve(
         world.store(),

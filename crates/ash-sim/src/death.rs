@@ -9,6 +9,7 @@ use ash_core::entity::EntityId;
 use ash_core::tile::TilePosition;
 use ash_core::time::Time;
 
+use crate::belief;
 use crate::effect::Effect;
 use crate::map;
 use crate::perception::{ChangeKind, PerceivedChange};
@@ -57,6 +58,7 @@ pub(crate) fn effects(store: &Store, entity: EntityId) -> Vec<Effect> {
             kind: ChangeKind::Death,
         }),
     ];
+    effects.extend(belief::died(store, entity));
     if died == Died::Character {
         let Some(due) = store.clock().units().checked_add(ellipsis()) else {
             ash_core::invariant!("the ellipsis after {entity:?} ends past the last time")

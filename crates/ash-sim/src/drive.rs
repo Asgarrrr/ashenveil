@@ -49,7 +49,7 @@ impl Drive {
 /// are set aside before the pick. `offers` holds only actions the rules
 /// allow, so the roam is never refused (R14). With no other offer it
 /// crashes through `invariant!`: waiting is always possible.
-fn roam(draws: &mut Draws, offers: &[Offer]) -> Action {
+pub(crate) fn roam(draws: &mut Draws, offers: &[Offer]) -> Action {
     let candidates = offers
         .iter()
         .map(|offer| offer.action)
