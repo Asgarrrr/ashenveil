@@ -1884,3 +1884,62 @@ fn a_contact_lasts_until_the_end_of_the_next_turn_of_its_holder_and_tells_a_stri
         assert_eq!(sensed(&world), None, "{kind:?}");
     }
 }
+
+/// C15, C31, pillar 2, spec 0005 S7, amendment 3: a strike since its last
+/// turn holds the striker on the tile it struck from, and gives no death.
+/// The being hostile by nature, with a sight reach of 0 on (12, 6), targets
+/// the character, which struck it from (13, 6). On (15, 6), 2 moves away,
+/// the death of the character marks no belief: it dies out of the senses of
+/// the creature, which loses it by its patience. On (13, 6), next to the
+/// creature, the same death marks it.
+#[test]
+fn a_target_that_struck_the_creature_and_dies_out_of_its_senses_marks_no_belief() {
+    let at = |x| TilePosition { x, y: 6, z: 0 };
+    for (stands, marked) in [(at(15), false), (at(13), true)] {
+        let mut world = World::new(0, Speed::new(1));
+        let target =
+            world.create_entity(Species::Character.parameters(), stands, Controller::Player);
+        let creature = world.create_entity(
+            Species::BeingHostileByNature
+                .parameters()
+                .with_sight_reach(0),
+            at(12),
+            Controller::Simulation,
+        );
+        let now = world.clock();
+        world.apply(Effects {
+            in_order: alloc::vec![
+                Effect::Intend {
+                    entity: creature,
+                    intention: Some(Intention {
+                        drive: Drive::AnswerAThreat,
+                        target,
+                        began: now,
+                        answer: Answer::Attack,
+                    }),
+                },
+                Effect::Believe {
+                    entity: creature,
+                    belief: Some(crate::belief::Belief {
+                        tile: at(13),
+                        time: now,
+                        target_died: false,
+                    }),
+                },
+                Effect::Contact {
+                    entity: creature,
+                    contact: sense::Contact {
+                        entity: target,
+                        tile: at(13),
+                        kind: sense::ContactKind::Strike,
+                    },
+                },
+            ],
+            draws: None,
+        });
+
+        let died = crate::belief::died(world.store(), target);
+
+        assert_eq!(!died.is_empty(), marked, "{stands:?}");
+    }
+}

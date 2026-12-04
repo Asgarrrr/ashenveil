@@ -67,9 +67,10 @@ pub(crate) fn ended(store: &Store, entity: EntityId) -> Option<Effect> {
     (!store.contacts(entity).is_empty()).then_some(Effect::EndContacts { entity })
 }
 
-/// C14: whether `viewer` senses `entity`, both embodied: by its sight, by
-/// contact on an adjacent tile, or by a strike or a bump since its last
-/// turn. An entity senses itself.
+/// C14: whether `viewer` senses `entity`, both embodied: by its sight, or
+/// by contact on an adjacent tile. An entity senses itself. A strike or a
+/// bump since the last turn of `viewer` gives only the tile it came from,
+/// not the entity where it stands now, so it gives no death (C15, C31).
 pub(crate) fn senses(store: &Store, viewer: EntityId, entity: EntityId) -> bool {
     viewer == entity
         || senses_across(
@@ -78,7 +79,6 @@ pub(crate) fn senses(store: &Store, viewer: EntityId, entity: EntityId) -> bool 
             store.position(viewer),
             store.position(entity),
         )
-        || contact_tile(store.contacts(viewer), entity).is_some()
 }
 
 /// Spec 0005, S7, amendment 3: the tile that the last of `contacts` made by
