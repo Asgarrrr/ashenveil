@@ -2077,6 +2077,36 @@ fn a_fruitless_pursuit_of_a_target_out_of_the_senses_ignores_nothing() {
     );
 }
 
+/// ADR 0007, clause 3, spec 0005 S7, amendment 14: a refused choice writes
+/// no ignored entity. A being hostile by nature under a player's controller
+/// ignores the first character. A command of a player ignores no entity
+/// (C37), so an accepted one would empty the set. Its move into the wall
+/// west of it is refused, and the world stays as it was.
+#[test]
+fn a_refused_choice_writes_no_ignored_entity() {
+    let mut world = World::new(0, Speed::new(1));
+    let character = world.awaited();
+    let creature = world.create_entity(
+        Species::BeingHostileByNature.parameters(),
+        TilePosition { x: 1, y: 2, z: 0 },
+        Controller::Player,
+    );
+    world.apply(Effects {
+        in_order: alloc::vec![Effect::Ignore {
+            entity: creature,
+            ignored: alloc::vec![character],
+        }],
+        draws: None,
+    });
+    assert_eq!(world.submit(Action::Wait), Ok(()));
+    assert_eq!(world.awaited(), creature);
+    let before = world.clone();
+
+    assert_eq!(world.submit(Action::Move(Direction::West)), Err(Refused));
+
+    assert_eq!(world, before);
+}
+
 /// C33, spec 0005 S7, amendment 12: the exit value of the alert distance,
 /// not of the critical distance, bounds the ignoring. The being hostile by
 /// nature has 6 / 8 for both, so the test authors an alert distance of
