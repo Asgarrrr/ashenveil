@@ -56,7 +56,9 @@ fn every_other_instruction_file_is_capped_at_80() {
 fn build_output_dependencies_and_nested_worktrees_are_skipped() {
     let repo = TestRepo::new();
     repo.write("CLAUDE.md", &lines(1));
+    repo.write("Cargo.toml", "");
     repo.write("target/CLAUDE.md", &lines(81));
+    repo.write("web/package.json", "");
     repo.write("web/node_modules/pkg/CLAUDE.md", &lines(81));
     repo.write(".claude/worktrees/t2/.git", "gitdir: elsewhere\n");
     repo.write(".claude/worktrees/t2/CLAUDE.md", &lines(140));

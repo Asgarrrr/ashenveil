@@ -36,3 +36,33 @@ fn claude_md_over_cap_and_adr_without_decision_both_fail() {
         ]
     );
 }
+
+#[test]
+fn module_directory_named_target_is_checked() {
+    let repo = TestRepo::new();
+    repo.write("CLAUDE.md", &lines(1));
+    repo.copy_from_repository("crates/ash-sim/src");
+    repo.write("crates/ash-sim/src/target/aim.rs", "extern crate std;\n");
+    let violations = verify(repo.root()).unwrap();
+    assert_eq!(
+        violations,
+        [Violation {
+            path: PathBuf::from("crates/ash-sim/src/target/aim.rs"),
+            message: "`extern crate std` in a simulation crate".into(),
+        }]
+    );
+}
+
+#[test]
+fn directories_a_build_writes_are_skipped() {
+    let repo = TestRepo::new();
+    repo.write("Cargo.toml", "");
+    repo.write("target/debug/build.rs", "");
+    repo.write("web/package.json", "");
+    repo.write("web/node_modules/pkg/index.rs", "");
+    repo.write("fuzz/Cargo.toml", "");
+    repo.write("fuzz/target/debug/build.rs", "");
+    repo.write("crates/ash-sim/src/world.rs", "");
+    let files = repository_files(repo.root(), &|name| name.ends_with(".rs")).unwrap();
+    assert_eq!(files, [repo.root().join("crates/ash-sim/src/world.rs")]);
+}
