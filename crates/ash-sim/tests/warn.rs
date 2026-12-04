@@ -646,20 +646,33 @@ fn a_kept_warn_keeps_its_target_when_another_character_steps_nearer_in_the_band(
 #[test]
 fn of_two_characters_in_its_band_it_warns_the_nearest_alone_and_every_character_perceives_its_warns()
  {
-    // C5, C27, C29: `far` on (13, 7), 4 moves from the creature, is created
-    // first, then `near` on (12, 6), 3 moves away. Both stand at the exit
-    // value of its alert distance or less: a warn at each is offered, first
-    // at `far` (C30). The creature warns `near` at each of its turns, 0 to
+    // C5, C27, C29: `far` on (12, 6), 3 moves from the creature, is created
+    // first, then `near` on (11, 7), 2 moves away. Both stand at the enter
+    // value of its alert distance or less, so the nearest is its target. A
+    // warn at each is offered, first at `far`, in the creation order of the
+    // targets (C30). The creature warns `near` at each of its turns, 0 to
     // 75. `far` perceives each warn, perceives the creature neutral, and no
     // change of disposition.
     let character = Species::Character.parameters();
     for seed in ANY_SEEDS {
         let (mut world, [far, near], creature) =
-            hemmed_in_with(seed, [(character, at(13, 7)), (character, at(12, 6))]);
+            hemmed_in_with(seed, [(character, at(12, 6)), (character, at(11, 7))]);
         play(
             &mut world,
             |_, _| Action::Wait,
             |world| acts_of(world, creature).len() >= 4,
+        );
+
+        let offered: Vec<Action> = world
+            .offers_of(creature)
+            .into_iter()
+            .map(|offer| offer.action)
+            .filter(|action| matches!(action, Action::Warn(_)))
+            .collect();
+        assert_eq!(
+            offered,
+            [Action::Warn(far), Action::Warn(near)],
+            "seed {seed}"
         );
 
         let warns: Vec<PerceivedChange> = (0..100)
@@ -718,19 +731,25 @@ fn a_creature_that_attacks_holds_the_offer_of_a_warn_at_its_target_last_among_it
 #[test]
 fn a_warn_is_allowed_only_at_an_entity_that_the_rules_offer_it_at() {
     // C30, R14: a wary neutral creature on (9, 7) acts under a player
-    // connection, with the character on (12, 7), 3 moves away, and a
-    // neutral creature next to it on (10, 7). It is offered a warn at the
-    // character alone: the neutral creature is no threat to it, and the
-    // watcher on (1, 1) stands out of its sight.
+    // connection. It is offered a warn at the character on (12, 7), 3 moves
+    // away, alone. The neutral creature next to it on (10, 7) is no threat
+    // to it. The character on (8, 4), 4 moves away, at the exit value of its
+    // alert distance, stands out of its sight: the wall of column 8 cuts
+    // the line. The character on (14, 7), in its sight, stands 5 moves away,
+    // past the exit value. No warn at the watcher on (1, 1) is offered
+    // either.
     let mut setup = Setup::new(0, Speed::new(1));
     let parameters = Species::Character.parameters();
     let character = setup.create_entity(parameters, at(12, 7), Controller::Player);
+    let hidden = setup.create_entity(parameters, at(8, 4), Controller::Player);
+    let far = setup.create_entity(parameters, at(14, 7), Controller::Player);
     let neutral = Species::NeutralCreature.parameters();
     let neighbour = setup.create_entity(neutral, at(10, 7), Controller::Player);
     let wary = neutral.with_regard(Species::Character, Regard::Threat);
     let creature = setup.create_entity(wary, at(9, 7), Controller::Player);
     let mut world = setup.start();
-    let watcher = world.awaited();
+    assert!(!world.in_sight(at(9, 7), at(8, 4)));
+    assert!(world.in_sight(at(9, 7), at(14, 7)));
     while world.awaited() != creature {
         assert_eq!(world.submit(Action::Wait), Ok(()));
     }
@@ -742,7 +761,7 @@ fn a_warn_is_allowed_only_at_an_entity_that_the_rules_offer_it_at() {
         .collect();
     assert_eq!(warns, [Action::Warn(character)]);
 
-    for target in [neighbour, watcher, creature] {
+    for target in [neighbour, hidden, far] {
         let before = world.clone();
         assert_eq!(
             world.submit(Action::Warn(target)),
