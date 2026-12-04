@@ -1998,8 +1998,11 @@ fn of_several_contacts_by_one_entity_a_strike_outweighs_a_bump_and_the_last_give
 /// ends the intention and ignores nothing: one end of the ignoring already
 /// holds. The being hostile by nature, with an authored give-up time of 40,
 /// joins at 50 on (12, 6) with an intention to attack begun at 0 toward the
-/// character on (22, 6), 10 moves away, out of its sight. Before its next
-/// turn the character stands 3 moves east of it: it pursues it again.
+/// character on (22, 6), 10 moves away, out of its sight. Its belief puts
+/// the character on (18, 6), 6 moves away, within the exit value 8 of its
+/// critical distance and its patience: only the give-up ends the intention.
+/// Before its next turn the character stands 3 moves east of it: it pursues
+/// it again.
 #[test]
 fn a_fruitless_pursuit_of_a_target_out_of_the_senses_ignores_nothing() {
     let at = |x, y| TilePosition { x, y, z: 0 };
@@ -2034,7 +2037,7 @@ fn a_fruitless_pursuit_of_a_target_out_of_the_senses_ignores_nothing() {
             Effect::Believe {
                 entity: creature,
                 belief: Some(crate::belief::Belief {
-                    tile: at(22, 6),
+                    tile: at(18, 6),
                     time: Time::ZERO,
                     target_died: false,
                 }),
@@ -2075,6 +2078,156 @@ fn a_fruitless_pursuit_of_a_target_out_of_the_senses_ignores_nothing() {
             answer: Answer::Attack,
         })
     );
+}
+
+/// C33: a fruitless pursuit ignores its target only when the creature
+/// senses it at the exit value of its alert distance or less, not at its
+/// enter value. The being hostile by nature, with an authored give-up time
+/// of 40 and a sight reach of 20 (C2), joins at 50 on (12, 6) with an
+/// intention to attack begun at 0 and a belief on the tile of the
+/// character. On (20, 6), 8 moves away, the exit value, it ignores the
+/// character; on (21, 6), 9 moves away, it ignores nothing. Both stand
+/// beyond the enter value 6, so the new choice forms no intention (C32).
+#[test]
+fn a_fruitless_pursuit_ignores_its_target_at_the_exit_value_of_the_alert_distance_not_beyond() {
+    let at = |x| TilePosition { x, y: 6, z: 0 };
+    for (x, ignored) in [(20, true), (21, false)] {
+        let mut world = World::new(0, Speed::new(1));
+        let target =
+            world.create_entity(Species::Character.parameters(), at(x), Controller::Player);
+        for _ in 0..2 {
+            assert_eq!(world.submit(Action::Wait), Ok(()));
+        }
+        assert_eq!(world.clock(), Time::new(50));
+        let creature = world.create_entity(
+            Species::BeingHostileByNature
+                .parameters()
+                .with_give_up_time(40)
+                .with_sight_reach(20),
+            at(12),
+            Controller::Simulation,
+        );
+        world.apply(Effects {
+            in_order: alloc::vec![
+                Effect::Intend {
+                    entity: creature,
+                    intention: Some(Intention {
+                        drive: Drive::AnswerAThreat,
+                        target,
+                        began: Time::ZERO,
+                        answer: Answer::Attack,
+                    }),
+                },
+                Effect::Believe {
+                    entity: creature,
+                    belief: Some(crate::belief::Belief {
+                        tile: at(x),
+                        time: Time::ZERO,
+                        target_died: false,
+                    }),
+                },
+            ],
+            draws: None,
+        });
+
+        wait_until(&mut world, |world| {
+            world.perceived_changes().iter().any(|change| {
+                change.entity == creature && matches!(change.kind, ChangeKind::Act(_))
+            })
+        });
+
+        let gave_up = world.store().own_state(creature);
+        assert_eq!(gave_up.intention(), None, "{x}");
+        assert_eq!(gave_up.ignored().contains(&target), ignored, "{x}");
+    }
+}
+
+/// C32, C33: a fruitless pursuit that ignores nothing chooses again at that
+/// turn, and an intention it forms again toward the same target begins at
+/// that turn. The being hostile by nature, with an authored give-up time of
+/// 100, joins at 150 on (12, 6) with an intention to attack begun at 0
+/// toward the character on (13, 6). At 150 the character strikes it, an end
+/// of the ignoring, and stands on (15, 6), 3 moves away, before the turn of
+/// the creature: a second character, on the start tile out of its senses,
+/// waits in between. At that turn the creature ignores nothing and forms
+/// an intention to attack the character again, begun at 150. At its turn
+/// at 250 the pursuit is not fruitless: 100 is not more than 100.
+#[test]
+fn a_fruitless_pursuit_that_ignores_nothing_forms_its_intention_again_from_that_turn() {
+    let at = |x, y| TilePosition { x, y, z: 0 };
+    let mut world = World::new(0, Speed::new(1));
+    let target = world.awaited();
+    let start = world.position(target);
+    let place = |world: &mut World, position| {
+        world.apply(Effects {
+            in_order: alloc::vec![Effect::Place {
+                entity: target,
+                position,
+            }],
+            draws: None,
+        });
+    };
+    place(&mut world, at(13, 6));
+    let watcher = world.create_entity(Species::Character.parameters(), start, Controller::Player);
+    while world.clock() < Time::new(150) {
+        assert_eq!(world.submit(Action::Wait), Ok(()));
+    }
+    assert_eq!(world.awaited(), target);
+    let creature = world.create_entity(
+        Species::BeingHostileByNature
+            .parameters()
+            .with_give_up_time(100),
+        at(12, 6),
+        Controller::Simulation,
+    );
+    world.apply(Effects {
+        in_order: alloc::vec![
+            Effect::Intend {
+                entity: creature,
+                intention: Some(Intention {
+                    drive: Drive::AnswerAThreat,
+                    target,
+                    began: Time::ZERO,
+                    answer: Answer::Attack,
+                }),
+            },
+            Effect::Believe {
+                entity: creature,
+                belief: Some(crate::belief::Belief {
+                    tile: at(13, 6),
+                    time: Time::ZERO,
+                    target_died: false,
+                }),
+            },
+        ],
+        draws: None,
+    });
+    assert_eq!(world.submit(Action::Attack(Direction::West)), Ok(()));
+    assert_eq!(world.awaited(), watcher);
+    place(&mut world, at(15, 6));
+    let acts = |world: &World| {
+        world
+            .perceived_changes()
+            .iter()
+            .filter(|change| change.entity == creature)
+            .filter(|change| matches!(change.kind, ChangeKind::Act(_)))
+            .map(|change| change.time)
+            .collect::<Vec<_>>()
+    };
+    let again = Some(Intention {
+        drive: Drive::AnswerAThreat,
+        target,
+        began: Time::new(150),
+        answer: Answer::Attack,
+    });
+
+    wait_until(&mut world, |world| !acts(world).is_empty());
+    assert_eq!(acts(&world), [Time::new(150)]);
+    assert_eq!(world.store().own_state(creature).intention(), again);
+
+    wait_until(&mut world, |world| acts(world).len() >= 2);
+    assert_eq!(acts(&world), [Time::new(150), Time::new(250)]);
+    assert_eq!(world.store().own_state(creature).intention(), again);
 }
 
 /// ADR 0007, clause 3, spec 0005 S7, amendment 14: a refused choice writes
