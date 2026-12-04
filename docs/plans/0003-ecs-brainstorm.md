@@ -187,6 +187,12 @@ counts, corpses, strangers and map are held in the store of the world
 (ADR 0008, clause 1). The seed stays in the world, outside the store. The
 perceived changes and the command log stay in the world too (clause 2).
 
+2026-12-04, spec 0005 S5: the belief of each entity is saved, in the
+stores: a tile, a time and the mark of the death of its target, or none
+(C18, C31). Only the rules write it, never the choice of the entity (C39,
+ADR 0007, clause 5). The sight and the patience are parameters (C14,
+C20).
+
 - A test restores a world while it awaits a controller. The next offers
   and the order of perceived changes must match the original run (R19).
 - A new field must be classified before it merges. Any in-flight exchange
