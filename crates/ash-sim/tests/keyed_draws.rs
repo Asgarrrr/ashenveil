@@ -107,8 +107,9 @@ fn acts_before(world: &World, entity: EntityId, time: u64) -> Vec<Outcome> {
 }
 
 /// C42, ADR 0006: the creature created last draws for the purpose roam
-/// between the turns of the others. Up to 100, the first character strikes
-/// the hostile creature and the second waits. The hostile creature strikes
+/// between the turns of the others. Up to 100, the first character waits at
+/// zero, then strikes the hostile creature, and the second waits. At zero
+/// neither struck it, so it draws its target among the two (C27). It strikes
 /// one of them on each of its turns: two hits at most, so no one dies. The
 /// neutral creatures move twice at most, so neither comes near another
 /// entity, and nothing else changes an offer an earlier entity chooses
@@ -122,7 +123,7 @@ fn a_creature_created_last_changes_no_draw_of_the_earlier_entities() {
         let last = last.expect("the last creature");
         for world in [&mut alone, &mut joined] {
             while world.clock().units() < 100 {
-                let action = if world.awaited() == earlier.first {
+                let action = if world.awaited() == earlier.first && world.clock().units() > 0 {
                     Action::Attack(Direction::East)
                 } else {
                     Action::Wait

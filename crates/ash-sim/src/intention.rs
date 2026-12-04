@@ -3,6 +3,8 @@
 //! it (C24 to C28, C30 to C32), with the give-up and the ignored entities
 //! (C33).
 
+use core::cmp::Reverse;
+
 use alloc::vec::Vec;
 
 use ash_core::draw::Purpose;
@@ -356,10 +358,11 @@ fn taken(
 }
 
 /// C25, C27, C33: the most urgent sensed threat at `alert` moves or fewer,
-/// with its count of moves; among equals a draw for the purpose target
-/// picks. An entity in `ignored` is no candidate. `None` with no threat
-/// that near.
-#[expect(unused_variables, reason = "the signatures commit of spec 0007, S1")]
+/// with its count of moves. It ranks the candidates by the zone, critical
+/// at `critical` moves or fewer, then by a strike since the last turn of
+/// the viewer, then by the nearest; among equals a draw for the purpose
+/// target picks (C42). An entity in `ignored` is no candidate. `None` with
+/// no threat that near.
 fn most_urgent_threat(
     perception: &Perception<'_>,
     own_state: &OwnState<'_>,
@@ -372,12 +375,27 @@ fn most_urgent_threat(
     // a warn, which reads no ignored entity, so only this search drops them.
     let mut threats = threats_within(perception, own_state, alert);
     threats.retain(|(threat, _)| !ignored.contains(threat));
-    let nearest = threats.iter().map(|&(_, moves)| moves).min();
-    let nearest = threats
+    // C27: the zone, then the strike, then the nearest, so the largest key
+    // is the most urgent.
+    let rank = |&(threat, moves): &(EntityId, u32)| {
+        (
+            moves <= critical,
+            struck(perception, threat),
+            Reverse(moves),
+        )
+    };
+    let most = threats.iter().map(rank).max();
+    let most_urgent = threats
         .iter()
-        .filter(|&&(_, moves)| Some(moves) == nearest)
+        .filter(|&threat| Some(rank(threat)) == most)
         .copied();
-    drive::pick_evenly(draws, Purpose::Target, nearest)
+    drive::pick_evenly(draws, Purpose::Target, most_urgent)
+}
+
+/// C27: whether `entity`, which the viewer senses, struck it since its last
+/// turn. A bump is no strike.
+fn struck(perception: &Perception<'_>, entity: EntityId) -> bool {
+    perception.contact(entity) == Some(ContactKind::Strike)
 }
 
 /// C23, C25, C30: every entity the viewer senses and whose species it
