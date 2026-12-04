@@ -1078,8 +1078,9 @@ the simulation (`81a0bd9`), the near test entry and the web fixtures
 (`c870b6a`). Batch 1 stopped for slice overflow: the web fixtures record
 a pursuit that sight ended. Batch 2 stopped twice on the tile of the
 near test entry. The human answered those stops on 2026-12-04
-(amendments 1 and 2). Amendments 3 to 13 are proposed; the human
-confirms them with the slice report.
+(amendments 1 and 2). The human confirmed amendments 3 to 13 on
+2026-12-04, with the slice report; on amendment 13 the human keeps the
+values as they are.
 
 1. Entry "S2 — 2026-12-02", amendment 1 reads: the test entry serves the
    map of S2 with the being hostile by nature at (7, 1), in sight of the
