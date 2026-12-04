@@ -41,10 +41,41 @@ export function draw(
     ...restLine(world).map(item),
   );
   view.log.replaceChildren(
-    ...world.log
+    ...warnGroups(world.log)
       .slice(-20)
       .reverse()
-      .map((change) => item(logLine(world, change))),
+      .map(({ last, count }) => item(count === 1 ? logLine(world, last) : `${logLine(world, last)} (×${count})`)),
+  );
+}
+
+/**
+ * The log, each run of the same warn on one line. A warning creature warns at
+ * each of its turns, so a rest in its band would push every other line out
+ * (spec 0005, S6, item 19). The model keeps every change: a rest and the
+ * greeting count them.
+ */
+function warnGroups(log: readonly PerceivedChange[]): { last: PerceivedChange; count: number }[] {
+  const groups: { last: PerceivedChange; count: number }[] = [];
+  for (const change of log) {
+    const group = groups.at(-1);
+    if (group !== undefined && sameWarn(group.last, change)) {
+      group.last = change;
+      group.count += 1;
+    } else {
+      groups.push({ last: change, count: 1 });
+    }
+  }
+  return groups;
+}
+
+function sameWarn(a: PerceivedChange, b: PerceivedChange): boolean {
+  return (
+    a.kind === "act" &&
+    b.kind === "act" &&
+    a.outcome.kind === "warned" &&
+    b.outcome.kind === "warned" &&
+    a.entity === b.entity &&
+    a.outcome.target === b.outcome.target
   );
 }
 
