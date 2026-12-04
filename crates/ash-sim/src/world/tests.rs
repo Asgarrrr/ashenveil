@@ -1943,3 +1943,53 @@ fn a_target_that_struck_the_creature_and_dies_out_of_its_senses_marks_no_belief(
         assert_eq!(!died.is_empty(), marked, "{stands:?}");
     }
 }
+
+/// C14, C33, spec 0005 S7, amendment 3: an entity that struck and bumped
+/// the holder since its last turn, in either order, struck it, and its
+/// senses give the tile of the last contact. The holder, a neutral creature
+/// with a sight reach of 0 on (2, 1), senses the toucher on (5, 1) only by
+/// these contacts, from (3, 1) then from (3, 2).
+#[test]
+fn of_several_contacts_by_one_entity_a_strike_outweighs_a_bump_and_the_last_gives_the_tile() {
+    let at = |x, y| TilePosition { x, y, z: 0 };
+    let orders = [
+        [sense::ContactKind::Strike, sense::ContactKind::Bump],
+        [sense::ContactKind::Bump, sense::ContactKind::Strike],
+    ];
+    for kinds in orders {
+        let mut world = World::new(0, Speed::new(1));
+        let toucher = world.create_entity(
+            Species::Character.parameters(),
+            at(5, 1),
+            Controller::Player,
+        );
+        let holder = world.create_entity(
+            Species::NeutralCreature.parameters().with_sight_reach(0),
+            at(2, 1),
+            Controller::Player,
+        );
+        world.apply(Effects {
+            in_order: [at(3, 1), at(3, 2)]
+                .into_iter()
+                .zip(kinds)
+                .map(|(tile, kind)| Effect::Contact {
+                    entity: holder,
+                    contact: sense::Contact {
+                        entity: toucher,
+                        tile,
+                        kind,
+                    },
+                })
+                .collect(),
+            draws: None,
+        });
+
+        let perception = Perception::of(world.store(), holder);
+
+        assert_eq!(
+            (perception.contact(toucher), perception.position(toucher)),
+            (Some(sense::ContactKind::Strike), at(3, 2)),
+            "{kinds:?}"
+        );
+    }
+}
