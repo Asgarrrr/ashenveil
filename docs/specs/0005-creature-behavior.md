@@ -591,7 +591,7 @@ server and the client together. A unit test named below is no
     changes of disposition.
   - The same target: the run replays identically.
 
-### - [ ] S8 — Fading memory
+### - [x] S8 — Fading memory
 
 - Files: `crates/ash-sim/src/{regard,drive,intention,species}.rs`,
   `crates/ash-sim/tests/memory_of_a_harm.rs` (new),
@@ -1674,3 +1674,91 @@ S7 as delivered (`c125e16`). Where it names amendment 10 of the entry
     The main session plays the five scenes in the browser on the hosted
     world and records their log lines. The human plays them and judges the
     numbers, which C34 calls provisional.
+
+### S8 — 2026-12-04, with the slice report
+
+One `implementer` built the slice on one branch in one batch, with no
+stop: the signatures and the failing acceptance (`feadd8c`), the fade
+(`170a579`), the end of an intention by forgetting (`bb40f98`), the F6
+entry (`64615ed`) and the docs of the rule (`b38f0e9`). The tests of the
+gaps that the mutation run found (`a9dc8a6`) and one comment of a test
+(`616eca2`) follow. Amendments 1 to 9 are confirmed by the main session,
+by the human's delegation of 2026-12-04. Items 10 to 13 and 15 are for
+the human, and item 14 records the play; they change no code.
+
+1. Names, which no spec line gave: `regard::Duration`, with the values
+   `TimeUnits` and `NeverFades`; `Parameters::memory_duration`;
+   `Intention::target_species`. None is a glossary term.
+2. `OwnState::regard` takes the time of the read, and each caller gives
+   the time of its perception. So the offer of a warn and the choice
+   read the same regard at a turn (amendment 5 of the entry before the
+   slice) with no change in `warn.rs`.
+3. A memory whose time is later than the read lasts. It cannot happen in
+   play: a rule writes a harm at the time of its turn, and the clock
+   never goes back. Unit tests write memories at free times.
+4. The order of amendment 7 of the entry before the slice shows in an
+   authored world: a creature that forgets at the turn of its give-up
+   ignores nothing and draws nothing. A unit test authors a being
+   hostile by nature that forgets after 800, with a control that never
+   forgets.
+5. Set-up of `memory_of_a_harm`. The line "steps out of the sight, 3
+   moves away" plays in the old room: in the hall no tile at 3 moves is
+   out of the sight of the creature. The belief dates from 19 875, so
+   the patience would end the intention at 20 100. In the line of the
+   stranger, the character that provoked the creature waits warned,
+   steps next to it at 10 000 and dies there; the test checks on the
+   trace that the death comes after 10 000 and the arrival after
+   20 000. The lines "no warn, no attack" sample the turns where the
+   character stands next to the creature and in its sight, and assert
+   that such turns happen.
+6. Files: as amendment 2 of the entry before the slice, and no other.
+7. Tests of earlier slices: 16 intention literals in
+   `crates/ash-sim/src/{action,intention,world}/tests.rs` gain the
+   species of the target. No claim and no seed changes.
+8. Acceptance gains, after the review and the mutation run (48 bugs
+   injected, 40 killed, 8 survived; 4 survivors now have a test that is
+   red under its bug; 4 are equivalent, item 9): a faded memory leaves a
+   base regard of threat; a creature that forgets its target warns
+   another threat in its band at that turn (C32); the offer of a warn
+   ends one time unit after the duration, at a turn off the 25-unit
+   grid. `memory_of_a_harm` holds 7 tests and runs in 0.21 s, test
+   profile.
+9. Equivalent mutants, recorded: a read before the harm that counts the
+   memory as faded, and a saturating subtraction (item 3); the forget
+   check before the death check (both ends write nothing and draw
+   nothing); a check that reads "indifferent" where the code reads "not
+   a threat" (the regard has two values).
+10. For the design, a wording: C4 and the table of C39 list the parts of
+    an intention without the species of its target. Amendment 6 of the
+    entry before the slice adds that field by a reading.
+11. For the design, an observation of the review: a warn heals nothing
+    (C29), so a creature that warns for 20 000 time units stays wounded
+    for all of them.
+12. For the design, an observation of the review and of the play: at the
+    turn where it forgets, the creature roams, and it can bump the
+    character next to it. A bump is no harm.
+13. The guard line of amendment 10 of the entry before the slice says
+    that the creature "warns" the stranger of `aggression`. The test
+    asserts that it strikes the stranger next to it. Both show that the
+    memory holds.
+14. Played in the browser by the main session on `b38f0e9`, hosted
+    world, one run. Forgotten harm and warn: the character hits the
+    neutral creature at 4 100; "turns hostile" at 4 100, "turns warning"
+    at 4 200 when the character steps back to 3 moves; one "warns" line
+    per turn up to 24 100; "turns neutral" at 24 125, then it roams next
+    to the character with no warn. Pursuit, flight around a corner and
+    give-up out of the senses: the being hostile by nature "turns
+    hostile" at 27 200, follows the character through the door and
+    along the corridor, and "turns neutral" at 28 100 while the
+    character stands around the corner; it "turns hostile" again at
+    28 650, when the character steps back into its sight (entry "S7 —
+    2026-12-04, with the slice report", amendment 1). Give-up in sight:
+    hostile from 28 650, "turns neutral" at 29 550 at 3 moves in a
+    straight corridor; it roams, "bumps into @" at 29 850 and stays
+    neutral; the character attacks it at 29 900, and it "turns hostile"
+    and hits at 29 950.
+15. The milestone line of S8 stays open: the human plays the five scenes
+    and judges the numbers, which C34 calls provisional.
+16. S8 is delivered: `66f47dd` (#140). Ticked on 2026-12-04 by the main
+    session, by the human's delegation of 2026-12-04. With S8, every
+    slice of this spec is delivered.
