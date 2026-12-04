@@ -7,7 +7,7 @@ use ash_core::entity::Speed;
 
 use crate::drive::Drive;
 use crate::intention::Distance;
-use crate::regard::Regard;
+use crate::regard::{Duration, Regard};
 use crate::sense::Sight;
 
 /// C2: a kind of entity. The characters are one species.
@@ -60,6 +60,13 @@ impl Species {
             Self::BeingHostileByNature => (Sight::Reach(8), Some(600), Some(800)),
             Self::NeutralCreature => (Sight::Reach(6), Some(200), None),
         };
+        // C34, spec 0005, S8, amendment 3: C34 and C37 give no duration to
+        // the being hostile by nature and the characters, and every attack
+        // still leaves a memory in them, so theirs never fades.
+        let memory_duration = match self {
+            Self::Character | Self::BeingHostileByNature => Duration::NeverFades,
+            Self::NeutralCreature => Duration::TimeUnits(20_000),
+        };
         let mut regards = [Regard::Indifferent; SPECIES];
         if self == Self::BeingHostileByNature {
             regards[Self::Character.rank()] = Regard::Threat;
@@ -73,6 +80,7 @@ impl Species {
             hit_points,
             healing_time,
             regards,
+            memory_duration,
             alert_distance,
             critical_distance,
             sight,
@@ -97,6 +105,8 @@ pub struct Parameters {
     pub(crate) healing_time: NonZeroU64,
     /// C9: its base regard toward each species, by rank.
     pub(crate) regards: [Regard; SPECIES],
+    /// C13: how long a memory of a harm lasts in it.
+    pub(crate) memory_duration: Duration,
     /// C24: the distance at which it starts to answer a threat.
     pub(crate) alert_distance: Option<Distance>,
     /// C24: the distance at which it sets out to attack a threat.

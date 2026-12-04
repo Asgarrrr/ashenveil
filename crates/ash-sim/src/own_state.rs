@@ -52,12 +52,14 @@ impl<'e> OwnState<'e> {
         &self.parameters.drives
     }
 
-    /// C9, C12: how the entity regards `species`: a threat while it
-    /// remembers a harm by it, its base regard otherwise.
-    pub(crate) fn regard(&self, species: Species) -> Regard {
+    /// C9, C12, C13: how the entity regards `species` at `now`: a threat
+    /// while a memory of a harm by it lasts, its base regard otherwise.
+    pub(crate) fn regard(&self, species: Species, now: Time) -> Regard {
         regard::regard(
             self.parameters.base_regard(species),
             self.memory_of_a_harm(species),
+            self.parameters.memory_duration,
+            now,
         )
     }
 

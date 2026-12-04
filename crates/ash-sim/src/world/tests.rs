@@ -847,6 +847,7 @@ fn the_move_of_a_creature_into_a_creature_hostile_toward_it_is_a_bump() {
                     target: mover,
                     began: world.clock(),
                     answer: Answer::Attack,
+                    target_species: species,
                 }),
             }],
             draws: None,
@@ -951,6 +952,7 @@ fn a_creature_keeps_its_healing_numbers_through_a_change_of_disposition() {
                 target: character,
                 began: world.clock(),
                 answer: Answer::Attack,
+                target_species: Species::Character,
             }),
         }],
         draws: None,
@@ -1706,6 +1708,7 @@ fn two_worlds_that_differ_by_one_intention_differ() {
                 target: character,
                 began: world.clock(),
                 answer: Answer::Attack,
+                target_species: Species::Character,
             }),
         }],
         draws: None,
@@ -1916,6 +1919,7 @@ fn a_target_that_struck_the_creature_and_dies_out_of_its_senses_marks_no_belief(
                         target,
                         began: now,
                         answer: Answer::Attack,
+                        target_species: Species::Character,
                     }),
                 },
                 Effect::Believe {
@@ -2032,6 +2036,7 @@ fn a_fruitless_pursuit_of_a_target_out_of_the_senses_ignores_nothing() {
                     target,
                     began: Time::ZERO,
                     answer: Answer::Attack,
+                    target_species: Species::Character,
                 }),
             },
             Effect::Believe {
@@ -2076,6 +2081,7 @@ fn a_fruitless_pursuit_of_a_target_out_of_the_senses_ignores_nothing() {
             target,
             began: acts(&world)[1],
             answer: Answer::Attack,
+            target_species: Species::Character,
         })
     );
 }
@@ -2116,6 +2122,7 @@ fn a_fruitless_pursuit_ignores_its_target_at_the_exit_value_of_the_alert_distanc
                         target,
                         began: Time::ZERO,
                         answer: Answer::Attack,
+                        target_species: Species::Character,
                     }),
                 },
                 Effect::Believe {
@@ -2189,6 +2196,7 @@ fn a_fruitless_pursuit_that_ignores_nothing_forms_its_intention_again_from_that_
                     target,
                     began: Time::ZERO,
                     answer: Answer::Attack,
+                    target_species: Species::Character,
                 }),
             },
             Effect::Believe {
@@ -2219,6 +2227,7 @@ fn a_fruitless_pursuit_that_ignores_nothing_forms_its_intention_again_from_that_
         target,
         began: Time::new(150),
         answer: Answer::Attack,
+        target_species: Species::Character,
     });
 
     wait_until(&mut world, |world| !acts(world).is_empty());

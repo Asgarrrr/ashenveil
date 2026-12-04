@@ -57,6 +57,7 @@ fn a_kept_intention_keeps_the_time_it_began() {
             target: character,
             began,
             answer: Answer::Attack,
+            target_species: Species::Character,
         })
     );
 }
@@ -161,6 +162,7 @@ fn a_creature_that_senses_its_target_again_keeps_its_intention_and_renews_its_be
                     target: character,
                     began: Time::ZERO,
                     answer: Answer::Attack,
+                    target_species: Species::Character,
                 }),
                 "seed {seed}: {seen:?}"
             );
@@ -214,6 +216,7 @@ fn a_creature_that_regards_its_own_species_as_a_threat_targets_another_of_it() {
                 target: other,
                 began: Time::ZERO,
                 answer: Answer::Attack,
+                target_species: Species::NeutralCreature,
             }),
             "seed {seed}"
         );
@@ -325,6 +328,7 @@ fn a_kept_warn_keeps_the_time_it_began() {
             target: character,
             began: Time::ZERO,
             answer: Answer::Warn,
+            target_species: Species::Character,
         })
     );
 }
@@ -371,6 +375,7 @@ fn a_new_target_turns_the_old_one_neutral_then_the_new_one_warning_or_hostile() 
             target: new,
             began: world.clock(),
             answer,
+            target_species: Species::Character,
         };
         let effects = written(world.store(), creature, Some(chosen));
 
@@ -418,6 +423,7 @@ fn a_pursuit_is_fruitless_past_the_give_up_time_from_the_later_of_its_start_and_
             target: EntityId::new(1),
             began: Time::new(began),
             answer: Answer::Attack,
+            target_species: Species::Character,
         };
         let own_state = OwnState::new(
             &parameters,

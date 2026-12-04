@@ -31,6 +31,7 @@ fn a_refused_choice_writes_no_intention() {
             target: character,
             began: world.clock(),
             answer: Answer::Attack,
+            target_species: Species::Character,
         }),
         ignored: Vec::new(),
     };

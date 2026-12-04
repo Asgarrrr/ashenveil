@@ -31,6 +31,9 @@ pub(crate) struct Intention {
     pub(crate) began: Time,
     /// C4: whether it is to warn its target or to attack it.
     pub(crate) answer: Answer,
+    /// C15, C31: the species of the target, from the sense that formed the
+    /// intention. The creature forgets a target it no longer senses by it.
+    pub(crate) target_species: Species,
 }
 
 /// C4, C25: how an intention answers a threat.
@@ -169,6 +172,7 @@ pub(crate) fn answer_a_threat(
             target,
             began: perception.time(),
             answer,
+            target_species: perception.species(target),
         },
     ))
 }
@@ -345,7 +349,9 @@ pub(crate) fn threats_within(
     let mut near = None;
     let mut threats = Vec::new();
     for entity in perception.entities() {
-        if entity == viewer || own_state.regard(perception.species(entity)) != Regard::Threat {
+        if entity == viewer
+            || own_state.regard(perception.species(entity), perception.time()) != Regard::Threat
+        {
             continue;
         }
         let tile = perception.position(entity);
