@@ -219,7 +219,7 @@ comparison. Split, the order at a choice with no intention would be about
 open. The estimate of the whole production diff is under 120 lines, in
 one file.
 
-### - [ ] S1 — The most urgent threat
+### - [x] S1 — The most urgent threat
 
 - Files: `crates/ash-sim/src/intention.rs`,
   `crates/ash-sim/src/intention/tests.rs`,
@@ -413,4 +413,79 @@ critical zone stay as C25 uses them, with no entry, as in spec 0005.
 
 ## Proposed amendments
 
-(empty)
+### S1 — 2026-12-04, with the slice report
+
+One `implementer` built the slice on one branch, with no stop: the
+signatures and the failing acceptance (`11c1885`), the seeds of a claim
+with two strikers (`0e3cd32`), the order at a choice (`03cbc63`) and the
+take (`dfab42a`). One unit test from the review (`61b4dad`) and nine from
+the mutation run (`d3d8ec6`, `addabfd`) follow. The main session reported
+items 1 to 3 and 10 to the human, who then said to merge, on 2026-12-04.
+Items 11 and 12 are for the human; they change no code.
+
+1. A sentence of the Context is wrong: "The zone key only changes a
+   result when the creature compares its target, read by the exit
+   values, with another threat." The zone key also decides at a choice
+   with no intention: a threat in the critical zone that did not strike
+   comes before a striker in the band (C27). The code follows the
+   design. The unit test
+   `with_no_intention_a_target_in_the_critical_zone_comes_before_a_striker_in_the_band`
+   pins it.
+2. Two acceptance lines do not hold on every seed of `ANY_SEEDS`: "both
+   strike", and the second half of "with no intention" (both strike, the
+   draw count is 1). Two hits leave the being hostile by nature none of
+   its 6 hit points, so on those seeds no choice is left to assert. Both
+   lines run on the 8 seeds where at least one of the two strikes
+   misses, found by `seeds_where`.
+3. Files: the four that the slice names, and
+   `crates/ash-sim/tests/keyed_draws.rs`. In
+   `a_creature_created_last_changes_no_draw_of_the_earlier_entities`
+   the first character struck the hostile creature at zero. Under the
+   new C27 the creature then picks the striker with no draw. The first
+   character now waits at zero, then strikes. The claim of the test
+   does not change.
+4. Names, which no spec line gave: `intention::taken` says whether a
+   more urgent threat takes the target, and `intention::struck` reads
+   the strike of a sensed entity. Neither is a glossary term.
+5. In `taken`, a target that the creature does not sense counts as one
+   that did not strike. The rule reads no contact for an entity out of
+   its senses (invariant of the slice). A striker sensed only by its
+   strike is sensed.
+6. `threat_urgency` holds 11 tests, one for each acceptance line.
+   `intention/tests.rs` gains 16 unit tests: the six that the slice
+   names, and the ten of items 7 and 8.
+7. An independent `reviewer` read the slice against this spec: approve
+   with fixes, no defect of the code. It ran seven edge scenarios, among
+   them the target that dies or is forgotten at the turn of a take,
+   three threats, and a striker that died before the creature's turn.
+   None failed. On `11c1885`, exactly the six lines that the slice names
+   fail by assertion. It found two gaps in the tests: the zone before
+   the strike at a choice with no intention, and the ignored entities
+   set aside in `taken`. A unit test pins that a striker in the band
+   leaves the intention toward a target in the critical zone unchanged,
+   its start included (`61b4dad`).
+8. An independent mutation run on `61b4dad`: 45 bugs injected, 32
+   killed, 13 survived. No survivor shows a defect of the code. Nine
+   unit tests follow. The main session ran the 13 survivors again on
+   `addabfd`: 12 turn a test red, and one is equivalent (item 9). No
+   species of C34 has both a band and a critical distance whose enter
+   and exit values differ, or both a band and a give-up. The tests of
+   those cases author a species: alert distance 6 / 8, critical
+   distance 1 / 2, give-up time 800.
+9. Equivalent mutant, recorded: `taken` without the filter that sets the
+   target aside. Compared with itself, the target is more urgent only
+   when it is the target of a warn and stands in the critical zone.
+   `warned` ends the warn at that turn too, and the creature chooses
+   again either way (C31, C32).
+10. Cost, recorded on issue #133: a turn of a creature that holds an
+    intention adds one walk of the map, bounded by the enter value of
+    its alert distance. Not measured.
+11. No play in the browser: no hosted world holds two threats (Context).
+    Bug injection by the main session on `addabfd`: with the strike
+    ranked before the zone, one unit test turns red.
+12. For the human, unchanged by the slice: reading 3 stays open, and the
+    two texts of C28 and C42 named under "Open readings for the human"
+    still wait for a wording in the design.
+13. S1 is delivered: `cb00ab3` (#149). Issue #134 is closed. Ticked on
+    2026-12-04, after the human said to merge. With S1, every slice of
+    this spec is delivered.
