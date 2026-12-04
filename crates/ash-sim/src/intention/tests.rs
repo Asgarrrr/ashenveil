@@ -1103,6 +1103,77 @@ fn a_bump_by_the_target_does_not_keep_it_from_a_striker_in_the_same_zone() {
     );
 }
 
+/// A species the game does not hold yet (C2): the being hostile by nature,
+/// with its give-up time, authored a band, an alert distance of 6 / 8 and a
+/// critical distance of 1 / 2.
+fn banded() -> Parameters {
+    Parameters {
+        alert_distance: Some(Distance::new(6, 8)),
+        critical_distance: Some(Distance::new(1, 2)),
+        ..Species::BeingHostileByNature.parameters()
+    }
+}
+
+/// C28, C33: an ignored entity is no candidate. The creature of `banded`
+/// on (13, 6) warns `a` on (16, 6), 3 moves away, and ignores `b` next to
+/// it, which did not strike. The warn toward `a` stays the same, its start
+/// included.
+#[test]
+fn an_ignored_entity_in_the_critical_zone_does_not_take_the_target_of_a_warn() {
+    let (world, creature, a, b) = acted_on_until_50(banded(), 13, (16, &[]), (14, &[]));
+
+    let (chosen, _) = chosen_at_50(&world, &banded(), creature, Some(warning(a)), &[b]);
+
+    assert_eq!(chosen, Some(warning(a)));
+}
+
+/// C24, C28: a threat other than the target counts in a zone by the enter
+/// values. The creature of `banded` on
+/// (13, 6) warns `a` on (16, 6), 3 moves away. `b` on (11, 6), 2 moves away
+/// and at the exit value of the critical distance, did not strike. It
+/// stands in the band and does not take the target: the warn toward `a`
+/// stays the same, its start included.
+#[test]
+fn a_threat_at_the_exit_value_of_the_critical_distance_does_not_take_the_target_of_a_warn() {
+    let (world, creature, a, _) = acted_on_until_50(banded(), 13, (16, &[]), (11, &[]));
+
+    let (chosen, _) = chosen_at_50(&world, &banded(), creature, Some(warning(a)), &[]);
+
+    assert_eq!(chosen, Some(warning(a)));
+}
+
+/// C24, C25, C27: with no intention, the creature reads the zones by the
+/// enter values. The creature of `banded` stands on (13, 6). Alone in its
+/// zones, `b` on (11, 6), 2 moves away, is warned, not attacked. With `a`
+/// there too, on (15, 6), 2 moves away, `b` that struck it and stepped back
+/// to (10, 6), 3 moves away, is warned: both stand in the band, and `b`
+/// struck.
+#[test]
+fn with_no_intention_a_threat_at_the_exit_value_of_the_critical_distance_stands_in_the_band() {
+    let (world, creature, _, b) = acted_on_until_50(banded(), 13, (22, &[]), (11, &[]));
+
+    let (chosen, _) = chosen_at_50(&world, &banded(), creature, None, &[]);
+
+    let answer = chosen.map(|intention| (intention.target, intention.answer));
+    assert_eq!(answer, Some((b, Answer::Warn)));
+
+    let west = Action::Move(Direction::West);
+    let (world, creature, _, b) = acted_on_until_50(
+        banded(),
+        13,
+        (15, &[]),
+        (11, &[STRIKE_AND_STEP_BACK.as_slice(), &[west]].concat()),
+    );
+    let perception = Perception::of(world.store(), creature);
+    assert_eq!(perception.position(b), TilePosition { x: 10, y: 6, z: 0 });
+    assert_eq!(perception.contact(b), Some(ContactKind::Strike));
+
+    let (chosen, _) = chosen_at_50(&world, &banded(), creature, None, &[]);
+
+    let answer = chosen.map(|intention| (intention.target, intention.answer));
+    assert_eq!(answer, Some((b, Answer::Warn)));
+}
+
 /// C24: "The critical distance is never the larger of the two." Read for
 /// both values: neither the enter value nor the exit value of the critical
 /// distance is above that of the alert distance. Checked on the parameters
