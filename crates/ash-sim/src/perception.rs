@@ -11,7 +11,7 @@ use crate::combat::Condition;
 use crate::death::Died;
 use crate::intention;
 use crate::map::Map;
-use crate::sense;
+use crate::sense::{self, ContactKind};
 use crate::species::Species;
 use crate::world::Store;
 
@@ -101,29 +101,55 @@ pub(crate) fn perceives(character: EntityId, change: &PerceivedChange) -> bool {
 /// What an entity, its viewer, perceives of the world: the only view a
 /// refusal reads (R10, F4). It shows no entity's speed, cost or next turn
 /// (R18). The viewer perceives the whole map and the time (C16), and every
-/// entity it senses (C14): where it stands and its species (C15), the
-/// disposition of a creature toward the viewer (A4, C5) and its condition
-/// (A10). A character senses every entity (C17, R16). A read of an entity
-/// the viewer does not sense crashes through `invariant!`.
+/// entity it senses (C14): its tile and its species (C15), the disposition
+/// of a creature toward the viewer (A4, C5) and its condition (A10). The
+/// tile is where the entity stands, or, for an entity sensed only by a past
+/// strike or bump, the tile it struck or bumped from (spec 0005, S7,
+/// amendment 3). A character senses every entity (C17, R16). A read of an
+/// entity the viewer does not sense crashes through `invariant!`.
 pub(crate) struct Perception<'w> {
     store: &'w Store,
     viewer: EntityId,
-    /// Every entity the viewer senses, itself included, in creation order,
-    /// with its tile.
-    sensed: Vec<(EntityId, TilePosition)>,
+    /// Every entity the viewer senses, itself included, in creation order.
+    sensed: Vec<Sensed>,
+}
+
+/// One entity a viewer senses, and the tile its senses give.
+struct Sensed {
+    entity: EntityId,
+    tile: TilePosition,
+    /// Spec 0005, S7, amendment 3: only a strike or a bump gives it, on the
+    /// tile it struck or bumped from. It may stand elsewhere now, so no
+    /// attack is offered on that tile on its account.
+    by_a_past_contact: bool,
 }
 
 impl<'w> Perception<'w> {
     /// What `viewer` perceives of `store`, through its senses (ADR 0008,
     /// clause 3, C14). Each other entity is sensed once, here: a turn draws
-    /// at most one line of sight to it.
+    /// at most one line of sight to it. Sight or an adjacent tile gives the
+    /// tile where an entity stands. Else a strike or a bump since the last
+    /// turn of the viewer gives the tile it came from (spec 0005, S7,
+    /// amendment 3). An entity no longer embodied gives nothing (C15).
     pub(crate) fn of(store: &'w Store, viewer: EntityId) -> Self {
         let (from, sight) = (store.position(viewer), store.sight(viewer));
+        let contacts = store.contacts(viewer);
         let sensed = store
             .entities()
-            .map(|entity| (entity, store.position(entity)))
-            .filter(|&(entity, to)| {
-                entity == viewer || sense::senses_across(store.map(), sight, from, to)
+            .filter_map(|entity| {
+                let to = store.position(entity);
+                if entity == viewer || sense::senses_across(store.map(), sight, from, to) {
+                    return Some(Sensed {
+                        entity,
+                        tile: to,
+                        by_a_past_contact: false,
+                    });
+                }
+                sense::contact_tile(contacts, entity).map(|tile| Sensed {
+                    entity,
+                    tile,
+                    by_a_past_contact: true,
+                })
             })
             .collect();
         Self {
@@ -146,7 +172,7 @@ impl<'w> Perception<'w> {
     /// Every entity the viewer senses, itself included, in creation order
     /// (C14, R16).
     pub(crate) fn entities(&self) -> impl Iterator<Item = EntityId> + '_ {
-        self.sensed.iter().map(|&(entity, _)| entity)
+        self.sensed.iter().map(|sensed| sensed.entity)
     }
 
     /// Whether the viewer senses `entity` (C14). A dead entity is not
@@ -157,9 +183,9 @@ impl<'w> Perception<'w> {
 
     /// `entity` and its tile, which the viewer must sense: no choice reads
     /// the true state of an entity it does not sense (spec 0005, S5).
-    fn sensed(&self, entity: EntityId) -> (EntityId, TilePosition) {
-        match self.sensed.iter().find(|&&(sensed, _)| sensed == entity) {
-            Some(&sensed) => sensed,
+    fn sensed(&self, entity: EntityId) -> &Sensed {
+        match self.sensed.iter().find(|sensed| sensed.entity == entity) {
+            Some(sensed) => sensed,
             None => ash_core::invariant!("{:?} does not sense {entity:?}", self.viewer),
         }
     }
@@ -169,28 +195,45 @@ impl<'w> Perception<'w> {
         self.store.map()
     }
 
-    /// Where `entity`, which the viewer senses, stands (C15, R16).
+    /// The tile of `entity`, which the viewer senses (C15, R16): where it
+    /// stands, or, for an entity sensed only by a past strike or bump, the
+    /// tile it struck or bumped from, as it stood then. Such an entity may
+    /// stand elsewhere now (spec 0005, S7, amendment 3).
     pub(crate) fn position(&self, entity: EntityId) -> TilePosition {
-        self.sensed(entity).1
+        self.sensed(entity).tile
     }
 
-    /// The entity the viewer senses at `position`, if any (C14, R16).
+    /// The entity the viewer senses standing at `position`, if any (C14,
+    /// R16). An entity sensed only by a past strike or bump is held on the
+    /// tile it came from, not standing there (spec 0005, S7, amendment 3).
     pub(crate) fn occupant(&self, position: TilePosition) -> Option<EntityId> {
         self.sensed
             .iter()
-            .find(|&&(_, tile)| tile == position)
-            .map(|&(entity, _)| entity)
+            .find(|sensed| sensed.tile == position && !sensed.by_a_past_contact)
+            .map(|sensed| sensed.entity)
+    }
+
+    /// C14, C33: whether `entity` struck or bumped the viewer since the
+    /// last turn of the viewer, and which. A strike outweighs a bump.
+    pub(crate) fn contact(&self, entity: EntityId) -> Option<ContactKind> {
+        sense::contact_kind(self.store.contacts(self.viewer), self.sensed(entity).entity)
     }
 
     /// The species of `entity`, which the viewer senses (C15, R16).
     pub(crate) fn species(&self, entity: EntityId) -> Species {
-        self.store.species(self.sensed(entity).0)
+        self.store.species(self.sensed(entity).entity)
     }
 
     /// The disposition of `entity` toward the viewer when it is a creature
     /// (A4, C5): warning or hostile when its intention targets the viewer,
     /// neutral otherwise. `None` for a character: it forms no intention
     /// (C37).
+    ///
+    /// For an entity sensed only by a past strike or bump, it reads the
+    /// intention that entity holds now, not one the contact gave. No rule
+    /// reads it for a creature today, and a creature rule must not: the
+    /// creature would act on the true state of an entity out of its senses
+    /// (pillar 2, C19).
     pub(crate) fn disposition(&self, entity: EntityId) -> Option<Disposition> {
         if self.species(entity) == Species::Character {
             return None;
@@ -201,8 +244,14 @@ impl<'w> Perception<'w> {
 
     /// The condition of `entity` (A10, R16): a kind, never its hit points
     /// (R18).
+    ///
+    /// For an entity sensed only by a past strike or bump, it reads the
+    /// condition that entity is in now, not one the contact gave. No rule
+    /// reads it for a creature today, and a creature rule must not: the
+    /// creature would act on the true state of an entity out of its senses
+    /// (pillar 2, C19).
     pub(crate) fn condition(&self, entity: EntityId) -> Condition {
-        self.store.health(self.sensed(entity).0).condition()
+        self.store.health(self.sensed(entity).entity).condition()
     }
 }
 

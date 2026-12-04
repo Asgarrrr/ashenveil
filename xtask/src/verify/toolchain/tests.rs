@@ -220,7 +220,8 @@ fn a_rule_receives_the_store_and_no_world() {
              let perception = crate::perception::Perception::of(world, actor);\n    \
              let choice = crate::controller::Choice {\n        \
                  action: crate::action::Action::Wait,\n        \
-                 intention: None,\n    \
+                 intention: None,\n        \
+                 ignored: Vec::new(),\n    \
              };\n    \
              let mut draws = world.draws_of(actor);\n    \
              let _ = crate::action::resolve(world, &perception, actor, choice, &mut draws);\n    \

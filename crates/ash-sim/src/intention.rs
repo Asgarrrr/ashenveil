@@ -1,6 +1,7 @@
 //! Intention: what a creature is set on from turn to turn (C4), and the
 //! rule of the band and the critical zone that forms it, keeps it and ends
-//! it (C24 to C28, C30 to C32).
+//! it (C24 to C28, C30 to C32), with the give-up and the ignored entities
+//! (C33).
 
 use alloc::vec::Vec;
 
@@ -11,12 +12,12 @@ use ash_core::time::Time;
 
 use crate::action::{Action, Offer};
 use crate::belief::Belief;
-use crate::controller::Choice;
 use crate::drive::{self, Drive};
 use crate::effect::Effect;
 use crate::own_state::OwnState;
 use crate::perception::{ChangeKind, Disposition, PerceivedChange, Perception};
 use crate::regard::Regard;
+use crate::sense::ContactKind;
 use crate::species::Species;
 use crate::world::{Draws, Store};
 
@@ -78,21 +79,26 @@ impl Distance {
     }
 }
 
-/// C18 to C20, C25 to C28, C30 to C32: the turn of the drive that answers
-/// a threat. A held intention ends when its target died within the senses
-/// of the creature, or as `pursued` or `warned` says; the creature then
-/// chooses again, by the enter values. A sensed threat at the
-/// enter value of the alert distance or less sets an intention toward the
-/// nearest, among equals picked by a draw for the purpose target: to attack
-/// it in the critical zone, to warn it in the band. `None` with no
-/// intention: the drive is not active. An entity with no alert distance or
-/// no critical distance never forms one (C37).
+/// C18 to C20, C25 to C28, C30 to C33: the turn of the drive that answers
+/// a threat, with the action and the intention it chooses. A held
+/// intention ends when its target died within the senses of the creature;
+/// else, for an intention to attack, when its pursuit is fruitless; else as
+/// `pursued` or `warned` says. At a fruitless pursuit the creature adds its
+/// target to `ignored`, unless an end of the ignoring holds at this turn
+/// (C33). The creature then chooses again, by the enter values. A sensed
+/// threat at the enter value of the alert distance or less, and not in
+/// `ignored`, sets an intention toward the nearest, among equals picked by
+/// a draw for the purpose target: to attack it in the critical zone, to
+/// warn it in the band. `None` with no intention: the drive is not active.
+/// An entity with no alert distance or no critical distance never forms one
+/// (C37).
 pub(crate) fn answer_a_threat(
     perception: &Perception<'_>,
     own_state: &OwnState<'_>,
+    ignored: &mut Vec<EntityId>,
     draws: &mut Draws,
     offers: &[Offer],
-) -> Option<Choice> {
+) -> Option<(Action, Intention)> {
     let (Some(alert), Some(critical)) = (own_state.alert_distance(), own_state.critical_distance())
     else {
         return None;
@@ -103,6 +109,20 @@ pub(crate) fn answer_a_threat(
             ash_core::invariant!("{viewer:?} holds an intention with no belief or no patience")
         };
         if belief.target_died {
+            return None;
+        }
+        // Spec 0005, S7, amendment 10: a target the creature could strike at
+        // this turn does not save a fruitless pursuit, so the check comes
+        // before the pursuit and its draws.
+        if intention.answer == Answer::Attack && fruitless(own_state, intention, perception.time())
+        {
+            // C33: an end of the ignoring can hold at this turn.
+            // `still_ignored` ran before this rule, so check it here: else a
+            // target that struck the creature, or left its senses, would miss
+            // the new choice (C32).
+            if ignoring_holds(perception, &mut None, intention.target, alert.exit) {
+                ignored.push(intention.target);
+            }
             return None;
         }
         let action = match intention.answer {
@@ -125,15 +145,12 @@ pub(crate) fn answer_a_threat(
                 critical.enter,
             ),
         }?;
-        Some(Choice {
-            action,
-            intention: Some(intention),
-        })
+        Some((action, intention))
     });
     if kept.is_some() {
         return kept;
     }
-    let (target, moves) = nearest_threat(perception, own_state, draws, alert.enter)?;
+    let (target, moves) = nearest_threat(perception, own_state, ignored, draws, alert.enter)?;
     let (action, answer) = if moves <= critical.enter {
         let Some(action) = act_on(perception, draws, offers, target, critical.enter) else {
             ash_core::invariant!("{viewer:?} chose {target:?} outside its critical zone")
@@ -145,15 +162,80 @@ pub(crate) fn answer_a_threat(
         };
         (action, Answer::Warn)
     };
-    Some(Choice {
+    Some((
         action,
-        intention: Some(Intention {
+        Intention {
             drive: Drive::AnswerAThreat,
             target,
             began: perception.time(),
             answer,
-        }),
-    })
+        },
+    ))
+}
+
+/// C33, spec 0005, S7, amendments 8 and 9: whether the pursuit of
+/// `intention` is fruitless at `now`: more than the give-up time has passed
+/// since the later of the time it began and the last attack of the
+/// creature, whatever its target. Never for an entity with no give-up time
+/// (C34, C37).
+fn fruitless(own_state: &OwnState<'_>, intention: Intention, now: Time) -> bool {
+    let Some(give_up_time) = own_state.give_up_time() else {
+        return false;
+    };
+    let since = own_state
+        .last_attack()
+        .map_or(intention.began, |last_attack| {
+            last_attack.max(intention.began)
+        });
+    now.units()
+        .checked_sub(since.units())
+        .is_some_and(|passed| passed > give_up_time)
+}
+
+/// C33, spec 0005, S7, amendment 12: the entities the viewer still ignores
+/// at its turn, before the rule of the intention, in the order it began to
+/// ignore them. The ignoring of an entity ends when the viewer does not
+/// sense it at the exit value of its alert distance or less, or when it
+/// struck the viewer since its last turn; a bump does not count. An entity
+/// that died is no longer sensed, so its ignoring ends at the next turn.
+pub(crate) fn still_ignored(
+    perception: &Perception<'_>,
+    own_state: &OwnState<'_>,
+) -> Vec<EntityId> {
+    let ignored = own_state.ignored();
+    let Some(alert) = own_state.alert_distance() else {
+        // Only the give-up writes an ignored entity, and only an entity with
+        // an alert distance pursues (C37).
+        return ignored.to_vec();
+    };
+    let mut near = None;
+    ignored
+        .iter()
+        .copied()
+        .filter(|&entity| ignoring_holds(perception, &mut near, entity, alert.exit))
+        .collect()
+}
+
+/// C33: whether no end of the ignoring of `entity` holds at this turn of
+/// the viewer: it senses `entity` at `exit` moves or fewer, the exit value
+/// of its alert distance, and `entity` did not strike it since its last
+/// turn; a bump does not count. `near` as `moves_within` keeps it.
+fn ignoring_holds(
+    perception: &Perception<'_>,
+    near: &mut Option<Vec<(TilePosition, u32)>>,
+    entity: EntityId,
+    exit: u32,
+) -> bool {
+    perception.perceives(entity)
+        && perception.contact(entity) != Some(ContactKind::Strike)
+        && moves_within(
+            perception,
+            near,
+            perception.position(perception.viewer()),
+            perception.position(entity),
+            exit,
+        )
+        .is_some()
 }
 
 /// C18 to C20, C23, C31: the act of the viewer on its held `intention` to
@@ -227,16 +309,21 @@ fn warn_at(offers: &[Offer], target: EntityId) -> Option<Action> {
         .find(|&action| action == Action::Warn(target))
 }
 
-/// C25, C27: the sensed threat nearest to the viewer at `enter` moves or
-/// fewer, with its count of moves; among equals a draw for the purpose
-/// target picks. `None` with no threat that near.
+/// C25, C27, C33: the sensed threat nearest to the viewer at `enter` moves
+/// or fewer, with its count of moves; among equals a draw for the purpose
+/// target picks. An entity in `ignored` is no candidate. `None` with no
+/// threat that near.
 fn nearest_threat(
     perception: &Perception<'_>,
     own_state: &OwnState<'_>,
+    ignored: &[EntityId],
     draws: &mut Draws,
     enter: u32,
 ) -> Option<(EntityId, u32)> {
-    let threats = threats_within(perception, own_state, enter);
+    // Spec 0005, S7, amendment 13: `threats_within` also serves the offer of
+    // a warn, which reads no ignored entity, so only this search drops them.
+    let mut threats = threats_within(perception, own_state, enter);
+    threats.retain(|(threat, _)| !ignored.contains(threat));
     let nearest = threats.iter().map(|&(_, moves)| moves).min();
     let nearest = threats
         .iter()
@@ -254,9 +341,6 @@ pub(crate) fn threats_within(
     most: u32,
 ) -> Vec<(EntityId, u32)> {
     let viewer = perception.viewer();
-    // C23: a distance counts the moves from the creature's own tile. The
-    // walk stops at `most` moves, and waits for the first threat that
-    // `floor` does not rule out: most turns need none.
     let from = perception.position(viewer);
     let mut near = None;
     let mut threats = Vec::new();
@@ -265,14 +349,28 @@ pub(crate) fn threats_within(
             continue;
         }
         let tile = perception.position(entity);
-        let moves = (floor(from, tile) <= most)
-            .then(|| near.get_or_insert_with(|| perception.map().moves_within(from, most)))
-            .and_then(|near| moves_to(near, tile));
-        if let Some(moves) = moves {
+        if let Some(moves) = moves_within(perception, &mut near, from, tile, most) {
             threats.push((entity, moves));
         }
     }
     threats
+}
+
+/// C23: the count of moves from `from`, the viewer's own tile, to `tile`,
+/// when it is `most` or fewer. `near` keeps the walk of the map from
+/// `from`, which stops at `most` moves, across the calls of one turn. The
+/// walk waits for the first tile that `floor` does not rule out: most turns
+/// need none.
+fn moves_within(
+    perception: &Perception<'_>,
+    near: &mut Option<Vec<(TilePosition, u32)>>,
+    from: TilePosition,
+    tile: TilePosition,
+    most: u32,
+) -> Option<u32> {
+    (floor(from, tile) <= most)
+        .then(|| near.get_or_insert_with(|| perception.map().moves_within(from, most)))
+        .and_then(|near| moves_to(near, tile))
 }
 
 /// A floor on the count of moves from `from` to `to`: a move changes each
@@ -358,9 +456,23 @@ fn step_toward(
     }
 }
 
+/// C33, ADR 0007, clause 3: the write of the entities that `entity`
+/// ignores after its turn, the whole set `chosen`, first among the effects
+/// of its choice. Nothing when the set does not change.
+pub(crate) fn ignoring_written(
+    store: &Store,
+    entity: EntityId,
+    chosen: Vec<EntityId>,
+) -> Option<Effect> {
+    (store.own_state(entity).ignored() != chosen.as_slice()).then_some(Effect::Ignore {
+        entity,
+        ignored: chosen,
+    })
+}
+
 /// C5, C6, ADR 0007, clause 3: the write of the intention `chosen` by
-/// `entity` at its turn, first among the effects of its choice, then the
-/// changes of disposition it causes, in order: toward the character it
+/// `entity` at its turn, right after the ignored entities, then the changes
+/// of disposition it causes, in order: toward the character it
 /// targeted, then toward the one it targets now. A character whose
 /// disposition stays the same perceives no change: the same target with a
 /// new answer changes once. Nothing when the intention does not change. A

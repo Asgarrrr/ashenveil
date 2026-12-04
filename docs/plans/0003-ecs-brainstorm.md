@@ -199,6 +199,14 @@ writes it (C39, ADR 0007, clause 3). The disposition, now neutral,
 warning or hostile, stays derivable from the intention (C5). The alert
 distance is a parameter (C24).
 
+2026-12-04, spec 0005 S7: the ignored entities and the time of the last
+attack of each entity are saved, in the stores (C33). Only the choice of
+the entity writes the ignored entities (ADR 0007, clause 3); only the
+rules write the time of the last attack (C39, clause 5). The contacts
+of each entity are saved, in the stores: the entity, its tile and the
+kind, strike or bump (C14). They are perception, never own state (C40).
+The give-up time is a parameter (C34).
+
 - A test restores a world while it awaits a controller. The next offers
   and the order of perceived changes must match the original run (R19).
 - A new field must be classified before it merges. Any in-flight exchange

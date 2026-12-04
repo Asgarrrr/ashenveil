@@ -32,6 +32,7 @@ fn a_refused_choice_writes_no_intention() {
             began: world.clock(),
             answer: Answer::Attack,
         }),
+        ignored: Vec::new(),
     };
 
     let resolved = resolve(
@@ -65,6 +66,7 @@ fn an_entity_out_of_its_turn_crashes() {
         Choice {
             action: Action::Wait,
             intention: None,
+            ignored: Vec::new(),
         },
         &mut Draws::of_unit_test(0, other),
     );

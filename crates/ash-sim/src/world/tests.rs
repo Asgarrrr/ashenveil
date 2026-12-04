@@ -679,6 +679,7 @@ fn every_offer_costs_the_time_its_submission_charges() {
                 let choice = Choice {
                     action: offer.action,
                     intention: None,
+                    ignored: Vec::new(),
                 };
                 // A handle of its own per offer, never installed: the
                 // preview consumes no draw of the world.
@@ -721,8 +722,9 @@ fn every_offer_costs_the_time_its_submission_charges() {
 }
 
 /// The move of `mover` toward `direction` into `target`, resolved on the
-/// turn of `mover` at time zero: a bump that draws nothing and costs 50,
-/// 100 divided by the speed of 2 of the mover (R6).
+/// turn of `mover` at time zero: a bump that draws nothing, costs 50, 100
+/// divided by the speed of 2 of the mover (R6), and writes nothing but the
+/// contact that `target` senses (C14).
 fn assert_bump(mut world: World, mover: EntityId, direction: Direction, target: EntityId) {
     // The character's turn ends, so the mover's comes at zero.
     world.apply(Effects {
@@ -743,6 +745,7 @@ fn assert_bump(mut world: World, mover: EntityId, direction: Direction, target: 
         Choice {
             action: Action::Move(direction),
             intention: None,
+            ignored: Vec::new(),
         },
         &mut draws,
     ) else {
@@ -757,13 +760,29 @@ fn assert_bump(mut world: World, mover: EntityId, direction: Direction, target: 
     );
     let mut changes = Vec::new();
     let mut ends = Vec::new();
+    let mut contacts = Vec::new();
     for effect in effects {
         match effect {
             Effect::Perceive(change) => changes.push(change),
             Effect::EndTurn { due } => ends.push(due),
+            Effect::Contact { entity, contact } => contacts.push((entity, contact)),
             _ => panic!("{controller:?}: an effect besides the bump"),
         }
     }
+    // C14: a bump writes nothing but the contact, from the tile of the
+    // mover.
+    assert_eq!(
+        contacts,
+        [(
+            target,
+            sense::Contact {
+                entity: mover,
+                tile: world.store().position(mover),
+                kind: sense::ContactKind::Bump,
+            }
+        )],
+        "{controller:?}"
+    );
     assert_eq!(
         changes,
         [PerceivedChange {
@@ -1720,4 +1739,682 @@ fn two_worlds_that_differ_by_one_belief_differ() {
     });
 
     assert_ne!(believing, world);
+}
+
+/// F6, spec 0005 S7, amendment 14: the ignored entities, the time of the
+/// last attack and the contacts are saved world state. Two worlds that
+/// differ by one of them alone differ.
+#[test]
+fn two_worlds_that_differ_by_one_ignored_entity_one_time_of_the_last_attack_or_one_contact_differ()
+{
+    let mut world = World::new(0, Speed::new(1));
+    let character = world.awaited();
+    let creature = world.create_entity(
+        Species::BeingHostileByNature.parameters(),
+        TilePosition { x: 20, y: 6, z: 0 },
+        Controller::Simulation,
+    );
+    let edits = [
+        (
+            "ignored entity",
+            Effect::Ignore {
+                entity: creature,
+                ignored: alloc::vec![character],
+            },
+        ),
+        (
+            "time of the last attack",
+            Effect::LastAttack {
+                entity: creature,
+                time: world.clock(),
+            },
+        ),
+        (
+            "contact",
+            Effect::Contact {
+                entity: creature,
+                contact: sense::Contact {
+                    entity: character,
+                    tile: CHARACTER_START,
+                    kind: sense::ContactKind::Bump,
+                },
+            },
+        ),
+    ];
+    for (field, edit) in edits {
+        let mut edited = world.clone();
+        edited.apply(Effects {
+            in_order: alloc::vec![edit],
+            draws: None,
+        });
+        assert_ne!(edited, world, "the world compares no {field}");
+    }
+}
+
+/// C33, C34, C37, spec 0005 S7, amendment 5: the being hostile by nature
+/// has a give-up time of 800; the neutral creature and a character have
+/// none. An individual can deviate (C2).
+#[test]
+fn each_species_gives_its_creations_the_give_up_time_of_c34() {
+    let mut world = World::new(0, Speed::new(1));
+    let parameters = [
+        Species::Character.parameters(),
+        Species::BeingHostileByNature.parameters(),
+        Species::NeutralCreature.parameters(),
+        Species::BeingHostileByNature
+            .parameters()
+            .with_give_up_time(2000),
+    ];
+    let held: Vec<Option<u64>> = (2..)
+        .zip(parameters)
+        .map(|(x, parameters)| {
+            let tile = TilePosition { x, y: 1, z: 0 };
+            let entity = world.create_entity(parameters, tile, Controller::Simulation);
+            world.store().own_state(entity).give_up_time()
+        })
+        .collect();
+    assert_eq!(held, [None, Some(800), None, Some(2000)]);
+}
+
+/// C14, spec 0005 S7, amendments 3, 6 and 7: an entity senses the entity
+/// that struck or bumped it since its last turn, on the tile it struck or
+/// bumped from, and tells a strike from a bump. No attack is offered on
+/// that tile on its account. The turn of another entity leaves the
+/// contact; the end of the next turn of its holder clears it.
+///
+/// The holder, a neutral creature with a sight reach of 0 under a player's
+/// controller, stands east of the first character. A second character
+/// takes its turn between the strike or the bump and the holder's turn.
+#[test]
+fn a_contact_lasts_until_the_end_of_the_next_turn_of_its_holder_and_tells_a_strike_from_a_bump() {
+    let at = |x, y| TilePosition { x, y, z: 0 };
+    let made = [
+        (Action::Attack(Direction::East), sense::ContactKind::Strike),
+        (Action::Move(Direction::East), sense::ContactKind::Bump),
+    ];
+    for (action, kind) in made {
+        let mut world = World::new(0, Speed::new(1));
+        let toucher = world.awaited();
+        let other = world.create_entity(
+            Species::Character.parameters(),
+            at(20, 6),
+            Controller::Player,
+        );
+        let holder = world.create_entity(
+            Species::NeutralCreature.parameters().with_sight_reach(0),
+            at(2, 1),
+            Controller::Player,
+        );
+        assert_eq!(world.submit(action), Ok(()), "{kind:?}");
+        // The toucher leaves, out of the sight of the holder and off every
+        // tile next to it.
+        world.apply(Effects {
+            in_order: alloc::vec![Effect::Place {
+                entity: toucher,
+                position: at(4, 1),
+            }],
+            draws: None,
+        });
+        let sensed = |world: &World| {
+            let perception = Perception::of(world.store(), holder);
+            perception.perceives(toucher).then(|| {
+                (
+                    perception.position(toucher),
+                    perception.occupant(CHARACTER_START),
+                    perception.contact(toucher),
+                )
+            })
+        };
+        let by_contact = Some((CHARACTER_START, None, Some(kind)));
+        assert_eq!(sensed(&world), by_contact, "{kind:?}");
+
+        assert_eq!(world.awaited(), other, "{kind:?}");
+        assert_eq!(world.submit(Action::Wait), Ok(()), "{kind:?}");
+        assert_eq!(sensed(&world), by_contact, "{kind:?}");
+        assert!(
+            !world
+                .offers_of(holder)
+                .iter()
+                .any(|offer| matches!(offer.action, Action::Attack(_))),
+            "{kind:?}: an attack is offered on the tile of the contact"
+        );
+
+        assert_eq!(world.awaited(), holder, "{kind:?}");
+        assert_eq!(world.submit(Action::Wait), Ok(()), "{kind:?}");
+        assert_eq!(sensed(&world), None, "{kind:?}");
+    }
+}
+
+/// C15, C31, pillar 2, spec 0005 S7, amendment 3: a strike since its last
+/// turn holds the striker on the tile it struck from, and gives no death.
+/// The being hostile by nature, with a sight reach of 0 on (12, 6), targets
+/// the character, which struck it from (13, 6). On (15, 6), 2 moves away,
+/// the death of the character marks no belief: it dies out of the senses of
+/// the creature, which loses it by its patience. On (13, 6), next to the
+/// creature, the same death marks it.
+#[test]
+fn a_target_that_struck_the_creature_and_dies_out_of_its_senses_marks_no_belief() {
+    let at = |x| TilePosition { x, y: 6, z: 0 };
+    for (stands, marked) in [(at(15), false), (at(13), true)] {
+        let mut world = World::new(0, Speed::new(1));
+        let target =
+            world.create_entity(Species::Character.parameters(), stands, Controller::Player);
+        let creature = world.create_entity(
+            Species::BeingHostileByNature
+                .parameters()
+                .with_sight_reach(0),
+            at(12),
+            Controller::Simulation,
+        );
+        let now = world.clock();
+        world.apply(Effects {
+            in_order: alloc::vec![
+                Effect::Intend {
+                    entity: creature,
+                    intention: Some(Intention {
+                        drive: Drive::AnswerAThreat,
+                        target,
+                        began: now,
+                        answer: Answer::Attack,
+                    }),
+                },
+                Effect::Believe {
+                    entity: creature,
+                    belief: Some(crate::belief::Belief {
+                        tile: at(13),
+                        time: now,
+                        target_died: false,
+                    }),
+                },
+                Effect::Contact {
+                    entity: creature,
+                    contact: sense::Contact {
+                        entity: target,
+                        tile: at(13),
+                        kind: sense::ContactKind::Strike,
+                    },
+                },
+            ],
+            draws: None,
+        });
+
+        let died = crate::belief::died(world.store(), target);
+
+        assert_eq!(!died.is_empty(), marked, "{stands:?}");
+    }
+}
+
+/// C14, C33, spec 0005 S7, amendment 3: an entity that struck and bumped
+/// the holder since its last turn, in either order, struck it, and its
+/// senses give the tile of the last contact. The holder, a neutral creature
+/// with a sight reach of 0 on (2, 1), senses the toucher on (5, 1) only by
+/// these contacts, from (3, 1) then from (3, 2).
+#[test]
+fn of_several_contacts_by_one_entity_a_strike_outweighs_a_bump_and_the_last_gives_the_tile() {
+    let at = |x, y| TilePosition { x, y, z: 0 };
+    let orders = [
+        [sense::ContactKind::Strike, sense::ContactKind::Bump],
+        [sense::ContactKind::Bump, sense::ContactKind::Strike],
+    ];
+    for kinds in orders {
+        let mut world = World::new(0, Speed::new(1));
+        let toucher = world.create_entity(
+            Species::Character.parameters(),
+            at(5, 1),
+            Controller::Player,
+        );
+        let holder = world.create_entity(
+            Species::NeutralCreature.parameters().with_sight_reach(0),
+            at(2, 1),
+            Controller::Player,
+        );
+        world.apply(Effects {
+            in_order: [at(3, 1), at(3, 2)]
+                .into_iter()
+                .zip(kinds)
+                .map(|(tile, kind)| Effect::Contact {
+                    entity: holder,
+                    contact: sense::Contact {
+                        entity: toucher,
+                        tile,
+                        kind,
+                    },
+                })
+                .collect(),
+            draws: None,
+        });
+
+        let perception = Perception::of(world.store(), holder);
+
+        assert_eq!(
+            (perception.contact(toucher), perception.position(toucher)),
+            (Some(sense::ContactKind::Strike), at(3, 2)),
+            "{kinds:?}"
+        );
+    }
+}
+
+/// C31 to C33: a fruitless pursuit of a target the creature does not sense
+/// ends the intention and ignores nothing: one end of the ignoring already
+/// holds. The being hostile by nature, with an authored give-up time of 40,
+/// joins at 50 on (12, 6) with an intention to attack begun at 0 toward the
+/// character on (22, 6), 10 moves away, out of its sight. Its belief puts
+/// the character on (18, 6), 6 moves away, within the exit value 8 of its
+/// critical distance and its patience: only the give-up ends the intention.
+/// Before its next turn the character stands 3 moves east of it: it pursues
+/// it again.
+#[test]
+fn a_fruitless_pursuit_of_a_target_out_of_the_senses_ignores_nothing() {
+    let at = |x, y| TilePosition { x, y, z: 0 };
+    let mut world = World::new(0, Speed::new(1));
+    let target = world.create_entity(
+        Species::Character.parameters(),
+        at(22, 6),
+        Controller::Player,
+    );
+    for _ in 0..2 {
+        assert_eq!(world.submit(Action::Wait), Ok(()));
+    }
+    assert_eq!(world.clock(), Time::new(50));
+    let creature = world.create_entity(
+        Species::BeingHostileByNature
+            .parameters()
+            .with_give_up_time(40),
+        at(12, 6),
+        Controller::Simulation,
+    );
+    world.apply(Effects {
+        in_order: alloc::vec![
+            Effect::Intend {
+                entity: creature,
+                intention: Some(Intention {
+                    drive: Drive::AnswerAThreat,
+                    target,
+                    began: Time::ZERO,
+                    answer: Answer::Attack,
+                }),
+            },
+            Effect::Believe {
+                entity: creature,
+                belief: Some(crate::belief::Belief {
+                    tile: at(18, 6),
+                    time: Time::ZERO,
+                    target_died: false,
+                }),
+            },
+        ],
+        draws: None,
+    });
+    let acts = |world: &World| {
+        world
+            .perceived_changes()
+            .iter()
+            .filter(|change| change.entity == creature)
+            .filter(|change| matches!(change.kind, ChangeKind::Act(_)))
+            .map(|change| change.time)
+            .collect::<Vec<_>>()
+    };
+    wait_until(&mut world, |world| !acts(world).is_empty());
+    assert_eq!(acts(&world), [Time::new(50)]);
+    let gave_up = world.store().own_state(creature);
+    assert_eq!((gave_up.intention(), gave_up.ignored()), (None, &[][..]));
+
+    let near = world.position(creature);
+    world.apply(Effects {
+        in_order: alloc::vec![Effect::Place {
+            entity: target,
+            position: at(near.x + 3, near.y),
+        }],
+        draws: None,
+    });
+    wait_until(&mut world, |world| acts(world).len() >= 2);
+
+    assert_eq!(
+        world.store().own_state(creature).intention(),
+        Some(Intention {
+            drive: Drive::AnswerAThreat,
+            target,
+            began: acts(&world)[1],
+            answer: Answer::Attack,
+        })
+    );
+}
+
+/// C33: a fruitless pursuit ignores its target only when the creature
+/// senses it at the exit value of its alert distance or less, not at its
+/// enter value. The being hostile by nature, with an authored give-up time
+/// of 40 and a sight reach of 20 (C2), joins at 50 on (12, 6) with an
+/// intention to attack begun at 0 and a belief on the tile of the
+/// character. On (20, 6), 8 moves away, the exit value, it ignores the
+/// character; on (21, 6), 9 moves away, it ignores nothing. Both stand
+/// beyond the enter value 6, so the new choice forms no intention (C32).
+#[test]
+fn a_fruitless_pursuit_ignores_its_target_at_the_exit_value_of_the_alert_distance_not_beyond() {
+    let at = |x| TilePosition { x, y: 6, z: 0 };
+    for (x, ignored) in [(20, true), (21, false)] {
+        let mut world = World::new(0, Speed::new(1));
+        let target =
+            world.create_entity(Species::Character.parameters(), at(x), Controller::Player);
+        for _ in 0..2 {
+            assert_eq!(world.submit(Action::Wait), Ok(()));
+        }
+        assert_eq!(world.clock(), Time::new(50));
+        let creature = world.create_entity(
+            Species::BeingHostileByNature
+                .parameters()
+                .with_give_up_time(40)
+                .with_sight_reach(20),
+            at(12),
+            Controller::Simulation,
+        );
+        world.apply(Effects {
+            in_order: alloc::vec![
+                Effect::Intend {
+                    entity: creature,
+                    intention: Some(Intention {
+                        drive: Drive::AnswerAThreat,
+                        target,
+                        began: Time::ZERO,
+                        answer: Answer::Attack,
+                    }),
+                },
+                Effect::Believe {
+                    entity: creature,
+                    belief: Some(crate::belief::Belief {
+                        tile: at(x),
+                        time: Time::ZERO,
+                        target_died: false,
+                    }),
+                },
+            ],
+            draws: None,
+        });
+
+        wait_until(&mut world, |world| {
+            world.perceived_changes().iter().any(|change| {
+                change.entity == creature && matches!(change.kind, ChangeKind::Act(_))
+            })
+        });
+
+        let gave_up = world.store().own_state(creature);
+        assert_eq!(gave_up.intention(), None, "{x}");
+        assert_eq!(gave_up.ignored().contains(&target), ignored, "{x}");
+    }
+}
+
+/// C32, C33: a fruitless pursuit that ignores nothing chooses again at that
+/// turn, and an intention it forms again toward the same target begins at
+/// that turn. The being hostile by nature, with an authored give-up time of
+/// 100, joins at 150 on (12, 6) with an intention to attack begun at 0
+/// toward the character on (13, 6). At 150 the character strikes it, an end
+/// of the ignoring, and stands on (15, 6), 3 moves away, before the turn of
+/// the creature: a second character, on the start tile out of its senses,
+/// waits in between. At that turn the creature ignores nothing and forms
+/// an intention to attack the character again, begun at 150. At its turn
+/// at 250 the pursuit is not fruitless: 100 is not more than 100.
+#[test]
+fn a_fruitless_pursuit_that_ignores_nothing_forms_its_intention_again_from_that_turn() {
+    let at = |x, y| TilePosition { x, y, z: 0 };
+    let mut world = World::new(0, Speed::new(1));
+    let target = world.awaited();
+    let start = world.position(target);
+    let place = |world: &mut World, position| {
+        world.apply(Effects {
+            in_order: alloc::vec![Effect::Place {
+                entity: target,
+                position,
+            }],
+            draws: None,
+        });
+    };
+    place(&mut world, at(13, 6));
+    let watcher = world.create_entity(Species::Character.parameters(), start, Controller::Player);
+    while world.clock() < Time::new(150) {
+        assert_eq!(world.submit(Action::Wait), Ok(()));
+    }
+    assert_eq!(world.awaited(), target);
+    let creature = world.create_entity(
+        Species::BeingHostileByNature
+            .parameters()
+            .with_give_up_time(100),
+        at(12, 6),
+        Controller::Simulation,
+    );
+    world.apply(Effects {
+        in_order: alloc::vec![
+            Effect::Intend {
+                entity: creature,
+                intention: Some(Intention {
+                    drive: Drive::AnswerAThreat,
+                    target,
+                    began: Time::ZERO,
+                    answer: Answer::Attack,
+                }),
+            },
+            Effect::Believe {
+                entity: creature,
+                belief: Some(crate::belief::Belief {
+                    tile: at(13, 6),
+                    time: Time::ZERO,
+                    target_died: false,
+                }),
+            },
+        ],
+        draws: None,
+    });
+    assert_eq!(world.submit(Action::Attack(Direction::West)), Ok(()));
+    assert_eq!(world.awaited(), watcher);
+    place(&mut world, at(15, 6));
+    let acts = |world: &World| {
+        world
+            .perceived_changes()
+            .iter()
+            .filter(|change| change.entity == creature)
+            .filter(|change| matches!(change.kind, ChangeKind::Act(_)))
+            .map(|change| change.time)
+            .collect::<Vec<_>>()
+    };
+    let again = Some(Intention {
+        drive: Drive::AnswerAThreat,
+        target,
+        began: Time::new(150),
+        answer: Answer::Attack,
+    });
+
+    wait_until(&mut world, |world| !acts(world).is_empty());
+    assert_eq!(acts(&world), [Time::new(150)]);
+    assert_eq!(world.store().own_state(creature).intention(), again);
+
+    wait_until(&mut world, |world| acts(world).len() >= 2);
+    assert_eq!(acts(&world), [Time::new(150), Time::new(250)]);
+    assert_eq!(world.store().own_state(creature).intention(), again);
+}
+
+/// ADR 0007, clause 3, spec 0005 S7, amendment 14: a refused choice writes
+/// no ignored entity. A being hostile by nature under a player's controller
+/// ignores the first character. A command of a player ignores no entity
+/// (C37), so an accepted one would empty the set. Its move into the wall
+/// west of it is refused, and the world stays as it was.
+#[test]
+fn a_refused_choice_writes_no_ignored_entity() {
+    let mut world = World::new(0, Speed::new(1));
+    let character = world.awaited();
+    let creature = world.create_entity(
+        Species::BeingHostileByNature.parameters(),
+        TilePosition { x: 1, y: 2, z: 0 },
+        Controller::Player,
+    );
+    world.apply(Effects {
+        in_order: alloc::vec![Effect::Ignore {
+            entity: creature,
+            ignored: alloc::vec![character],
+        }],
+        draws: None,
+    });
+    assert_eq!(world.submit(Action::Wait), Ok(()));
+    assert_eq!(world.awaited(), creature);
+    let before = world.clone();
+
+    assert_eq!(world.submit(Action::Move(Direction::West)), Err(Refused));
+
+    assert_eq!(world, before);
+}
+
+/// C33, spec 0005 S7, amendment 12: the exit value of the alert distance,
+/// not of the critical distance, bounds the ignoring. The being hostile by
+/// nature has 6 / 8 for both, so the test authors an alert distance of
+/// 6 / 10 and a sight reach of 20 (C2, C24). In the corridor at y 18, it
+/// stands on (12, 18) and ignores the character: 10 moves away, the
+/// ignoring holds; 11 moves away, it ends.
+#[test]
+fn the_ignoring_ends_beyond_the_exit_value_of_the_alert_distance() {
+    let at = |x| TilePosition { x, y: 18, z: 0 };
+    let parameters = Parameters {
+        alert_distance: Some(crate::intention::Distance::new(6, 10)),
+        ..Species::BeingHostileByNature
+            .parameters()
+            .with_sight_reach(20)
+    };
+    for (x, ignored) in [(22, true), (23, false)] {
+        let mut world = World::new(0, Speed::new(1));
+        let character =
+            world.create_entity(Species::Character.parameters(), at(x), Controller::Player);
+        let creature = world.create_entity(parameters, at(12), Controller::Simulation);
+        world.apply(Effects {
+            in_order: alloc::vec![Effect::Ignore {
+                entity: creature,
+                ignored: alloc::vec![character],
+            }],
+            draws: None,
+        });
+
+        let still = crate::intention::still_ignored(
+            &Perception::of(world.store(), creature),
+            &world.store().own_state(creature),
+        );
+
+        assert_eq!(still.contains(&character), ignored, "{x}");
+    }
+}
+
+/// C33, C23, spec 0005 S7, amendment 12: the exit value of the alert
+/// distance counts moves around the walls, not tiles. The being hostile by
+/// nature on (11, 7) sees the character on (5, 1) through the door at
+/// (8, 4): 6 tiles away, in its sight reach of 8, but 9 moves away, beyond
+/// the exit value 8. The ignoring ends.
+#[test]
+fn the_ignoring_ends_beyond_the_exit_value_of_the_alert_distance_in_moves_not_tiles() {
+    let at = |x, y| TilePosition { x, y, z: 0 };
+    let mut world = World::new(0, Speed::new(1));
+    let character = world.create_entity(
+        Species::Character.parameters(),
+        at(5, 1),
+        Controller::Player,
+    );
+    let creature = world.create_entity(
+        Species::BeingHostileByNature.parameters(),
+        at(11, 7),
+        Controller::Simulation,
+    );
+    world.apply(Effects {
+        in_order: alloc::vec![Effect::Ignore {
+            entity: creature,
+            ignored: alloc::vec![character],
+        }],
+        draws: None,
+    });
+    let perception = Perception::of(world.store(), creature);
+    let walk = world.store().map().moves_from(at(11, 7));
+    assert!(perception.perceives(character));
+    assert_eq!(
+        walk.into_iter().find(|&(tile, _)| tile == at(5, 1)),
+        Some((at(5, 1), 9))
+    );
+
+    let still = crate::intention::still_ignored(&perception, &world.store().own_state(creature));
+
+    assert_eq!(still, []);
+}
+
+/// C33, spec 0005 S7, amendment 12: the ignoring of each entity ends on its
+/// own, and the set keeps the order in which the creature began to ignore
+/// them. In the corridor at y 18, the being hostile by nature with a sight
+/// reach of 20 on (12, 18) ignores three characters, in an order that is
+/// not their creation order: on (16, 18), 4 moves away, on (25, 18), 13
+/// moves away, beyond the exit value 8, and on (14, 18), 2 moves away.
+#[test]
+fn the_ignoring_of_each_entity_ends_on_its_own_and_the_rest_keeps_its_order() {
+    let at = |x| TilePosition { x, y: 18, z: 0 };
+    let mut world = World::new(0, Speed::new(1));
+    let [near, far, middle] = [14, 25, 16]
+        .map(|x| world.create_entity(Species::Character.parameters(), at(x), Controller::Player));
+    let creature = world.create_entity(
+        Species::BeingHostileByNature
+            .parameters()
+            .with_sight_reach(20),
+        at(12),
+        Controller::Simulation,
+    );
+    world.apply(Effects {
+        in_order: alloc::vec![Effect::Ignore {
+            entity: creature,
+            ignored: alloc::vec![middle, far, near],
+        }],
+        draws: None,
+    });
+
+    let still = crate::intention::still_ignored(
+        &Perception::of(world.store(), creature),
+        &world.store().own_state(creature),
+    );
+
+    assert_eq!(still, [middle, near]);
+}
+
+/// C25, C33, spec 0005 S7, amendment 13: a creature forms no intention
+/// toward an entity it ignores, a warn included. The neutral creature on
+/// (20, 6), authored to regard the characters as a threat with a give-up
+/// time of 100 (C2), ignores the character on (17, 6), 3 moves away: in its
+/// band, sensed and within the exit value 4 of its alert distance, so the
+/// ignoring holds. It neither warns nor holds an intention at its turn at
+/// 0, nor at any turn before the next turn of the characters.
+#[test]
+fn a_creature_warns_no_entity_it_ignores_in_its_band() {
+    let at = |x| TilePosition { x, y: 6, z: 0 };
+    let mut world = World::new(0, Speed::new(1));
+    let character =
+        world.create_entity(Species::Character.parameters(), at(17), Controller::Player);
+    let wary = Species::NeutralCreature
+        .parameters()
+        .with_regard(Species::Character, Regard::Threat)
+        .with_give_up_time(100);
+    let creature = world.create_entity(wary, at(20), Controller::Simulation);
+    world.apply(Effects {
+        in_order: alloc::vec![Effect::Ignore {
+            entity: creature,
+            ignored: alloc::vec![character],
+        }],
+        draws: None,
+    });
+
+    for _ in 0..2 {
+        assert_eq!(world.submit(Action::Wait), Ok(()));
+    }
+
+    let acts: Vec<Outcome> = world
+        .perceived_changes()
+        .iter()
+        .filter(|change| change.entity == creature)
+        .filter_map(|change| match change.kind {
+            ChangeKind::Act(outcome) => Some(outcome),
+            _ => None,
+        })
+        .collect();
+    assert!(!acts.is_empty());
+    assert!(!acts.contains(&Outcome::Warned(character)), "{acts:?}");
+    let own_state = world.store().own_state(creature);
+    assert_eq!(
+        (own_state.intention(), own_state.ignored()),
+        (None, [character].as_slice())
+    );
 }

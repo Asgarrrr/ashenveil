@@ -1,10 +1,12 @@
 //! Senses: how an entity perceives the other entities (C14 to C17). Every
 //! entity knows the terrain (C16); the senses limit only what it perceives
-//! of the other entities.
+//! of the other entities. Sight, and contact: an adjacent tile, or a strike
+//! or a bump since the last turn of the entity.
 
 use ash_core::entity::EntityId;
 use ash_core::tile::{Direction, Terrain, TilePosition};
 
+use crate::effect::Effect;
 use crate::map::Map;
 use crate::world::Store;
 
@@ -19,8 +21,56 @@ pub(crate) enum Sight {
     Reach(u32),
 }
 
+/// C14: what a contact tells of the entity that made it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ContactKind {
+    /// It attacked the holder, hit or miss (C10).
+    Strike,
+    /// Its move ran into the holder (R13). No harm (C10).
+    Bump,
+}
+
+/// C14, C15, spec 0005, S7, amendments 3, 6 and 7: an entity struck or
+/// bumped the holder since the last turn of the holder. The rule of the
+/// attack or of the bump writes it; the rule that resolves the next turn of
+/// the holder clears it. It is perception, never own state (C40).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Contact {
+    /// The entity that struck or bumped.
+    pub(crate) entity: EntityId,
+    /// The tile it struck or bumped from, as it stood then.
+    pub(crate) tile: TilePosition,
+    pub(crate) kind: ContactKind,
+}
+
+/// C14, ADR 0007, clause 5: the contact that `toucher`, from the tile where
+/// it stands, leaves in `touched`, which lives on.
+pub(crate) fn touched(
+    store: &Store,
+    toucher: EntityId,
+    touched: EntityId,
+    kind: ContactKind,
+) -> Effect {
+    Effect::Contact {
+        entity: touched,
+        contact: Contact {
+            entity: toucher,
+            tile: store.position(toucher),
+            kind,
+        },
+    }
+}
+
+/// C14: the end of the contacts of `entity` at the end of its turn.
+/// Nothing when it holds none.
+pub(crate) fn ended(store: &Store, entity: EntityId) -> Option<Effect> {
+    (!store.contacts(entity).is_empty()).then_some(Effect::EndContacts { entity })
+}
+
 /// C14: whether `viewer` senses `entity`, both embodied: by its sight, or
-/// by contact on an adjacent tile. An entity senses itself.
+/// by contact on an adjacent tile. An entity senses itself. A strike or a
+/// bump since the last turn of `viewer` gives only the tile it came from,
+/// not the entity where it stands now, so it gives no death (C15, C31).
 pub(crate) fn senses(store: &Store, viewer: EntityId, entity: EntityId) -> bool {
     viewer == entity
         || senses_across(
@@ -29,6 +79,33 @@ pub(crate) fn senses(store: &Store, viewer: EntityId, entity: EntityId) -> bool 
             store.position(viewer),
             store.position(entity),
         )
+}
+
+/// Spec 0005, S7, amendment 3: the tile that the last of `contacts` made by
+/// `entity` gives, when there is one.
+pub(crate) fn contact_tile(contacts: &[Contact], entity: EntityId) -> Option<TilePosition> {
+    contacts
+        .iter()
+        .rev()
+        .find(|contact| contact.entity == entity)
+        .map(|contact| contact.tile)
+}
+
+/// C14, C33: what `contacts` tell of `entity`: a strike when it struck at
+/// least once, a bump when it only bumped, `None` when it did neither.
+pub(crate) fn contact_kind(contacts: &[Contact], entity: EntityId) -> Option<ContactKind> {
+    let mut kinds = contacts
+        .iter()
+        .filter(|contact| contact.entity == entity)
+        .map(|contact| contact.kind);
+    let first = kinds.next()?;
+    Some(
+        if first == ContactKind::Strike || kinds.any(|kind| kind == ContactKind::Strike) {
+            ContactKind::Strike
+        } else {
+            ContactKind::Bump
+        },
+    )
 }
 
 /// C14: whether an entity with `sight` on `from` senses another entity on

@@ -19,7 +19,7 @@ use crate::map::Map;
 use crate::own_state::OwnState;
 use crate::regard::MemoryOfAHarm;
 use crate::scheduler::{Entry, Scheduler};
-use crate::sense::Sight;
+use crate::sense::{Contact, Sight};
 use crate::species::{Parameters, Species};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -41,6 +41,15 @@ pub(super) struct Entity {
     /// C18, F6: where it holds the target of its intention to be, written
     /// by the rules alone (C39).
     pub(super) belief: Option<Belief>,
+    /// C33, C39, F6: the time of the last attack it made, hit or miss,
+    /// written by the rule of the attack alone.
+    pub(super) last_attack: Option<Time>,
+    /// C33, C39, F6: the entities it ignores, written by its choice alone.
+    pub(super) ignored: Vec<EntityId>,
+    /// C14, C40, F6: the strikes and the bumps it received since its last
+    /// turn, in order. Perception, not own state: the own state does not
+    /// expose them.
+    pub(super) contacts: Vec<Contact>,
 }
 
 /// D6, F6: the stranger of a dead character, as the world records it at
@@ -226,7 +235,15 @@ impl Store {
             &entity.memories,
             entity.intention,
             entity.belief,
+            entity.last_attack,
+            &entity.ignored,
         )
+    }
+
+    /// C14: the strikes and the bumps that `entity` received since its last
+    /// turn, in order. Its senses and its perception read them (C40).
+    pub(crate) fn contacts(&self, entity: EntityId) -> &[Contact] {
+        &self.entity(entity).contacts
     }
 
     /// The hit points of `entity` (A7). Only its own controller may learn
