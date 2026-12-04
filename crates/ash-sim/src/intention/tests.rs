@@ -402,3 +402,34 @@ fn a_new_target_turns_the_old_one_neutral_then_the_new_one_warning_or_hostile() 
         );
     }
 }
+
+/// C33, spec 0005 S7, amendment 8: the count of a give-up time of 800 runs
+/// from the later of the start of the intention and the last attack of the
+/// creature. An attack before the intention began does not shorten it; an
+/// attack after it began starts it again.
+#[test]
+fn a_pursuit_is_fruitless_past_the_give_up_time_from_the_later_of_its_start_and_the_last_attack() {
+    let parameters = Species::BeingHostileByNature.parameters();
+    for (began, last_attack, kept, fruitless_at) in
+        [(1_000, 500, 1_800, 1_900), (0, 500, 1_300, 1_400)]
+    {
+        let intention = Intention {
+            drive: Drive::AnswerAThreat,
+            target: EntityId::new(1),
+            began: Time::new(began),
+            answer: Answer::Attack,
+        };
+        let own_state = OwnState::new(
+            &parameters,
+            &[],
+            Some(intention),
+            None,
+            Some(Time::new(last_attack)),
+            &[],
+        );
+        let at = |now| fruitless(&own_state, intention, Time::new(now));
+
+        assert!(!at(kept), "began {began}, last attack {last_attack}");
+        assert!(at(fruitless_at), "began {began}, last attack {last_attack}");
+    }
+}

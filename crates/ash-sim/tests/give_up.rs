@@ -20,6 +20,7 @@ use ash_core::tile::{Direction, TilePosition};
 use ash_sim::action::Action;
 use ash_sim::controller::Controller;
 use ash_sim::perception::{ChangeKind, Disposition, Outcome, PerceivedChange, PerceivedHealth};
+use ash_sim::regard::Regard;
 use ash_sim::species::{Parameters, Species};
 use ash_sim::world::{Setup, World};
 
@@ -775,6 +776,42 @@ fn a_neutral_creature_with_a_sight_reach_of_0_senses_by_the_strike_a_character_t
         dispositions_perceived(&world, character),
         [turned(100, creature, character, Disposition::Hostile)]
     );
+}
+
+#[test]
+fn a_creature_that_warns_past_its_give_up_time_keeps_warning() {
+    // C31: only a pursuit is fruitless. The neutral creature regards the
+    // characters as a threat and has a give-up time of 100, deviations the
+    // test authors (C2). The character waits 3 moves away, in its band: at
+    // speed 2 it warns at each 25, from 0 to past 400.
+    let parameters = Species::NeutralCreature
+        .parameters()
+        .with_regard(Species::Character, Regard::Threat)
+        .with_give_up_time(100);
+    for seed in ANY_SEEDS {
+        let (mut world, character, creature) =
+            one_character(seed, (at(17, 6), Speed::new(1)), parameters, at(20, 6));
+
+        play(
+            &mut world,
+            |_, _| Action::Wait,
+            |world| world.clock().units() > 400,
+        );
+
+        let outcomes = outcomes_of(&world, creature);
+        assert!(outcomes.len() > 16, "seed {seed}: {outcomes:?}");
+        assert!(
+            outcomes
+                .iter()
+                .all(|&outcome| outcome == Outcome::Warned(character)),
+            "seed {seed}: {outcomes:?}"
+        );
+        assert_eq!(
+            dispositions_perceived(&world, character),
+            [turned(0, creature, character, Disposition::Warning)],
+            "seed {seed}"
+        );
+    }
 }
 
 #[test]
