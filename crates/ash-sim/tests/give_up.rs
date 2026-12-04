@@ -372,9 +372,10 @@ fn struck_setup(seed: u64) -> (World, EntityId, EntityId) {
 
 /// The character waits until the creature strikes it, then flees east
 /// along row 6 until the turn of the creature at 1400. The creature forms
-/// its intention at 0, 6 moves away, steps next to the character in 4
-/// turns and strikes at 500. From then the creature acts first at each
-/// time, with the character 2 moves away, so it never strikes again.
+/// its intention at 0, 6 moves away, steps next to the character in 5
+/// turns, from 0 to 400, and strikes at its 6th turn, at 500. From then the
+/// character moves first at each time, so the creature chooses with the
+/// character 2 moves away and never strikes again.
 fn struck_then_fled(seed: u64) -> (World, EntityId, EntityId) {
     let (mut world, character, creature) = struck_setup(seed);
     play(
