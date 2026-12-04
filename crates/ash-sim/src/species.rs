@@ -8,6 +8,7 @@ use ash_core::entity::Speed;
 use crate::drive::Drive;
 use crate::intention::Distance;
 use crate::regard::Regard;
+use crate::sense::Sight;
 
 /// C2: a kind of entity. The characters are one species.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,6 +51,13 @@ impl Species {
             Self::BeingHostileByNature => Some(Distance::new(6, 8)),
             Self::NeutralCreature => Some(Distance::new(1, 1)),
         };
+        // C14, C17, C20, C34, C37: a character perceives the whole map and
+        // holds no patience.
+        let (sight, patience) = match self {
+            Self::Character => (Sight::WholeMap, None),
+            Self::BeingHostileByNature => (Sight::Reach(8), Some(600)),
+            Self::NeutralCreature => (Sight::Reach(6), Some(200)),
+        };
         let mut regards = [Regard::Indifferent; SPECIES];
         if self == Self::BeingHostileByNature {
             regards[Self::Character.rank()] = Regard::Threat;
@@ -64,6 +72,8 @@ impl Species {
             healing_time,
             regards,
             critical_distance,
+            sight,
+            patience,
             drives: [Drive::AnswerAThreat, Drive::Roam],
         }
     }
@@ -85,6 +95,11 @@ pub struct Parameters {
     pub(crate) regards: [Regard; SPECIES],
     /// C24: the distance at which it sets out to attack a threat.
     pub(crate) critical_distance: Option<Distance>,
+    /// C14, C17: what it perceives of the other entities.
+    pub(crate) sight: Sight,
+    /// C20: the age, in time units, beyond which a belief ends its
+    /// intention. `None` for a character (C37).
+    pub(crate) patience: Option<u64>,
     /// C21: its drives, the highest-ranked first.
     pub(crate) drives: [Drive; 2],
 }
@@ -93,6 +108,14 @@ impl Parameters {
     /// C2: these parameters, with an individual speed.
     pub fn with_speed(self, speed: Speed) -> Self {
         Self { speed, ..self }
+    }
+
+    /// C2, C14: these parameters, with an individual sight reach, in tiles.
+    pub fn with_sight_reach(self, reach: u32) -> Self {
+        Self {
+            sight: Sight::Reach(reach),
+            ..self
+        }
     }
 
     /// C2, C9: these parameters, with an individual base regard toward

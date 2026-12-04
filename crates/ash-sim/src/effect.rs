@@ -7,6 +7,7 @@ use ash_core::entity::EntityId;
 use ash_core::tile::TilePosition;
 use ash_core::time::Time;
 
+use crate::belief::Belief;
 use crate::combat::Health;
 use crate::controller::Controller;
 use crate::death::Corpse;
@@ -57,6 +58,12 @@ pub(crate) enum Effect {
     Intend {
         entity: EntityId,
         intention: Option<Intention>,
+    },
+    /// A rule leaves `entity` this belief, or none (C18, C31). Never the
+    /// choice of `entity` (C39).
+    Believe {
+        entity: EntityId,
+        belief: Option<Belief>,
     },
     /// A death leaves this corpse, after every corpse of an earlier death
     /// (D2). No effect removes or moves a corpse.

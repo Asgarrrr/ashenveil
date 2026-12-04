@@ -217,7 +217,7 @@ fn a_rule_receives_the_store_and_no_world() {
     repo.append(
         "crates/ash-sim/src/world.rs",
         "pub fn probe(world: &World, actor: EntityId) {\n    \
-             let perception = crate::perception::Perception::whole_map(world, actor);\n    \
+             let perception = crate::perception::Perception::of(world, actor);\n    \
              let choice = crate::controller::Choice {\n        \
                  action: crate::action::Action::Wait,\n        \
                  intention: None,\n    \
@@ -242,7 +242,7 @@ fn every_rule_the_crate_can_call_receives_the_store() {
     repo.append(
         "crates/ash-sim/src/world.rs",
         "pub fn probe(world: &World, actor: EntityId) {\n    \
-             let perception = crate::perception::Perception::whole_map(world.store(), actor);\n    \
+             let perception = crate::perception::Perception::of(world.store(), actor);\n    \
              let mut draws = world.draws_of(actor);\n    \
              let east = ash_core::tile::Direction::East;\n    \
              let health = world.store().health(actor);\n    \

@@ -10,6 +10,7 @@ use crate::action::Offer;
 use crate::combat::Condition;
 use crate::death::Died;
 use crate::map::Map;
+use crate::sense;
 use crate::species::Species;
 use crate::world::Store;
 
@@ -93,19 +94,37 @@ pub(crate) fn perceives(character: EntityId, change: &PerceivedChange) -> bool {
 
 /// What an entity, its viewer, perceives of the world: the only view a
 /// refusal reads (R10, F4). It shows no entity's speed, cost or next turn
-/// (R18). Under whole-map perception (R16), every entity perceives the
-/// whole map, the time, every entity, where it stands and its species
-/// (C15), the disposition of every creature toward the viewer (A4, C5) and
-/// the condition of every entity (A10).
+/// (R18). The viewer perceives the whole map and the time (C16), and every
+/// entity it senses (C14): where it stands and its species (C15), the
+/// disposition of a creature toward the viewer (A4, C5) and its condition
+/// (A10). A character senses every entity (C17, R16). A read of an entity
+/// the viewer does not sense crashes through `invariant!`.
 pub(crate) struct Perception<'w> {
     store: &'w Store,
     viewer: EntityId,
+    /// Every entity the viewer senses, itself included, in creation order,
+    /// with its tile.
+    sensed: Vec<(EntityId, TilePosition)>,
 }
 
 impl<'w> Perception<'w> {
-    /// R16: `viewer` perceives the whole of `store` (ADR 0008, clause 3).
-    pub(crate) fn whole_map(store: &'w Store, viewer: EntityId) -> Self {
-        Self { store, viewer }
+    /// What `viewer` perceives of `store`, through its senses (ADR 0008,
+    /// clause 3, C14). Each other entity is sensed once, here: a turn draws
+    /// at most one line of sight to it.
+    pub(crate) fn of(store: &'w Store, viewer: EntityId) -> Self {
+        let (from, sight) = (store.position(viewer), store.sight(viewer));
+        let sensed = store
+            .entities()
+            .map(|entity| (entity, store.position(entity)))
+            .filter(|&(entity, to)| {
+                entity == viewer || sense::senses_across(store.map(), sight, from, to)
+            })
+            .collect();
+        Self {
+            store,
+            viewer,
+            sensed,
+        }
     }
 
     /// The entity that perceives (C5).
@@ -118,15 +137,25 @@ impl<'w> Perception<'w> {
         self.store.clock()
     }
 
-    /// Every embodied entity, in creation order (R16).
-    pub(crate) fn entities(&self) -> impl Iterator<Item = EntityId> + 'w {
-        self.store.entities()
+    /// Every entity the viewer senses, itself included, in creation order
+    /// (C14, R16).
+    pub(crate) fn entities(&self) -> impl Iterator<Item = EntityId> + '_ {
+        self.sensed.iter().map(|&(entity, _)| entity)
     }
 
-    /// Whether the viewer perceives `entity`: under whole-map perception
-    /// (R16), whether it is embodied. A dead entity is not (C31).
+    /// Whether the viewer senses `entity` (C14). A dead entity is not
+    /// embodied, and no sense gives it (C15).
     pub(crate) fn perceives(&self, entity: EntityId) -> bool {
-        self.store.is_embodied(entity)
+        self.entities().any(|sensed| sensed == entity)
+    }
+
+    /// `entity` and its tile, which the viewer must sense: no choice reads
+    /// the true state of an entity it does not sense (spec 0005, S5).
+    fn sensed(&self, entity: EntityId) -> (EntityId, TilePosition) {
+        match self.sensed.iter().find(|&&(sensed, _)| sensed == entity) {
+            Some(&sensed) => sensed,
+            None => ash_core::invariant!("{:?} does not sense {entity:?}", self.viewer),
+        }
     }
 
     /// The map, every tile of it (R16).
@@ -134,19 +163,22 @@ impl<'w> Perception<'w> {
         self.store.map()
     }
 
-    /// Where `entity` stands (R16).
+    /// Where `entity`, which the viewer senses, stands (C15, R16).
     pub(crate) fn position(&self, entity: EntityId) -> TilePosition {
-        self.store.position(entity)
+        self.sensed(entity).1
     }
 
-    /// The entity standing at `position`, if any (R16).
+    /// The entity the viewer senses at `position`, if any (C14, R16).
     pub(crate) fn occupant(&self, position: TilePosition) -> Option<EntityId> {
-        self.store.occupant(position)
+        self.sensed
+            .iter()
+            .find(|&&(_, tile)| tile == position)
+            .map(|&(entity, _)| entity)
     }
 
-    /// The species of `entity` (C15, R16).
+    /// The species of `entity`, which the viewer senses (C15, R16).
     pub(crate) fn species(&self, entity: EntityId) -> Species {
-        self.store.species(entity)
+        self.store.species(self.sensed(entity).0)
     }
 
     /// The disposition of `entity` toward the viewer when it is a creature
@@ -169,7 +201,7 @@ impl<'w> Perception<'w> {
     /// The condition of `entity` (A10, R16): a kind, never its hit points
     /// (R18).
     pub(crate) fn condition(&self, entity: EntityId) -> Condition {
-        self.store.health(entity).condition()
+        self.store.health(self.sensed(entity).0).condition()
     }
 }
 
@@ -231,3 +263,6 @@ pub struct Turn {
     /// H10: the waiting that brings it to its maximum hit points.
     pub time_to_full_hit_points: u64,
 }
+
+#[cfg(test)]
+mod tests;

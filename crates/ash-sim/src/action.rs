@@ -7,6 +7,7 @@ use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::Direction;
 use ash_core::time::ActionCost;
 
+use crate::belief;
 use crate::combat;
 use crate::controller::Choice;
 use crate::effect::Effect;
@@ -157,6 +158,11 @@ pub(crate) fn resolve(
     if action == Action::Wait {
         in_order.extend(healing::waited(store, actor, cost));
     }
+    // C18, C39: the belief follows the writes of the choice, from the
+    // senses of the turn.
+    in_order.extend(belief::written(
+        store, perception, actor, intention, &in_order,
+    ));
     in_order.push(Effect::EndTurn {
         due: store.clock().after(cost),
     });

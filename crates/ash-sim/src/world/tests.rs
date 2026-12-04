@@ -673,7 +673,7 @@ fn every_offer_costs_the_time_its_submission_charges() {
         for turn in 0..PRICED_TURNS {
             let actor = world.awaited();
             let species = world.store().species(actor);
-            let perception = Perception::whole_map(world.store(), actor);
+            let perception = Perception::of(world.store(), actor);
             let offers = world.offers();
             for offer in &offers {
                 let choice = Choice {
@@ -734,7 +734,7 @@ fn assert_bump(mut world: World, mover: EntityId, direction: Direction, target: 
     assert_eq!(world.store().head(), (Time::ZERO, Entry::Turn(mover)));
     let controller = world.store().species(mover);
 
-    let perception = Perception::whole_map(world.store(), mover);
+    let perception = Perception::of(world.store(), mover);
     let mut draws = world.draws_of(mover);
     let Ok(effects) = action::resolve(
         world.store(),
@@ -832,7 +832,7 @@ fn the_move_of_a_creature_into_a_creature_hostile_toward_it_is_a_bump() {
             draws: None,
         });
         assert_eq!(
-            Perception::whole_map(world.store(), mover).disposition(target),
+            Perception::of(world.store(), mover).disposition(target),
             Some(Disposition::Hostile),
             "{species:?}"
         );
@@ -935,7 +935,7 @@ fn a_creature_keeps_its_healing_numbers_through_a_change_of_disposition() {
         draws: None,
     });
     assert_eq!(
-        Perception::whole_map(world.store(), character).disposition(creature),
+        Perception::of(world.store(), character).disposition(creature),
         Some(Disposition::Hostile)
     );
     assert_eq!(world.store().healing_time(creature).get(), 1000);
@@ -1089,6 +1089,41 @@ fn a_creature_created_hostile_has_a_healing_time_of_100() {
         Controller::Simulation,
     );
     assert_eq!(world.store().healing_time(creature).get(), 100);
+}
+
+/// C17, C34, C37, spec 0005, S5: "The sight reaches and the patiences are
+/// those of C34." A creation receives them from its species: a character
+/// perceives the whole map and holds no patience, the being hostile by
+/// nature sees 8 tiles with a patience of 600, the neutral creature 6 tiles
+/// with a patience of 200.
+#[test]
+fn each_species_gives_its_creations_the_sight_and_the_patience_of_c34() {
+    let mut world = World::new(0, Speed::new(1));
+    let species = [
+        Species::Character,
+        Species::BeingHostileByNature,
+        Species::NeutralCreature,
+    ];
+    let held: Vec<(sense::Sight, Option<u64>)> = (2..)
+        .zip(species)
+        .map(|(x, species)| {
+            let tile = TilePosition { x, y: 1, z: 0 };
+            // The controller gives no parameter (C3): one serves all.
+            let entity = world.create_entity(species.parameters(), tile, Controller::Simulation);
+            (
+                world.store().sight(entity),
+                world.store().own_state(entity).patience(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        held,
+        [
+            (sense::Sight::WholeMap, None),
+            (sense::Sight::Reach(8), Some(600)),
+            (sense::Sight::Reach(6), Some(200)),
+        ]
+    );
 }
 
 /// H2, H4: a neutral creature, created with the healing time of a
@@ -1655,4 +1690,31 @@ fn two_worlds_that_differ_by_one_intention_differ() {
     });
 
     assert_ne!(intending, world);
+}
+
+/// F6, spec 0005 S5: the belief is saved world state. Two worlds that
+/// differ by one belief alone differ.
+#[test]
+fn two_worlds_that_differ_by_one_belief_differ() {
+    let mut world = World::new(0, Speed::new(1));
+    let creature = world.create_entity(
+        Species::BeingHostileByNature.parameters(),
+        TilePosition { x: 20, y: 6, z: 0 },
+        Controller::Simulation,
+    );
+    let mut believing = world.clone();
+
+    believing.apply(Effects {
+        in_order: alloc::vec![Effect::Believe {
+            entity: creature,
+            belief: Some(crate::belief::Belief {
+                tile: TilePosition { x: 1, y: 1, z: 0 },
+                time: world.clock(),
+                target_died: false,
+            }),
+        }],
+        draws: None,
+    });
+
+    assert_ne!(believing, world);
 }

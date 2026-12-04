@@ -22,14 +22,14 @@ pub fn start_near_server(token: ResumeToken) -> SocketAddr {
 }
 
 /// The skeleton world of `seed`, except that the hostile creature stands at
-/// (7, 4) and the neutral one at (1, 4), their start tiles before the map
-/// of spec 0005, S2.
+/// (7, 1), in sight of the start tile, and the neutral one at (1, 4), its
+/// start tile before the map of spec 0005, S2.
 pub fn world(seed: u64) -> World {
     let at = |x, y| TilePosition { x, y, z: 0 };
     let mut world = Setup::new(seed, Speed::new(1));
     world.create_entity(
         Species::BeingHostileByNature.parameters(),
-        at(7, 4),
+        at(7, 1),
         Controller::Simulation,
     );
     world.create_entity(

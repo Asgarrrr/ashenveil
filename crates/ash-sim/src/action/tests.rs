@@ -23,7 +23,7 @@ fn a_refused_choice_writes_no_intention() {
     );
     world.submit(Action::Wait).expect("a wait is never refused");
     assert_eq!(world.awaited(), creature);
-    let perception = Perception::whole_map(world.store(), creature);
+    let perception = Perception::of(world.store(), creature);
     let choice = Choice {
         action: Action::Move(Direction::West),
         intention: Some(Intention {
@@ -56,7 +56,7 @@ fn an_entity_out_of_its_turn_crashes() {
         TilePosition { x: 3, y: 1, z: 0 },
         Controller::Player,
     );
-    let perception = Perception::whole_map(world.store(), other);
+    let perception = Perception::of(world.store(), other);
     let _ = resolve(
         world.store(),
         &perception,

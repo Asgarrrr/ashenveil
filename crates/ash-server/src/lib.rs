@@ -64,10 +64,11 @@ pub fn serve_with_struck_character(listener: TcpListener, token: ResumeToken) {
     serve_registry(listener, Registry::with_struck_character(token));
 }
 
-/// `serve`, except that the creatures of the world of `token` start at
-/// their tiles before the map of spec 0005, S2: the hostile creature at
-/// (7, 4), the neutral one at (1, 4). The web fixtures record it, so a few
-/// commands bring a creature next to the character.
+/// `serve`, except that the creatures of the world of `token` start near
+/// the character: the hostile creature at (7, 1), in its sight, the neutral
+/// one at (1, 4), its tile before the map of spec 0005, S2. The web
+/// fixtures record it, so a few commands bring a creature next to the
+/// character.
 ///
 /// It cannot reach production, like `serve_with_fault`: `serve` never sets
 /// it, and no message can.
