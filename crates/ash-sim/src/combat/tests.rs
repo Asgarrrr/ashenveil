@@ -1,5 +1,6 @@
 use ash_core::entity::Speed;
 use ash_core::tile::TilePosition;
+use ash_core::time::Time;
 
 use super::*;
 use crate::action::{self, Action};
@@ -136,6 +137,7 @@ fn the_resolution_of_a_hit_across_a_threshold_returns_the_condition_change() {
         Choice {
             action: Action::Attack(Direction::East),
             intention: None,
+            ignored: Vec::new(),
         },
         &mut draws,
     ) else {
@@ -196,6 +198,36 @@ fn an_attack_hits_when_its_one_draw_leaves_less_than_70() {
             .filter(|(_, indices)| !indices.is_empty())
             .collect();
         assert_eq!(consumed, [(Purpose::Attack, 0..1)], "remainder {remainder}");
+    }
+}
+
+/// C33, C39, spec 0005 S7, amendment 8: an attack, hit or miss, writes the
+/// time of the last attack of its attacker, whatever its target. Its target
+/// gains none. The attack comes after a wait, so its time is not zero.
+#[test]
+fn an_attack_hit_or_miss_writes_the_time_of_the_last_attack_of_its_attacker() {
+    let striker = World::new(0, Speed::new(1)).awaited();
+    for remainder in [69, 70] {
+        let mut world = World::new(seed_leaving(striker, remainder), Speed::new(1));
+        let attacker = world.awaited();
+        // Under a player's controller, it stays next to the attacker.
+        let target = world.create_entity(
+            Species::NeutralCreature.parameters(),
+            TilePosition { x: 2, y: 1, z: 0 },
+            Controller::Player,
+        );
+        assert_eq!(world.submit(Action::Wait), Ok(()));
+        while world.awaited() != attacker {
+            assert_eq!(world.submit(Action::Wait), Ok(()));
+        }
+        let time = world.clock();
+
+        assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
+
+        let last_attack = |entity| world.store().own_state(entity).last_attack();
+        assert_eq!(last_attack(attacker), Some(time), "remainder {remainder}");
+        assert_eq!(last_attack(target), None, "remainder {remainder}");
+        assert_ne!(time, Time::ZERO);
     }
 }
 

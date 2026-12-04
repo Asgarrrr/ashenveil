@@ -1,6 +1,10 @@
 //! What drives an entity: a player connection or the simulation (C1). Every
 //! controller chooses under the same rules (R3).
 
+use alloc::vec::Vec;
+
+use ash_core::entity::EntityId;
+
 use crate::action::{Action, Offer};
 use crate::intention::Intention;
 use crate::own_state::OwnState;
@@ -17,13 +21,17 @@ pub enum Controller {
     Simulation,
 }
 
-/// ADR 0007, clause 3: a choice is an action, with the new value of the
-/// field a choice writes: the intention (C4, C39). It names no entity to
-/// write: the rule that resolves it writes to the entity that chose.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// ADR 0007, clause 3: a choice is an action, with the new values of the
+/// fields a choice writes: the intention and the ignored entities (C4,
+/// C33, C39). It names no entity to write: the rule that resolves it writes
+/// to the entity that chose.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Choice {
     pub(crate) action: Action,
     pub(crate) intention: Option<Intention>,
+    /// The whole set of the entities it ignores after the turn, in the
+    /// order it began to ignore them.
+    pub(crate) ignored: Vec<EntityId>,
 }
 
 /// C1, C21: the choice of the simulation for the entity that `perception`

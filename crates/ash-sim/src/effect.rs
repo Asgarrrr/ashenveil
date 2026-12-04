@@ -14,6 +14,7 @@ use crate::death::Corpse;
 use crate::intention::Intention;
 use crate::perception::PerceivedChange;
 use crate::regard::MemoryOfAHarm;
+use crate::sense::Contact;
 use crate::species::Parameters;
 use crate::world::Draws;
 
@@ -65,6 +66,31 @@ pub(crate) enum Effect {
         entity: EntityId,
         belief: Option<Belief>,
     },
+    /// The choice of `entity` leaves it these ignored entities, the whole
+    /// set (C33, ADR 0007, clause 3). Never written by a rule of its own
+    /// (C39).
+    Ignore {
+        entity: EntityId,
+        ignored: Vec<EntityId>,
+    },
+    /// The attack that `entity` makes, hit or miss, leaves this time of its
+    /// last attack (C33, C39). Never the choice of `entity`.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "spec 0005, S7: a later commit writes it")
+    )]
+    LastAttack { entity: EntityId, time: Time },
+    /// A strike or a bump leaves `entity`, which lives on, this contact,
+    /// after those it received since its last turn (C14, ADR 0007, clause
+    /// 5).
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "spec 0005, S7: a later commit writes it")
+    )]
+    Contact { entity: EntityId, contact: Contact },
+    /// The turn of `entity` ends: it holds no contact any more (C14).
+    #[expect(dead_code, reason = "spec 0005, S7: a later commit writes it")]
+    EndContacts { entity: EntityId },
     /// A death leaves this corpse, after every corpse of an earlier death
     /// (D2). No effect removes or moves a corpse.
     LeaveCorpse(Corpse),

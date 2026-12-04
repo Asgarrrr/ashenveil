@@ -27,7 +27,8 @@ impl Drive {
     /// perceives, its own state and its offers (ADR 0007). `None` when it
     /// is not active: the next drive chooses. Every draw comes from
     /// `draws`, the handle of the entity (ADR 0006). The roam has no
-    /// target, so it holds no intention (C22).
+    /// target, so it holds no intention (C22), and it keeps the ignored
+    /// entities.
     pub(crate) fn chosen(
         self,
         perception: &Perception<'_>,
@@ -40,6 +41,7 @@ impl Drive {
             Self::Roam => Some(Choice {
                 action: roam(draws, offers),
                 intention: None,
+                ignored: own_state.ignored().to_vec(),
             }),
         }
     }

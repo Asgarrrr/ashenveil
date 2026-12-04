@@ -52,12 +52,13 @@ impl Species {
             Self::BeingHostileByNature => (Some(Distance::new(6, 8)), Some(Distance::new(6, 8))),
             Self::NeutralCreature => (Some(Distance::new(3, 4)), Some(Distance::new(1, 1))),
         };
-        // C14, C17, C20, C34, C37: a character perceives the whole map and
-        // holds no patience.
-        let (sight, patience) = match self {
-            Self::Character => (Sight::WholeMap, None),
-            Self::BeingHostileByNature => (Sight::Reach(8), Some(600)),
-            Self::NeutralCreature => (Sight::Reach(6), Some(200)),
+        // C14, C17, C20, C33, C34, C37: a character perceives the whole map
+        // and holds no patience. Only the being hostile by nature pursues,
+        // so only it has a give-up time.
+        let (sight, patience, give_up_time) = match self {
+            Self::Character => (Sight::WholeMap, None, None),
+            Self::BeingHostileByNature => (Sight::Reach(8), Some(600), Some(800)),
+            Self::NeutralCreature => (Sight::Reach(6), Some(200), None),
         };
         let mut regards = [Regard::Indifferent; SPECIES];
         if self == Self::BeingHostileByNature {
@@ -76,6 +77,7 @@ impl Species {
             critical_distance,
             sight,
             patience,
+            give_up_time,
             drives: [Drive::AnswerAThreat, Drive::Roam],
         }
     }
@@ -104,6 +106,10 @@ pub struct Parameters {
     /// C20: the age, in time units, beyond which a belief ends its
     /// intention. `None` for a character (C37).
     pub(crate) patience: Option<u64>,
+    /// C33: the time, in time units, after which a pursuit with no attack
+    /// on its target is fruitless. `None` for an entity that never pursues:
+    /// the neutral creature and a character (C34, C37).
+    pub(crate) give_up_time: Option<u64>,
     /// C21: its drives, the highest-ranked first.
     pub(crate) drives: [Drive; 2],
 }
@@ -118,6 +124,15 @@ impl Parameters {
     pub fn with_sight_reach(self, reach: u32) -> Self {
         Self {
             sight: Sight::Reach(reach),
+            ..self
+        }
+    }
+
+    /// C2, C33: these parameters, with an individual give-up time, in time
+    /// units.
+    pub fn with_give_up_time(self, give_up_time: u64) -> Self {
+        Self {
+            give_up_time: Some(give_up_time),
             ..self
         }
     }

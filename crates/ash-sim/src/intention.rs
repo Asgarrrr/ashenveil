@@ -128,6 +128,7 @@ pub(crate) fn answer_a_threat(
         Some(Choice {
             action,
             intention: Some(intention),
+            ignored: own_state.ignored().to_vec(),
         })
     });
     if kept.is_some() {
@@ -153,6 +154,7 @@ pub(crate) fn answer_a_threat(
             began: perception.time(),
             answer,
         }),
+        ignored: own_state.ignored().to_vec(),
     })
 }
 
@@ -358,9 +360,23 @@ fn step_toward(
     }
 }
 
+/// C33, ADR 0007, clause 3: the write of the entities that `entity`
+/// ignores after its turn, the whole set `chosen`, first among the effects
+/// of its choice. Nothing when the set does not change.
+pub(crate) fn ignoring_written(
+    store: &Store,
+    entity: EntityId,
+    chosen: Vec<EntityId>,
+) -> Option<Effect> {
+    (store.own_state(entity).ignored() != chosen.as_slice()).then_some(Effect::Ignore {
+        entity,
+        ignored: chosen,
+    })
+}
+
 /// C5, C6, ADR 0007, clause 3: the write of the intention `chosen` by
-/// `entity` at its turn, first among the effects of its choice, then the
-/// changes of disposition it causes, in order: toward the character it
+/// `entity` at its turn, right after the ignored entities, then the changes
+/// of disposition it causes, in order: toward the character it
 /// targeted, then toward the one it targets now. A character whose
 /// disposition stays the same perceives no change: the same target with a
 /// new answer changes once. Nothing when the intention does not change. A

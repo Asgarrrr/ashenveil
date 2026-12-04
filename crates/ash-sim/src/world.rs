@@ -370,10 +370,11 @@ impl World {
     /// changes nothing (R10, R11, A3).
     pub fn submit(&mut self, action: Action) -> Result<(), Refused> {
         let actor = self.awaited();
-        // C37: a player's choice forms no intention.
+        // C37: a player's choice forms no intention and ignores no entity.
         let choice = Choice {
             action,
             intention: None,
+            ignored: Vec::new(),
         };
         self.take_turn(actor, |world, draws| {
             let perception = Perception::of(world.store(), actor);
@@ -609,6 +610,14 @@ impl World {
                     self.entity_mut(entity).intention = intention;
                 }
                 Effect::Believe { entity, belief } => self.entity_mut(entity).belief = belief,
+                Effect::Ignore { entity, ignored } => self.entity_mut(entity).ignored = ignored,
+                Effect::LastAttack { entity, time } => {
+                    self.entity_mut(entity).last_attack = Some(time);
+                }
+                Effect::Contact { entity, contact } => {
+                    self.entity_mut(entity).contacts.push(contact);
+                }
+                Effect::EndContacts { entity } => self.entity_mut(entity).contacts.clear(),
                 Effect::Remove { entity } => {
                     let row = self.store.row(entity);
                     self.store.entities.remove(row);
@@ -643,6 +652,9 @@ impl World {
                             memories: Vec::new(),
                             intention: None,
                             belief: None,
+                            last_attack: None,
+                            ignored: Vec::new(),
+                            contacts: Vec::new(),
                         },
                         now,
                     );
@@ -665,6 +677,9 @@ impl World {
                             memories: Vec::new(),
                             intention: None,
                             belief: None,
+                            last_attack: None,
+                            ignored: Vec::new(),
+                            contacts: Vec::new(),
                         },
                         time,
                     );

@@ -132,7 +132,11 @@ pub(crate) fn resolve(
     choice: Choice,
     draws: &mut Draws,
 ) -> Result<Vec<Effect>, Refused> {
-    let Choice { action, intention } = choice;
+    let Choice {
+        action,
+        intention,
+        ignored,
+    } = choice;
     // R2, R8: `EndTurn` ends the turn of the scheduler's next entity.
     if store.head().1 != Entry::Turn(actor) {
         ash_core::invariant!("{actor:?} acts out of its turn");
@@ -141,7 +145,10 @@ pub(crate) fn resolve(
         return Err(Refused);
     }
     let (action, cost) = becomes(store, perception, actor, action);
-    let mut in_order = intention::written(store, actor, intention);
+    let mut in_order: Vec<Effect> = intention::ignoring_written(store, actor, ignored)
+        .into_iter()
+        .collect();
+    in_order.extend(intention::written(store, actor, intention));
     let outcome = match action {
         Action::Wait => Outcome::Waited,
         Action::Move(direction) => {

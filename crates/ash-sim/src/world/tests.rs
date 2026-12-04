@@ -679,6 +679,7 @@ fn every_offer_costs_the_time_its_submission_charges() {
                 let choice = Choice {
                     action: offer.action,
                     intention: None,
+                    ignored: Vec::new(),
                 };
                 // A handle of its own per offer, never installed: the
                 // preview consumes no draw of the world.
@@ -743,6 +744,7 @@ fn assert_bump(mut world: World, mover: EntityId, direction: Direction, target: 
         Choice {
             action: Action::Move(direction),
             intention: None,
+            ignored: Vec::new(),
         },
         &mut draws,
     ) else {
@@ -1720,4 +1722,148 @@ fn two_worlds_that_differ_by_one_belief_differ() {
     });
 
     assert_ne!(believing, world);
+}
+
+/// F6, spec 0005 S7, amendment 14: the ignored entities, the time of the
+/// last attack and the contacts are saved world state. Two worlds that
+/// differ by one of them alone differ.
+#[test]
+fn two_worlds_that_differ_by_one_ignored_entity_one_time_of_the_last_attack_or_one_contact_differ()
+{
+    let mut world = World::new(0, Speed::new(1));
+    let character = world.awaited();
+    let creature = world.create_entity(
+        Species::BeingHostileByNature.parameters(),
+        TilePosition { x: 20, y: 6, z: 0 },
+        Controller::Simulation,
+    );
+    let edits = [
+        (
+            "ignored entity",
+            Effect::Ignore {
+                entity: creature,
+                ignored: alloc::vec![character],
+            },
+        ),
+        (
+            "time of the last attack",
+            Effect::LastAttack {
+                entity: creature,
+                time: world.clock(),
+            },
+        ),
+        (
+            "contact",
+            Effect::Contact {
+                entity: creature,
+                contact: sense::Contact {
+                    entity: character,
+                    tile: CHARACTER_START,
+                    kind: sense::ContactKind::Bump,
+                },
+            },
+        ),
+    ];
+    for (field, edit) in edits {
+        let mut edited = world.clone();
+        edited.apply(Effects {
+            in_order: alloc::vec![edit],
+            draws: None,
+        });
+        assert_ne!(edited, world, "the world compares no {field}");
+    }
+}
+
+/// C33, C34, C37, spec 0005 S7, amendment 5: the being hostile by nature
+/// has a give-up time of 800; the neutral creature and a character have
+/// none. An individual can deviate (C2).
+#[test]
+fn each_species_gives_its_creations_the_give_up_time_of_c34() {
+    let mut world = World::new(0, Speed::new(1));
+    let parameters = [
+        Species::Character.parameters(),
+        Species::BeingHostileByNature.parameters(),
+        Species::NeutralCreature.parameters(),
+        Species::BeingHostileByNature
+            .parameters()
+            .with_give_up_time(2000),
+    ];
+    let held: Vec<Option<u64>> = (2..)
+        .zip(parameters)
+        .map(|(x, parameters)| {
+            let tile = TilePosition { x, y: 1, z: 0 };
+            let entity = world.create_entity(parameters, tile, Controller::Simulation);
+            world.store().own_state(entity).give_up_time()
+        })
+        .collect();
+    assert_eq!(held, [None, Some(800), None, Some(2000)]);
+}
+
+/// C14, spec 0005 S7, amendments 3, 6 and 7: an entity senses the entity
+/// that struck or bumped it since its last turn, on the tile it struck or
+/// bumped from, and tells a strike from a bump. No attack is offered on
+/// that tile on its account. The turn of another entity leaves the
+/// contact; the end of the next turn of its holder clears it.
+///
+/// The holder, a neutral creature with a sight reach of 0 under a player's
+/// controller, stands east of the first character. A second character
+/// takes its turn between the strike or the bump and the holder's turn.
+#[test]
+fn a_contact_lasts_until_the_end_of_the_next_turn_of_its_holder_and_tells_a_strike_from_a_bump() {
+    let at = |x, y| TilePosition { x, y, z: 0 };
+    let made = [
+        (Action::Attack(Direction::East), sense::ContactKind::Strike),
+        (Action::Move(Direction::East), sense::ContactKind::Bump),
+    ];
+    for (action, kind) in made {
+        let mut world = World::new(0, Speed::new(1));
+        let toucher = world.awaited();
+        let other = world.create_entity(
+            Species::Character.parameters(),
+            at(20, 6),
+            Controller::Player,
+        );
+        let holder = world.create_entity(
+            Species::NeutralCreature.parameters().with_sight_reach(0),
+            at(2, 1),
+            Controller::Player,
+        );
+        assert_eq!(world.submit(action), Ok(()), "{kind:?}");
+        // The toucher leaves, out of the sight of the holder and off every
+        // tile next to it.
+        world.apply(Effects {
+            in_order: alloc::vec![Effect::Place {
+                entity: toucher,
+                position: at(4, 1),
+            }],
+            draws: None,
+        });
+        let sensed = |world: &World| {
+            let perception = Perception::of(world.store(), holder);
+            perception.perceives(toucher).then(|| {
+                (
+                    perception.position(toucher),
+                    perception.occupant(CHARACTER_START),
+                    perception.contact(toucher),
+                )
+            })
+        };
+        let by_contact = Some((CHARACTER_START, None, Some(kind)));
+        assert_eq!(sensed(&world), by_contact, "{kind:?}");
+
+        assert_eq!(world.awaited(), other, "{kind:?}");
+        assert_eq!(world.submit(Action::Wait), Ok(()), "{kind:?}");
+        assert_eq!(sensed(&world), by_contact, "{kind:?}");
+        assert!(
+            !world
+                .offers_of(holder)
+                .iter()
+                .any(|offer| matches!(offer.action, Action::Attack(_))),
+            "{kind:?}: an attack is offered on the tile of the contact"
+        );
+
+        assert_eq!(world.awaited(), holder, "{kind:?}");
+        assert_eq!(world.submit(Action::Wait), Ok(()), "{kind:?}");
+        assert_eq!(sensed(&world), None, "{kind:?}");
+    }
 }
