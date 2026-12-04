@@ -136,6 +136,18 @@ pub(crate) fn answer_a_threat(
             }
             return None;
         }
+        // C28, C31, ADR 0006, clause 4: a take ends the intention before any
+        // draw of its pursuit, and after the give-up (spec 0007, reading 1).
+        if taken(
+            perception,
+            own_state,
+            ignored,
+            intention,
+            alert.enter,
+            critical.enter,
+        ) {
+            return None;
+        }
         let action = match intention.answer {
             Answer::Attack => pursued(
                 perception,
@@ -161,7 +173,14 @@ pub(crate) fn answer_a_threat(
     if kept.is_some() {
         return kept;
     }
-    let (target, moves) = nearest_threat(perception, own_state, ignored, draws, alert.enter)?;
+    let (target, moves) = most_urgent_threat(
+        perception,
+        own_state,
+        ignored,
+        draws,
+        alert.enter,
+        critical.enter,
+    )?;
     let (action, answer) = if moves <= critical.enter {
         let Some(action) = act_on(perception, draws, offers, target, critical.enter) else {
             ash_core::invariant!("{viewer:?} chose {target:?} outside its critical zone")
@@ -322,20 +341,36 @@ fn warn_at(offers: &[Offer], target: EntityId) -> Option<Action> {
         .find(|&action| action == Action::Warn(target))
 }
 
-/// C25, C27, C33: the sensed threat nearest to the viewer at `enter` moves
-/// or fewer, with its count of moves; among equals a draw for the purpose
-/// target picks. An entity in `ignored` is no candidate. `None` with no
-/// threat that near.
-fn nearest_threat(
+/// C27, C28: whether another candidate is more urgent than the target of
+/// the held `intention`, so it takes the target.
+#[expect(unused_variables, reason = "the signatures commit of spec 0007, S1")]
+fn taken(
+    perception: &Perception<'_>,
+    own_state: &OwnState<'_>,
+    ignored: &[EntityId],
+    intention: Intention,
+    alert: u32,
+    critical: u32,
+) -> bool {
+    false
+}
+
+/// C25, C27, C33: the most urgent sensed threat at `alert` moves or fewer,
+/// with its count of moves; among equals a draw for the purpose target
+/// picks. An entity in `ignored` is no candidate. `None` with no threat
+/// that near.
+#[expect(unused_variables, reason = "the signatures commit of spec 0007, S1")]
+fn most_urgent_threat(
     perception: &Perception<'_>,
     own_state: &OwnState<'_>,
     ignored: &[EntityId],
     draws: &mut Draws,
-    enter: u32,
+    alert: u32,
+    critical: u32,
 ) -> Option<(EntityId, u32)> {
     // Spec 0005, S7, amendment 13: `threats_within` also serves the offer of
     // a warn, which reads no ignored entity, so only this search drops them.
-    let mut threats = threats_within(perception, own_state, enter);
+    let mut threats = threats_within(perception, own_state, alert);
     threats.retain(|(threat, _)| !ignored.contains(threat));
     let nearest = threats.iter().map(|&(_, moves)| moves).min();
     let nearest = threats
