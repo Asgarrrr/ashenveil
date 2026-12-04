@@ -102,13 +102,29 @@ pub(crate) fn perceives(character: EntityId, change: &PerceivedChange) -> bool {
 pub(crate) struct Perception<'w> {
     store: &'w Store,
     viewer: EntityId,
+    /// Every entity the viewer senses, itself included, in creation order,
+    /// with its tile.
+    sensed: Vec<(EntityId, TilePosition)>,
 }
 
 impl<'w> Perception<'w> {
     /// What `viewer` perceives of `store`, through its senses (ADR 0008,
-    /// clause 3, C14).
+    /// clause 3, C14). Each other entity is sensed once, here: a turn draws
+    /// at most one line of sight to it.
     pub(crate) fn of(store: &'w Store, viewer: EntityId) -> Self {
-        Self { store, viewer }
+        let (from, sight) = (store.position(viewer), store.sight(viewer));
+        let sensed = store
+            .entities()
+            .map(|entity| (entity, store.position(entity)))
+            .filter(|&(entity, to)| {
+                entity == viewer || sense::senses_across(store.map(), sight, from, to)
+            })
+            .collect();
+        Self {
+            store,
+            viewer,
+            sensed,
+        }
     }
 
     /// The entity that perceives (C5).
@@ -124,24 +140,22 @@ impl<'w> Perception<'w> {
     /// Every entity the viewer senses, itself included, in creation order
     /// (C14, R16).
     pub(crate) fn entities(&self) -> impl Iterator<Item = EntityId> + '_ {
-        self.store
-            .entities()
-            .filter(|&entity| sense::senses(self.store, self.viewer, entity))
+        self.sensed.iter().map(|&(entity, _)| entity)
     }
 
     /// Whether the viewer senses `entity` (C14). A dead entity is not
     /// embodied, and no sense gives it (C15).
     pub(crate) fn perceives(&self, entity: EntityId) -> bool {
-        self.store.is_embodied(entity) && sense::senses(self.store, self.viewer, entity)
+        self.entities().any(|sensed| sensed == entity)
     }
 
-    /// `entity`, which the viewer must sense: no choice reads the true
-    /// state of an entity it does not sense (spec 0005, S5).
-    fn sensed(&self, entity: EntityId) -> EntityId {
-        if !self.perceives(entity) {
-            ash_core::invariant!("{:?} does not sense {entity:?}", self.viewer);
+    /// `entity` and its tile, which the viewer must sense: no choice reads
+    /// the true state of an entity it does not sense (spec 0005, S5).
+    fn sensed(&self, entity: EntityId) -> (EntityId, TilePosition) {
+        match self.sensed.iter().find(|&&(sensed, _)| sensed == entity) {
+            Some(&sensed) => sensed,
+            None => ash_core::invariant!("{:?} does not sense {entity:?}", self.viewer),
         }
-        entity
     }
 
     /// The map, every tile of it (R16).
@@ -151,19 +165,20 @@ impl<'w> Perception<'w> {
 
     /// Where `entity`, which the viewer senses, stands (C15, R16).
     pub(crate) fn position(&self, entity: EntityId) -> TilePosition {
-        self.store.position(self.sensed(entity))
+        self.sensed(entity).1
     }
 
     /// The entity the viewer senses at `position`, if any (C14, R16).
     pub(crate) fn occupant(&self, position: TilePosition) -> Option<EntityId> {
-        self.store
-            .occupant(position)
-            .filter(|&entity| sense::senses(self.store, self.viewer, entity))
+        self.sensed
+            .iter()
+            .find(|&&(_, tile)| tile == position)
+            .map(|&(entity, _)| entity)
     }
 
     /// The species of `entity`, which the viewer senses (C15, R16).
     pub(crate) fn species(&self, entity: EntityId) -> Species {
-        self.store.species(self.sensed(entity))
+        self.store.species(self.sensed(entity).0)
     }
 
     /// The disposition of `entity` toward the viewer when it is a creature
@@ -186,7 +201,7 @@ impl<'w> Perception<'w> {
     /// The condition of `entity` (A10, R16): a kind, never its hit points
     /// (R18).
     pub(crate) fn condition(&self, entity: EntityId) -> Condition {
-        self.store.health(self.sensed(entity)).condition()
+        self.store.health(self.sensed(entity).0).condition()
     }
 }
 

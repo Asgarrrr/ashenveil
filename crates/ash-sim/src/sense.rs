@@ -22,16 +22,24 @@ pub(crate) enum Sight {
 /// C14: whether `viewer` senses `entity`, both embodied: by its sight, or
 /// by contact on an adjacent tile. An entity senses itself.
 pub(crate) fn senses(store: &Store, viewer: EntityId, entity: EntityId) -> bool {
-    if viewer == entity {
-        return true;
-    }
-    let reach = match store.sight(viewer) {
+    viewer == entity
+        || senses_across(
+            store.map(),
+            store.sight(viewer),
+            store.position(viewer),
+            store.position(entity),
+        )
+}
+
+/// C14: whether an entity with `sight` on `from` senses another entity on
+/// `to`. It draws at most one line of sight.
+pub(crate) fn senses_across(map: &Map, sight: Sight, from: TilePosition, to: TilePosition) -> bool {
+    let reach = match sight {
         Sight::WholeMap => return true,
         Sight::Reach(reach) => reach,
     };
-    let (from, to) = (store.position(viewer), store.position(entity));
     let tiles = from.x.abs_diff(to.x).max(from.y.abs_diff(to.y));
-    is_adjacent(store.map(), from, to) || (tiles <= reach && in_sight(store.map(), from, to))
+    is_adjacent(map, from, to) || (tiles <= reach && in_sight(map, from, to))
 }
 
 /// Adjacent (`CONTEXT.md`): one move joins `from` to `to` (R11, #37).

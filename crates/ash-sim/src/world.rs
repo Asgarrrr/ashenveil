@@ -264,11 +264,16 @@ impl World {
     /// The offers of `entity`: the actions the rules allow it, with their
     /// costs (R9, R14).
     fn offers_of(&self, entity: EntityId) -> Vec<Offer> {
-        let perception = Perception::of(self.store(), entity);
-        action::offered(&perception, entity)
+        self.offers_to(&Perception::of(self.store(), entity))
+    }
+
+    /// The offers of the viewer of `perception` (R9, R14).
+    fn offers_to(&self, perception: &Perception<'_>) -> Vec<Offer> {
+        let entity = perception.viewer();
+        action::offered(perception, entity)
             .map(|action| Offer {
                 action,
-                cost: action::becomes(self.store(), &perception, entity, action).1,
+                cost: action::becomes(self.store(), perception, entity, action).1,
             })
             .collect()
     }
@@ -516,7 +521,7 @@ impl World {
                                 &perception,
                                 &world.store().own_state(entity),
                                 draws,
-                                &world.offers_of(entity),
+                                &world.offers_to(&perception),
                             );
                             action::resolve(world.store(), &perception, entity, choice, draws)
                         });
