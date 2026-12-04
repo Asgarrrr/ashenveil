@@ -15,8 +15,8 @@ use crate::world::Draws;
 /// C21: a reason to act that can own a turn. A species ranks them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Drive {
-    /// Pursue and strike a threat in the critical zone, with an intention
-    /// (C21, C25).
+    /// Answer a threat: warn it in the band, pursue and strike it in the
+    /// critical zone, with an intention (C21, C25).
     AnswerAThreat,
     /// A choice among the offers with no target (C22). Always active.
     Roam,

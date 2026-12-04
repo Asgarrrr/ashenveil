@@ -452,6 +452,7 @@ fn a_stranger_has_the_speed_of_a_character_whatever_the_speed_of_the_dead_or_the
 /// west of a creature, a fourth east of it. A fifth stands north of a
 /// second creature, in the narrow passage; a third creature south of the
 /// passage is walled in by the second and by a sixth character west of it.
+/// The second creature senses by contact alone.
 struct Crowd {
     world: World,
     victim: EntityId,

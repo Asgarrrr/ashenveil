@@ -117,8 +117,9 @@ pub(crate) fn becomes(
 }
 
 /// F4: what the choice of `actor` changes, or `Refused` when `allowed`
-/// says no to its action. Pure: the refusal reads only `perception`, the
-/// outcome reads the true `store` and cannot fail. The write of the choice
+/// says no to its action. Pure: the refusal reads `perception` and, for a
+/// warn, the own state of `actor` that no choice writes (ADR 0007, clause
+/// 4); the outcome reads the true `store` and cannot fail. The write of the choice
 /// comes first, with the changes of disposition it causes, then the effects
 /// of the action (ADR 0007, clause 3, C6). Every draw comes from `draws`,
 /// the handle of `actor`. The world keeps the handle, so the counts it

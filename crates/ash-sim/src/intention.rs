@@ -10,6 +10,7 @@ use ash_core::tile::TilePosition;
 use ash_core::time::Time;
 
 use crate::action::{Action, Offer};
+use crate::belief::Belief;
 use crate::controller::Choice;
 use crate::drive::{self, Drive};
 use crate::effect::Effect;
@@ -78,8 +79,9 @@ impl Distance {
 }
 
 /// C18 to C20, C25 to C28, C30 to C32: the turn of the drive that answers
-/// a threat. A held intention ends as `pursued` or `warned` says; the
-/// creature then chooses again, by the enter values. A sensed threat at the
+/// a threat. A held intention ends when its target died within the senses
+/// of the creature, or as `pursued` or `warned` says; the creature then
+/// chooses again, by the enter values. A sensed threat at the
 /// enter value of the alert distance or less sets an intention toward the
 /// nearest, among equals picked by a draw for the purpose target: to attack
 /// it in the critical zone, to warn it in the band. `None` with no
@@ -95,17 +97,33 @@ pub(crate) fn answer_a_threat(
     else {
         return None;
     };
+    let viewer = perception.viewer();
     let kept = own_state.intention().and_then(|intention| {
+        let (Some(belief), Some(patience)) = (own_state.belief(), own_state.patience()) else {
+            ash_core::invariant!("{viewer:?} holds an intention with no belief or no patience")
+        };
+        if belief.target_died {
+            return None;
+        }
         let action = match intention.answer {
             Answer::Attack => pursued(
                 perception,
-                own_state,
                 draws,
                 offers,
                 intention,
+                belief,
+                patience,
                 critical.exit,
             ),
-            Answer::Warn => warned(perception, own_state, offers, intention, critical.enter),
+            Answer::Warn => warned(
+                perception,
+                own_state,
+                offers,
+                intention,
+                belief,
+                patience,
+                critical.enter,
+            ),
         }?;
         Some(Choice {
             action,
@@ -115,7 +133,6 @@ pub(crate) fn answer_a_threat(
     if kept.is_some() {
         return kept;
     }
-    let viewer = perception.viewer();
     let (target, moves) = nearest_threat(perception, own_state, draws, alert.enter)?;
     let (action, answer) = if moves <= critical.enter {
         let Some(action) = act_on(perception, draws, offers, target, critical.enter) else {
@@ -139,30 +156,25 @@ pub(crate) fn answer_a_threat(
     })
 }
 
-/// C18 to C20, C23, C31: the act of the viewer on its held `intention`, or
-/// `None` when the intention ends. It ends when the target died within its
-/// senses, or when the viewer does not sense its target and its belief is
-/// older than its patience: a target that died or left out of its senses is
-/// lost that way. A sensed target is pursued in the critical zone at
-/// `exit`. Out of its senses, the viewer takes one step to the believed
-/// tile while that tile stands in the zone; on that tile it searches, as
-/// the roam chooses. A pursuit never reads the true position of a target
-/// the viewer does not sense.
+/// C18 to C20, C23, C31: the act of the viewer on its held `intention` to
+/// attack, with its `belief` of a target that did not die within its
+/// senses, or `None` when the intention ends. It ends when the viewer does
+/// not sense its target and its belief is older than its `patience`: a
+/// target that died or left out of its senses is lost that way. A sensed
+/// target is pursued in the critical zone at `exit`. Out of its senses, the
+/// viewer takes one step to the believed tile while that tile stands in the
+/// zone; on that tile it searches, as the roam chooses. A pursuit never
+/// reads the true position of a target the viewer does not sense.
 fn pursued(
     perception: &Perception<'_>,
-    own_state: &OwnState<'_>,
     draws: &mut Draws,
     offers: &[Offer],
     intention: Intention,
+    belief: Belief,
+    patience: u64,
     exit: u32,
 ) -> Option<Action> {
     let viewer = perception.viewer();
-    let (Some(belief), Some(patience)) = (own_state.belief(), own_state.patience()) else {
-        ash_core::invariant!("{viewer:?} holds an intention with no belief or no patience")
-    };
-    if belief.target_died {
-        return None;
-    }
     // C18: a sensed target renews the belief at this turn, so only a target
     // out of the senses can be lost.
     let target = intention.target;
@@ -178,35 +190,29 @@ fn pursued(
     step_toward(perception, draws, offers, belief.tile, exit)
 }
 
-/// C25, C30, C31: the act of the viewer on its held intention to warn, or
-/// `None` when it ends. It ends when the target died within its senses,
-/// when the target enters the critical zone at `enter`, and when no warn at
-/// the target is offered: the target left beyond the exit value of the
-/// alert distance, or the viewer forgot its harm. Out of its senses, the
-/// target leaves no offer: the viewer waits in place until its belief is
-/// older than its patience.
+/// C25, C30, C31: the act of the viewer on its held `intention` to warn,
+/// with its `belief` of a target that did not die within its senses, or
+/// `None` when the intention ends. It ends when the target enters the
+/// critical zone at `enter`, and when no warn at the target is offered: the
+/// target left beyond the exit value of the alert distance, or the viewer
+/// forgot its harm. Out of its senses, the target leaves no offer: the
+/// viewer waits in place until its belief is older than its `patience`.
 fn warned(
     perception: &Perception<'_>,
     own_state: &OwnState<'_>,
     offers: &[Offer],
     intention: Intention,
+    belief: Belief,
+    patience: u64,
     enter: u32,
 ) -> Option<Action> {
-    let viewer = perception.viewer();
-    let (Some(belief), Some(patience)) = (own_state.belief(), own_state.patience()) else {
-        ash_core::invariant!("{viewer:?} holds an intention with no belief or no patience")
-    };
-    if belief.target_died {
-        return None;
-    }
     let target = intention.target;
     if !perception.perceives(target) {
         return (!belief.is_older_than(patience, perception.time())).then_some(Action::Wait);
     }
-    let from = perception.position(viewer);
-    let tile = perception.position(target);
-    let critical = floor(from, tile) <= enter
-        && moves_to(&perception.map().moves_within(from, enter), tile).is_some();
+    let critical = threats_within(perception, own_state, enter)
+        .iter()
+        .any(|&(threat, _)| threat == target);
     if critical {
         return None;
     }
@@ -297,9 +303,9 @@ fn attack_on(perception: &Perception<'_>, offers: &[Offer], target: EntityId) ->
 /// stands in the critical zone at `value`: the offered attack on it, or
 /// `step_toward` its tile. `None` when `target` stands outside the zone:
 /// nothing is drawn. A target the viewer can attack is adjacent, one move
-/// away (A3). An intention forms only toward a target at 1 move or more
-/// within the enter value, so `value` is at least 1 and the attack needs no
-/// walk.
+/// away (A3). An intention to attack forms only toward a target at 1 move
+/// or more within the enter value of the critical distance, so `value` is
+/// at least 1 and the attack needs no walk.
 fn act_on(
     perception: &Perception<'_>,
     draws: &mut Draws,
@@ -356,7 +362,7 @@ fn step_toward(
 /// `entity` at its turn, first among the effects of its choice, then the
 /// changes of disposition it causes, in order: toward the character it
 /// targeted, then toward the one it targets now. A character whose
-/// disposition stays the same perceives no change: a kept target with a
+/// disposition stays the same perceives no change: the same target with a
 /// new answer changes once. Nothing when the intention does not change. A
 /// target that is no character, or no longer embodied, perceives no change.
 pub(crate) fn written(store: &Store, entity: EntityId, chosen: Option<Intention>) -> Vec<Effect> {
