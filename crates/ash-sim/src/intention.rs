@@ -90,11 +90,12 @@ impl Distance {
 /// intention ends when its target died within the senses of the creature;
 /// else when the creature no longer regards the species of its target as a
 /// threat (C13, C31); else, for an intention to attack, when its pursuit is
-/// fruitless; else as `pursued` or `warned` says. At a fruitless pursuit
-/// the creature adds its target to `ignored`, unless an end of the ignoring
-/// holds at this turn (C33). The creature then chooses again, by the enter
-/// values. A sensed threat at the enter value of the alert distance or
-/// less, and not in `ignored`, sets an intention toward the nearest, among
+/// fruitless; else when a more urgent threat takes its target (C28); else
+/// as `pursued` or `warned` says. At a fruitless pursuit the creature adds
+/// its target to `ignored`, unless an end of the ignoring holds at this
+/// turn (C33). The creature then chooses again, by the enter values. A
+/// sensed threat at the enter value of the alert distance or less, and not
+/// in `ignored`, sets an intention toward the most urgent (C27), among
 /// equals picked by a draw for the purpose target: to attack it in the
 /// critical zone, to warn it in the band. `None` with no intention: the
 /// drive is not active. An entity with no alert distance or no critical
@@ -344,8 +345,10 @@ fn warn_at(offers: &[Offer], target: EntityId) -> Option<Action> {
 }
 
 /// C27, C28: whether another candidate is more urgent than the target of
-/// the held `intention`, so it takes the target.
-#[expect(unused_variables, reason = "the signatures commit of spec 0007, S1")]
+/// the held `intention`, so it takes the target. A candidate is a sensed
+/// threat at `alert` moves or fewer, not in `ignored`; its zone is critical
+/// at `critical` moves or fewer. The distance alone never takes the target,
+/// and nothing is drawn.
 fn taken(
     perception: &Perception<'_>,
     own_state: &OwnState<'_>,
@@ -354,7 +357,21 @@ fn taken(
     alert: u32,
     critical: u32,
 ) -> bool {
-    false
+    let target = intention.target;
+    // C24, C28, spec 0007, readings 2 and 3: the target holds the zone of its
+    // answer while C25 keeps it, by the exit values, sensed or not. A target
+    // out of the senses struck nothing since the last turn: a strike would
+    // give it to the senses (spec 0005, S7, amendment 3).
+    let held = (
+        intention.answer == Answer::Attack,
+        perception.perceives(target) && struck(perception, target),
+    );
+    // C27: the zone first, then the strike, so the larger pair is the more
+    // urgent.
+    threats_within(perception, own_state, alert)
+        .into_iter()
+        .filter(|&(threat, _)| threat != target && !ignored.contains(&threat))
+        .any(|(threat, moves)| (moves <= critical, struck(perception, threat)) > held)
 }
 
 /// C25, C27, C33: the most urgent sensed threat at `alert` moves or fewer,
