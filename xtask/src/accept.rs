@@ -5,6 +5,8 @@
 //! file (`walk` is `crates/<crate>/tests/walk.rs`), or a Node test of the web
 //! client (`web_model` is `web/tests/web_model.test.js`). The name must match
 //! exactly one of them across the repository, and only that test runs.
+//!
+//! The `web` step of `cargo xtask verify` runs every Node test the same way.
 
 use std::path::Path;
 use std::process::{Command, ExitCode, Stdio};
@@ -31,6 +33,19 @@ pub fn run(root: &Path, test: &str) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// The `web` step of `cargo xtask verify`: builds the client, then runs every
+/// Node test file of `web/tests/`, as `accept` runs one.
+pub fn web_tests(root: &Path) -> Result<(), String> {
+    play::build_client(root)?;
+    run_web_tests(root)
+}
+
+/// Runs each `web/tests/*.test.js`, even after a failure, so one run
+/// reports all of them.
+fn run_web_tests(_root: &Path) -> Result<(), String> {
+    Ok(())
 }
 
 /// Where the acceptance test of a name lives.

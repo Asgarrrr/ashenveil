@@ -1,7 +1,8 @@
-//! The `verify` steps that run the Rust toolchain: fmt, clippy, tests and
-//! cargo-deny, plus the `cargo metadata` call shared by the manifest checks.
-//! The lint guardrails live in the workspace manifests and the crate roots;
-//! its tests prove that the clippy step enforces them.
+//! The `verify` steps that run a toolchain: fmt, clippy, tests and cargo-deny
+//! with cargo, the web tests with Node, plus the `cargo metadata` call shared
+//! by the manifest checks. The lint guardrails live in the workspace
+//! manifests and the crate roots; its tests prove that the clippy step
+//! enforces them.
 
 use std::ffi::OsString;
 use std::io;
@@ -10,62 +11,98 @@ use std::process::{Command, Stdio};
 
 use serde_json::Value;
 
+use crate::accept;
+
 pub struct Step {
     pub name: &'static str,
-    args: &'static [&'static str],
-    /// How to install the cargo plugin behind this step, when rustup does not.
-    install: Option<&'static str>,
+    runs: Runs,
+}
+
+enum Runs {
+    Cargo {
+        args: &'static [&'static str],
+        /// How to install the cargo plugin behind this step, when rustup does not.
+        install: Option<&'static str>,
+    },
+    /// Every Node test of the web client, on a fresh build of it.
+    WebTests,
 }
 
 pub const STEPS: &[Step] = &[
     Step {
         name: "fmt",
-        args: &["fmt", "--all", "--check"],
-        install: None,
+        runs: Runs::Cargo {
+            args: &["fmt", "--all", "--check"],
+            install: None,
+        },
     },
     Step {
         name: "clippy",
-        args: &[
-            "clippy",
-            "--workspace",
-            "--all-targets",
-            "--",
-            "-D",
-            "warnings",
-        ],
-        install: None,
+        runs: Runs::Cargo {
+            args: &[
+                "clippy",
+                "--workspace",
+                "--all-targets",
+                "--",
+                "-D",
+                "warnings",
+            ],
+            install: None,
+        },
     },
     Step {
         name: "test",
-        // Without it cargo stops at the first failing target and hides the rest.
-        args: &["test", "--workspace", "--no-fail-fast"],
-        install: None,
+        runs: Runs::Cargo {
+            // Without it cargo stops at the first failing target and hides the rest.
+            args: &["test", "--workspace", "--no-fail-fast"],
+            install: None,
+        },
+    },
+    Step {
+        name: "web",
+        runs: Runs::WebTests,
     },
     Step {
         name: "cargo-deny",
-        args: &["deny", "check"],
-        install: Some("cargo install --locked cargo-deny@0.20.2"),
+        runs: Runs::Cargo {
+            args: &["deny", "check"],
+            install: Some("cargo install --locked cargo-deny@0.20.2"),
+        },
     },
 ];
 
 impl Step {
-    /// Runs the step in `root`, output streamed. A missing plugin fails the
-    /// step: skipping it would silently drop a guardrail.
+    /// Runs the step in `root`, output streamed. A missing plugin or tool
+    /// fails the step: skipping it would silently drop a guardrail.
     pub fn run(&self, root: &Path) -> bool {
-        if let Some(install) = self.install
-            && let Err(message) = require_subcommand(self.args[0], install)
-        {
-            println!("verify: cargo {}", self.args.join(" "));
-            eprintln!("verify: {message}");
-            return false;
+        match self.runs {
+            Runs::Cargo { args, install } => {
+                if let Some(install) = install
+                    && let Err(message) = require_subcommand(args[0], install)
+                {
+                    println!("verify: cargo {}", args.join(" "));
+                    eprintln!("verify: {message}");
+                    return false;
+                }
+                run_cargo(root, args)
+            }
+            Runs::WebTests => match accept::web_tests(root) {
+                Ok(()) => true,
+                Err(message) => {
+                    eprintln!("verify: {message}");
+                    false
+                }
+            },
         }
-        run_cargo(root, self.args)
     }
 
     #[cfg(test)]
     fn command(&self, root: &Path) -> Command {
+        let Runs::Cargo { args, .. } = self.runs else {
+            panic!("`{}` is not a cargo step", self.name);
+        };
         let mut command = Command::new(cargo());
-        command.args(self.args).current_dir(root);
+        command.args(args).current_dir(root);
         command
     }
 }

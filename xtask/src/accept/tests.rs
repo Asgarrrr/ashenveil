@@ -129,6 +129,35 @@ fn name_of_a_web_test_and_a_cargo_test_is_refused() {
     assert!(accept(&repo, "walk").is_err());
 }
 
+/// A repository whose `web/tests/` holds `files` as `(name, source)` pairs.
+fn web_tests(files: &[(&str, &str)]) -> TestRepo {
+    let repo = TestRepo::new();
+    repo.write("web/package.json", "{ \"type\": \"module\" }\n");
+    for (name, source) in files {
+        repo.write(&format!("web/tests/{name}"), source);
+    }
+    repo
+}
+
+#[test]
+fn web_step_passes_when_every_web_test_passes() {
+    let repo = web_tests(&[("a.test.js", NODE_PASS), ("b.test.js", NODE_PASS)]);
+    run_web_tests(repo.root()).unwrap();
+}
+
+#[test]
+fn red_web_test_in_any_file_fails_the_web_step() {
+    let repo = web_tests(&[("a.test.js", NODE_PASS), ("b.test.js", NODE_FAIL)]);
+    let error = run_web_tests(repo.root()).unwrap_err();
+    assert!(error.contains("web/tests/b.test.js"), "{error}");
+}
+
+#[test]
+fn web_test_file_that_runs_no_test_fails_the_web_step() {
+    let repo = web_tests(&[("a.test.js", ""), ("b.test.js", NODE_PASS)]);
+    assert!(run_web_tests(repo.root()).is_err());
+}
+
 /// The TAP output of Node 24 for `file` holding one test named `x` whose
 /// result line is `result`, duration lines dropped.
 fn tap(result: &str, summary: &str) -> String {
