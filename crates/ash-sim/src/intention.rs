@@ -82,15 +82,16 @@ impl Distance {
 /// C18 to C20, C25 to C28, C30 to C33: the turn of the drive that answers
 /// a threat, with the action and the intention it chooses. A held
 /// intention ends when its target died within the senses of the creature;
-/// else an intention to attack ends when its pursuit is fruitless, and the
-/// creature adds its target to `ignored` when no end of the ignoring holds
-/// at this turn; else it ends as `pursued` or `warned` says. The creature
-/// then chooses again, by the enter values. A sensed threat at the enter
-/// value of the alert distance or less, and not in `ignored`, sets an
-/// intention toward the nearest, among equals picked by a draw for the
-/// purpose target: to attack it in the critical zone, to warn it in the
-/// band. `None` with no intention: the drive is not active. An entity with
-/// no alert distance or no critical distance never forms one (C37).
+/// else, for an intention to attack, when its pursuit is fruitless; else as
+/// `pursued` or `warned` says. At a fruitless pursuit the creature adds its
+/// target to `ignored`, unless an end of the ignoring holds at this turn
+/// (C33). The creature then chooses again, by the enter values. A sensed
+/// threat at the enter value of the alert distance or less, and not in
+/// `ignored`, sets an intention toward the nearest, among equals picked by
+/// a draw for the purpose target: to attack it in the critical zone, to
+/// warn it in the band. `None` with no intention: the drive is not active.
+/// An entity with no alert distance or no critical distance never forms one
+/// (C37).
 pub(crate) fn answer_a_threat(
     perception: &Perception<'_>,
     own_state: &OwnState<'_>,
@@ -115,9 +116,10 @@ pub(crate) fn answer_a_threat(
         // before the pursuit and its draws.
         if intention.answer == Answer::Attack && fruitless(own_state, intention, perception.time())
         {
-            // C33 ranks above amendment 12: `still_ignored` has already run
-            // at this turn, so an end of the ignoring that holds now must
-            // leave the target a candidate of the new choice.
+            // C33: an end of the ignoring can hold at this turn.
+            // `still_ignored` ran before this rule, so check it here: else a
+            // target that struck the creature, or left its senses, would miss
+            // the new choice (C32).
             if ignoring_holds(perception, &mut None, intention.target, alert.exit) {
                 ignored.push(intention.target);
             }
