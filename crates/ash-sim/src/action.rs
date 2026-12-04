@@ -15,6 +15,7 @@ use crate::healing;
 use crate::intention;
 use crate::perception::{ChangeKind, Outcome, PerceivedChange, Perception};
 use crate::scheduler::Entry;
+use crate::warn;
 use crate::world::{Draws, Store};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,14 +26,17 @@ pub enum Action {
     Wait,
     /// Strike the entity on the adjacent tile in a direction (A3).
     Attack(Direction),
+    /// Tell this entity that it stands too close (C29). Never offered to a
+    /// character (C37).
+    Warn(EntityId),
 }
 
 impl Action {
-    /// R6: the base cost (R5, A5) divided by the entity's speed.
+    /// R6: the base cost (R5, A5, C29) divided by the entity's speed.
     pub fn cost(self, speed: Speed) -> ActionCost {
         let base_cost = match self {
             Self::Move(_) | Self::Attack(_) => ActionCost::new(100),
-            Self::Wait => ActionCost::new(50),
+            Self::Wait | Self::Warn(_) => ActionCost::new(50),
         };
         base_cost.divided_by(speed)
     }
@@ -50,10 +54,16 @@ pub struct Offer {
     pub cost: ActionCost,
 }
 
-/// R10, R11, R14, A3: whether the rules let `actor` take `action`, judged on
-/// what it perceives alone. The offers are the actions it allows, so an
-/// offered action is never refused.
-pub(crate) fn allowed(perception: &Perception<'_>, actor: EntityId, action: Action) -> bool {
+/// R10, R11, R14, A3, C30: whether the rules let `actor` take `action`,
+/// judged on what it perceives and, for a warn, on the parameters and the
+/// regards of its own state that no choice writes (ADR 0007, clause 4). The
+/// offers are the actions it allows, so an offered action is never refused.
+pub(crate) fn allowed(
+    store: &Store,
+    perception: &Perception<'_>,
+    actor: EntityId,
+    action: Action,
+) -> bool {
     let from = perception.position(actor);
     match action {
         Action::Wait => true,
@@ -64,21 +74,26 @@ pub(crate) fn allowed(perception: &Perception<'_>, actor: EntityId, action: Acti
             perception.map().allows_move(from, direction)
                 && perception.occupant(from.step(direction)).is_some()
         }
+        Action::Warn(target) => warn::offered(store, perception, actor).contains(&target),
     }
 }
 
-/// R14: every action `actor` is allowed, the wait first, then the moves and
-/// the attacks clockwise from the north. The same for every controller (R3).
-pub(crate) fn offered<'p>(
-    perception: &'p Perception<'_>,
-    actor: EntityId,
-) -> impl Iterator<Item = Action> + 'p {
+/// R14, C30: every action `actor` is allowed, the wait first, then the
+/// moves and the attacks clockwise from the north, then the warns in the
+/// creation order of their targets. The same for every controller (R3).
+pub(crate) fn offered(store: &Store, perception: &Perception<'_>, actor: EntityId) -> Vec<Action> {
     let moves = Direction::ALL.map(Action::Move);
     let attacks = Direction::ALL.map(Action::Attack);
     core::iter::once(Action::Wait)
         .chain(moves)
         .chain(attacks)
-        .filter(move |&action| allowed(perception, actor, action))
+        .filter(|&action| allowed(store, perception, actor, action))
+        .chain(
+            warn::offered(store, perception, actor)
+                .into_iter()
+                .map(Action::Warn),
+        )
+        .collect()
 }
 
 /// R9, A1, A5: the action that `submitted`, which the rules allow `actor`,
@@ -121,7 +136,7 @@ pub(crate) fn resolve(
     if store.head().1 != Entry::Turn(actor) {
         ash_core::invariant!("{actor:?} acts out of its turn");
     }
-    if !allowed(perception, actor, action) {
+    if !allowed(store, perception, actor, action) {
         return Err(Refused);
     }
     let (action, cost) = becomes(store, perception, actor, action);
@@ -144,6 +159,8 @@ pub(crate) fn resolve(
             }
         }
         Action::Attack(direction) => combat::attack(store, actor, direction, draws),
+        // C29: a warn has no other effect.
+        Action::Warn(target) => Outcome::Warned(target),
     };
     // R7: the effect happens now; the cost delays the actor's next turn.
     in_order.push(Effect::Perceive(PerceivedChange {

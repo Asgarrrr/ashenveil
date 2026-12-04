@@ -195,6 +195,7 @@ fn cost_of(outcome: Outcome, speed: Speed) -> u64 {
         Outcome::Stepped(direction) => Action::Move(direction),
         Outcome::Bumped(_) => Action::Move(Direction::North),
         Outcome::Hit(_) | Outcome::Missed(_) => Action::Attack(Direction::North),
+        Outcome::Warned(target) => Action::Warn(target),
     };
     action.cost(speed).units()
 }

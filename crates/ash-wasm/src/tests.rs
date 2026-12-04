@@ -183,7 +183,7 @@ fn each_perceived_change_crosses_as_its_json() {
     let tile = [3_u32, 4, 1].map(u32::to_le_bytes).concat();
     // Tag 2 is a perceived change; its next tag is the kind of change.
     let hit_points = [7_u32, 10].map(u32::to_le_bytes).concat();
-    let changes: [(&[&[u8]], &str); 10] = [
+    let changes: [(&[&[u8]], &str); 13] = [
         (
             &[&[2, 0], &time, &entity, &[0, 4]],
             r#"{"kind":"act","time":25,"entity":2,"outcome":{"kind":"stepped","direction":"south"}}"#,
@@ -205,6 +205,10 @@ fn each_perceived_change_crosses_as_its_json() {
             r#"{"kind":"act","time":25,"entity":2,"outcome":{"kind":"missed","target":5}}"#,
         ),
         (
+            &[&[2, 0], &time, &entity, &[5], &other],
+            r#"{"kind":"act","time":25,"entity":2,"outcome":{"kind":"warned","target":5}}"#,
+        ),
+        (
             &[&[2, 1], &time, &entity],
             r#"{"kind":"death","time":25,"entity":2}"#,
         ),
@@ -215,6 +219,14 @@ fn each_perceived_change_crosses_as_its_json() {
         (
             &[&[2, 3], &time, &entity, &[1]],
             r#"{"kind":"disposition","time":25,"entity":2,"disposition":"hostile"}"#,
+        ),
+        (
+            &[&[2, 3], &time, &entity, &[2]],
+            r#"{"kind":"disposition","time":25,"entity":2,"disposition":"neutral"}"#,
+        ),
+        (
+            &[&[2, 3], &time, &entity, &[3]],
+            r#"{"kind":"disposition","time":25,"entity":2,"disposition":"warning"}"#,
         ),
         (
             &[&[2, 4], &time, &entity, &tile],

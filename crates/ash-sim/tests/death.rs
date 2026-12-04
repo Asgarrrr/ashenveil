@@ -82,7 +82,10 @@ fn names(change: PerceivedChange, entity: EntityId) -> bool {
             | ChangeKind::Arrival(_)
             | ChangeKind::HitPoints { .. } => false,
             ChangeKind::Act(
-                Outcome::Bumped(target) | Outcome::Hit(target) | Outcome::Missed(target),
+                Outcome::Bumped(target)
+                | Outcome::Hit(target)
+                | Outcome::Missed(target)
+                | Outcome::Warned(target),
             ) => target == entity,
         }
 }

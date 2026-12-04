@@ -201,6 +201,8 @@ function happened(world: PerceivedWorld, outcome: Outcome): string {
       return `hits ${name(world, outcome.target)}`;
     case "missed":
       return `misses ${name(world, outcome.target)}`;
+    case "warned":
+      return `warns ${name(world, outcome.target)}`;
   }
 }
 

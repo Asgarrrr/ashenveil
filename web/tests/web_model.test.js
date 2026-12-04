@@ -803,7 +803,7 @@ test("a change of disposition changes the disposition of its creature alone", ()
 test("a change of disposition decodes to the disposition its tag names", () => {
   // A change is tag 2, then kind 3 for a change of disposition, the time
   // and the entity, little-endian, then the tag of a disposition.
-  const names = { 1: "hostile", 2: "neutral" };
+  const names = { 1: "hostile", 2: "neutral", 3: "warning" };
   for (const [tag, disposition] of Object.entries(names)) {
     const bytes = Uint8Array.of(2, 3, 44, 1, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, Number(tag));
     assert.deepEqual(decodeServerMessage(bytes), {
@@ -811,6 +811,58 @@ test("a change of disposition decodes to the disposition its tag names", () => {
       change: { kind: "disposition", time: 300, entity: 7, disposition },
     });
   }
+});
+
+test("the model holds three dispositions, and the map draws each apart", () => {
+  // C5: a creature is hostile, neutral or warning toward the character.
+  // Each change of disposition crosses as the bytes the server sends: kind
+  // 3, time 0, the entity, then the tag of the disposition.
+  const world = new PerceivedWorld();
+  world.apply({ kind: "awaited", time: 0, entity: 0, actions: [] });
+  world.apply(
+    snapshot([
+      perceivedEntity(0, 0, 0, null, hitPoints(10, 10)),
+      perceivedEntity(1, 1, 0, "neutral"),
+      perceivedEntity(2, 2, 0, "neutral"),
+      perceivedEntity(3, 3, 0, "hostile"),
+    ]),
+  );
+  const turning = (entity, tag) => decodeServerMessage(Uint8Array.of(2, 3, ...Array(8).fill(0), entity, 0, 0, 0, tag));
+  for (const [entity, tag] of [
+    [1, 1],
+    [2, 3],
+    [3, 2],
+  ]) {
+    const message = turning(entity, tag);
+    assert.ok(message, `disposition tag ${tag} does not decode`);
+    world.apply(message);
+  }
+
+  assert.deepEqual(dispositions(world), [
+    [0, null],
+    [1, "hostile"],
+    [2, "warning"],
+    [3, "neutral"],
+  ]);
+  assert.deepEqual(
+    glyphs(world).map(({ text }) => text),
+    ["@", "e", "e", "e"],
+  );
+  const styles = glyphs(world).map(({ style }) => style);
+  assert.equal(new Set(styles).size, 4, `${styles}`);
+});
+
+test("a warn decodes to its target, and the log line says whom it warned", () => {
+  // An act is kind 0, then outcome 5 for a warn and its target.
+  const bytes = Uint8Array.of(2, 0, 44, 1, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 5, 0, 0, 0, 0);
+  const warned = act(300, 2, { kind: "warned", target: 0 });
+  assert.deepEqual(decodeServerMessage(bytes), { kind: "perceived", change: warned });
+
+  const world = replay(attack);
+  assert.equal(logLine(world, warned), "300  entity 2 warns @");
+  world.apply({ kind: "perceived", change: warned });
+  assert.deepEqual(world.log.at(-1), warned);
+  assert.deepEqual(world.entities, replay(attack).entities, "the warn changed an entity");
 });
 
 test("the page logs a change of disposition as the creature turning hostile", () => {

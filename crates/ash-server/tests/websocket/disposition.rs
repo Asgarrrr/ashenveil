@@ -9,5 +9,6 @@ pub fn to_wire(disposition: SimDisposition) -> WireDisposition {
     match disposition {
         SimDisposition::Hostile => WireDisposition::Hostile,
         SimDisposition::Neutral => WireDisposition::Neutral,
+        SimDisposition::Warning => WireDisposition::Warning,
     }
 }

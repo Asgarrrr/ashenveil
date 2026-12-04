@@ -251,7 +251,7 @@ fn the_client_perceives_the_creature_only_through_what_a_character_may_perceive(
     for pair in creature_acts.windows(2) {
         let paid = pair[1].0.units() - pair[0].0.units();
         let cost = match pair[0].1 {
-            Outcome::Waited => 25,
+            Outcome::Waited | Outcome::Warned(_) => 25,
             Outcome::Stepped(_) | Outcome::Bumped(_) | Outcome::Hit(_) | Outcome::Missed(_) => 50,
         };
         assert_eq!(paid, cost, "after {:?}", pair[0]);

@@ -140,6 +140,7 @@ fn outcome_to_wire(outcome: SimOutcome) -> Outcome {
         SimOutcome::Bumped(target) => Outcome::Bumped(target),
         SimOutcome::Hit(target) => Outcome::Hit(target),
         SimOutcome::Missed(target) => Outcome::Missed(target),
+        SimOutcome::Warned(target) => Outcome::Warned(target),
     }
 }
 
@@ -170,6 +171,7 @@ fn disposition_to_wire(disposition: SimDisposition) -> Disposition {
     match disposition {
         SimDisposition::Hostile => Disposition::Hostile,
         SimDisposition::Neutral => Disposition::Neutral,
+        SimDisposition::Warning => Disposition::Warning,
     }
 }
 

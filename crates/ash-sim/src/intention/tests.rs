@@ -55,6 +55,7 @@ fn a_kept_intention_keeps_the_time_it_began() {
             drive: Drive::AnswerAThreat,
             target: character,
             began,
+            answer: Answer::Attack,
         })
     );
 }
@@ -158,6 +159,7 @@ fn a_creature_that_senses_its_target_again_keeps_its_intention_and_renews_its_be
                     drive: Drive::AnswerAThreat,
                     target: character,
                     began: Time::ZERO,
+                    answer: Answer::Attack,
                 }),
                 "seed {seed}: {seen:?}"
             );
@@ -210,6 +212,7 @@ fn a_creature_that_regards_its_own_species_as_a_threat_targets_another_of_it() {
                 drive: Drive::AnswerAThreat,
                 target: other,
                 began: Time::ZERO,
+                answer: Answer::Attack,
             }),
             "seed {seed}"
         );

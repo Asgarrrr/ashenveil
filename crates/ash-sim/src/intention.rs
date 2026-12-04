@@ -1,6 +1,6 @@
 //! Intention: what a creature is set on from turn to turn (C4), and the
-//! rule of the critical zone that forms it, keeps it and ends it (C24 to
-//! C28, C31, C32).
+//! rule of the band and the critical zone that forms it, keeps it and ends
+//! it (C24 to C28, C30 to C32).
 
 use alloc::vec::Vec;
 
@@ -20,14 +20,38 @@ use crate::species::Species;
 use crate::world::{Draws, Store};
 
 /// C4: what a creature is set on from turn to turn. Only its choice writes
-/// it, at its own turn (C39, ADR 0007, clause 3). Spec 0005, S4: every
-/// intention answers a threat and is to attack; S6 adds the warn.
+/// it, at its own turn (C39, ADR 0007, clause 3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Intention {
     pub(crate) drive: Drive,
     pub(crate) target: EntityId,
     /// The time of the turn it formed. Spec 0005, S7 reads it.
     pub(crate) began: Time,
+    /// C4: whether it is to warn its target or to attack it.
+    pub(crate) answer: Answer,
+}
+
+/// C4, C25: how an intention answers a threat.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Answer {
+    #[expect(dead_code, reason = "spec 0005, S6: the rule of the band forms it")]
+    /// Stay in place and warn the target: its zone is the band.
+    Warn,
+    /// Pursue the target and strike it: its zone is the critical zone.
+    Attack,
+}
+
+/// C5: the disposition that `character` perceives of a creature that holds
+/// `intention`: warning or hostile when it targets `character`, as its
+/// answer says, neutral otherwise.
+pub(crate) fn disposition_toward(intention: Option<Intention>, character: EntityId) -> Disposition {
+    match intention {
+        Some(Intention { target, answer, .. }) if target == character => match answer {
+            Answer::Warn => Disposition::Warning,
+            Answer::Attack => Disposition::Hostile,
+        },
+        _ => Disposition::Neutral,
+    }
 }
 
 /// C24: a distance in moves, with an enter value and an exit value at
@@ -46,6 +70,12 @@ impl Distance {
             ash_core::invariant!("the exit value {exit} is below the enter value {enter}");
         }
         Self { enter, exit }
+    }
+
+    /// The exit value: a target beyond it leaves the zone (C24).
+    #[expect(dead_code, reason = "spec 0005, S6: the offer of a warn reads it")]
+    pub(crate) fn exit(self) -> u32 {
+        self.exit
     }
 }
 
@@ -92,6 +122,7 @@ pub(crate) fn answer_a_threat(
             drive: Drive::AnswerAThreat,
             target,
             began: perception.time(),
+            answer: Answer::Attack,
         }),
     })
 }
@@ -253,10 +284,11 @@ fn step_toward(
 
 /// C5, C6, ADR 0007, clause 3: the write of the intention `chosen` by
 /// `entity` at its turn, first among the effects of its choice, then the
-/// changes of disposition it causes, in order: neutral toward the
-/// character it no longer targets, hostile toward the one it targets now.
-/// Nothing when the intention does not change. A target that is no
-/// character, or no longer embodied, perceives no change.
+/// changes of disposition it causes, in order: toward the character it
+/// targeted, then toward the one it targets now. A character whose
+/// disposition stays the same perceives no change: a kept target with a
+/// new answer changes once. Nothing when the intention does not change. A
+/// target that is no character, or no longer embodied, perceives no change.
 pub(crate) fn written(store: &Store, entity: EntityId, chosen: Option<Intention>) -> Vec<Effect> {
     let held = store.own_state(entity).intention();
     if held == chosen {
@@ -268,16 +300,13 @@ pub(crate) fn written(store: &Store, entity: EntityId, chosen: Option<Intention>
     }];
     let target = |intention: Option<Intention>| intention.map(|intention| intention.target);
     let (before, after) = (target(held), target(chosen));
-    if before == after {
-        return effects;
-    }
-    let changes = [
-        (before, Disposition::Neutral),
-        (after, Disposition::Hostile),
-    ];
-    for (toward, disposition) in changes {
-        let Some(toward) = toward else { continue };
-        if store.is_embodied(toward) && store.species(toward) == Species::Character {
+    let after = after.filter(|&after| Some(after) != before);
+    for toward in [before, after].into_iter().flatten() {
+        let disposition = disposition_toward(chosen, toward);
+        if disposition != disposition_toward(held, toward)
+            && store.is_embodied(toward)
+            && store.species(toward) == Species::Character
+        {
             effects.push(Effect::Perceive(PerceivedChange {
                 time: store.clock(),
                 entity,

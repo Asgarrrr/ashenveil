@@ -44,12 +44,13 @@ impl Species {
             Self::BeingHostileByNature => (1, 6, 100),
             Self::NeutralCreature => (2, 6, 100),
         };
-        // C34, C35, C37: the being hostile by nature pursues, the neutral
-        // creature holds its place, a character has no critical distance.
-        let critical_distance = match self {
-            Self::Character => None,
-            Self::BeingHostileByNature => Some(Distance::new(6, 8)),
-            Self::NeutralCreature => Some(Distance::new(1, 1)),
+        // C34, C35, C37: the being hostile by nature pursues and has no band,
+        // the neutral creature warns and holds its place, a character has no
+        // distance.
+        let (alert_distance, critical_distance) = match self {
+            Self::Character => (None, None),
+            Self::BeingHostileByNature => (Some(Distance::new(6, 8)), Some(Distance::new(6, 8))),
+            Self::NeutralCreature => (Some(Distance::new(3, 4)), Some(Distance::new(1, 1))),
         };
         // C14, C17, C20, C34, C37: a character perceives the whole map and
         // holds no patience.
@@ -71,6 +72,7 @@ impl Species {
             hit_points,
             healing_time,
             regards,
+            alert_distance,
             critical_distance,
             sight,
             patience,
@@ -93,6 +95,8 @@ pub struct Parameters {
     pub(crate) healing_time: NonZeroU64,
     /// C9: its base regard toward each species, by rank.
     pub(crate) regards: [Regard; SPECIES],
+    /// C24: the distance at which it starts to answer a threat.
+    pub(crate) alert_distance: Option<Distance>,
     /// C24: the distance at which it sets out to attack a threat.
     pub(crate) critical_distance: Option<Distance>,
     /// C14, C17: what it perceives of the other entities.

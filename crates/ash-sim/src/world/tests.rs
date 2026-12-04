@@ -10,7 +10,7 @@ use crate::controller::Choice;
 use crate::death::Corpse;
 use crate::drive::Drive;
 use crate::healing;
-use crate::intention::Intention;
+use crate::intention::{Answer, Intention};
 use crate::perception::{Disposition, Outcome};
 use crate::regard::{MemoryOfAHarm, Regard};
 
@@ -827,6 +827,7 @@ fn the_move_of_a_creature_into_a_creature_hostile_toward_it_is_a_bump() {
                     drive: Drive::AnswerAThreat,
                     target: mover,
                     began: world.clock(),
+                    answer: Answer::Attack,
                 }),
             }],
             draws: None,
@@ -930,6 +931,7 @@ fn a_creature_keeps_its_healing_numbers_through_a_change_of_disposition() {
                 drive: Drive::AnswerAThreat,
                 target: character,
                 began: world.clock(),
+                answer: Answer::Attack,
             }),
         }],
         draws: None,
@@ -1684,6 +1686,7 @@ fn two_worlds_that_differ_by_one_intention_differ() {
                 drive: Drive::AnswerAThreat,
                 target: character,
                 began: world.clock(),
+                answer: Answer::Attack,
             }),
         }],
         draws: None,

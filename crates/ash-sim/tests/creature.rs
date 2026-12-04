@@ -164,7 +164,7 @@ fn the_creature_moves_twice_per_character_move_for_50_and_waits_for_25() {
     for pair in creature_acts.windows(2) {
         let paid = pair[1].0.units() - pair[0].0.units();
         let cost = match pair[0].1 {
-            Outcome::Waited => 25,
+            Outcome::Waited | Outcome::Warned(_) => 25,
             Outcome::Stepped(_) | Outcome::Bumped(_) | Outcome::Hit(_) | Outcome::Missed(_) => 50,
         };
         assert_eq!(paid, cost, "after {:?}", pair[0]);

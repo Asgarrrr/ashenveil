@@ -4,7 +4,7 @@ use super::*;
 use crate::controller::Choice;
 use crate::controller::Controller;
 use crate::drive::Drive;
-use crate::intention::Intention;
+use crate::intention::{Answer, Intention};
 use crate::species::Species;
 use crate::world::World;
 
@@ -30,6 +30,7 @@ fn a_refused_choice_writes_no_intention() {
             drive: Drive::AnswerAThreat,
             target: character,
             began: world.clock(),
+            answer: Answer::Attack,
         }),
     };
 

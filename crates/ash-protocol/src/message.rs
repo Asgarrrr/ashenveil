@@ -44,6 +44,9 @@ pub enum Disposition {
     Hostile,
     /// A move into the creature is a bump (A2).
     Neutral,
+    /// The creature intends to warn the character (C5, C25). A move into it
+    /// is a bump (A2).
+    Warning,
 }
 
 /// What the character perceives of another entity's hit points (A10): a
@@ -127,6 +130,8 @@ pub enum Outcome {
     Hit(EntityId),
     /// An attack missed this entity (A6).
     Missed(EntityId),
+    /// A warn told this entity that it stands too close (C29).
+    Warned(EntityId),
 }
 
 /// What died: a character or a creature (D4).
@@ -301,6 +306,7 @@ impl Wire for Option<Disposition> {
             None => 0,
             Some(Disposition::Hostile) => 1,
             Some(Disposition::Neutral) => 2,
+            Some(Disposition::Warning) => 3,
         };
         tag.write(out);
     }
@@ -400,6 +406,10 @@ impl Wire for Outcome {
             }
             Self::Missed(target) => {
                 4_u8.write(out);
+                target.write(out);
+            }
+            Self::Warned(target) => {
+                5_u8.write(out);
                 target.write(out);
             }
         }

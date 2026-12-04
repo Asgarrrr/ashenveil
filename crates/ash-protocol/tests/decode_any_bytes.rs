@@ -85,6 +85,12 @@ fn server_messages() -> Vec<ServerMessage> {
                     disposition: Some(Disposition::Neutral),
                     health: PerceivedHealth::Condition(Condition::Dying),
                 },
+                PerceivedEntity {
+                    entity: EntityId::new(3),
+                    position: TilePosition { x: 0, y: 0, z: 0 },
+                    disposition: Some(Disposition::Warning),
+                    health: PerceivedHealth::Condition(Condition::Wounded),
+                },
             ],
             corpses: vec![
                 PerceivedCorpse {
@@ -132,6 +138,12 @@ fn server_messages() -> Vec<ServerMessage> {
         perceived(150, 1, Outcome::Bumped(EntityId::new(u32::MAX))),
         perceived(200, 0, Outcome::Hit(EntityId::new(1))),
         perceived(u64::MAX, 0, Outcome::Missed(EntityId::new(1))),
+        perceived(250, 1, Outcome::Warned(EntityId::new(0))),
+        perceived(
+            u64::MAX,
+            u32::MAX,
+            Outcome::Warned(EntityId::new(u32::MAX - 1)),
+        ),
         ServerMessage::Perceived(PerceivedChange {
             time: Time::new(u64::MAX),
             entity: EntityId::new(u32::MAX),
@@ -143,6 +155,7 @@ fn server_messages() -> Vec<ServerMessage> {
         condition_change(301, 0, Condition::Dying),
         disposition_change(400, 2, Disposition::Hostile),
         disposition_change(u64::MAX, u32::MAX, Disposition::Neutral),
+        disposition_change(500, 1, Disposition::Warning),
         arrival(150, 4, TilePosition { x: 1, y: 2, z: 3 }),
         arrival(
             u64::MAX,
@@ -292,21 +305,35 @@ fn a_change_the_simulation_cannot_make_is_refused() {
     for tag in [2, 3, 4] {
         assert!(ServerMessage::decode(&perceived_bytes(&targeting(tag, 1))).is_ok());
     }
+    // The control: tag 5 is a warn of the entity that follows.
+    assert_eq!(
+        ServerMessage::decode(&perceived_bytes(&targeting(5, 1))),
+        Ok(ServerMessage::Perceived(PerceivedChange {
+            time: Time::new(100),
+            entity: EntityId::new(2),
+            kind: ChangeKind::Act(Outcome::Warned(EntityId::new(1))),
+        }))
+    );
 
+    let warn = targeting(5, 1);
     let refused = [
         ("a bump into its mover", perceived_bytes(&targeting(2, 2))),
         ("a hit on its attacker", perceived_bytes(&targeting(3, 2))),
         ("a miss of its attacker", perceived_bytes(&targeting(4, 2))),
-        ("an outcome tag of 5", perceived_bytes(&[5])),
+        ("a warn of its warner", perceived_bytes(&targeting(5, 2))),
+        ("an outcome tag of 6", perceived_bytes(&[6])),
         (
-            "an outcome tag of 5 with a target",
-            perceived_bytes(&targeting(5, 1)),
+            "an outcome tag of 6 with a target",
+            perceived_bytes(&targeting(6, 1)),
         ),
         // Entity 2 acts: a missing target read as entity 0 is not its own
         // actor, so only the missing bytes refuse these.
         ("a bump with no target", perceived_bytes(&[2])),
         ("a hit with no target", perceived_bytes(&[3])),
         ("a miss with no target", perceived_bytes(&[4])),
+        ("a warn with no target", perceived_bytes(&warn[..1])),
+        ("a warn with 1 byte of target", perceived_bytes(&warn[..2])),
+        ("a warn with 3 bytes of target", perceived_bytes(&warn[..4])),
         ("a step toward no direction", perceived_bytes(&[0, 8])),
     ];
     for (what, bytes) in refused {
@@ -398,7 +425,11 @@ fn a_malformed_change_of_disposition_is_refused() {
     // The controls: a change of kind 3 is the creature it names coming, at
     // its time, to the disposition its one tag names, the tag a snapshot
     // gives it.
-    let known = [(1, Disposition::Hostile), (2, Disposition::Neutral)];
+    let known = [
+        (1, Disposition::Hostile),
+        (2, Disposition::Neutral),
+        (3, Disposition::Warning),
+    ];
     for (tag, disposition) in known {
         assert_eq!(
             ServerMessage::decode(&change_bytes(3, &[tag])),
@@ -413,7 +444,7 @@ fn a_malformed_change_of_disposition_is_refused() {
 
     // Tag 0 is the absence of a disposition: a character has none, so no
     // change leaves it one, or none.
-    for tag in [0].into_iter().chain(3..=u8::MAX) {
+    for tag in [0].into_iter().chain(4..=u8::MAX) {
         assert!(
             ServerMessage::decode(&change_bytes(3, &[tag])).is_err(),
             "a disposition tag of {tag} decodes"
@@ -628,12 +659,13 @@ const UNHURT: [u8; 2] = [1, 0];
 
 #[test]
 fn an_unknown_disposition_is_refused() {
-    // The controls: no disposition, hostile and neutral decode, each from
-    // its own tag.
+    // The controls: no disposition, hostile, neutral and warning decode,
+    // each from its own tag.
     let known = [
         (0, None),
         (1, Some(Disposition::Hostile)),
         (2, Some(Disposition::Neutral)),
+        (3, Some(Disposition::Warning)),
     ];
     for (tag, disposition) in known {
         let decoded = snapshot_entities(&snapshot_bytes(&[tag], &UNHURT));
@@ -641,7 +673,7 @@ fn an_unknown_disposition_is_refused() {
         assert_eq!(dispositions, [disposition], "tag {tag}");
     }
 
-    for tag in 3..=u8::MAX {
+    for tag in 4..=u8::MAX {
         assert!(
             ServerMessage::decode(&snapshot_bytes(&[tag], &UNHURT)).is_err(),
             "a disposition tag of {tag} decodes"

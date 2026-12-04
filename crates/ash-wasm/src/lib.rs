@@ -239,6 +239,7 @@ fn disposition_name(disposition: Disposition) -> &'static str {
     match disposition {
         Disposition::Hostile => "hostile",
         Disposition::Neutral => "neutral",
+        Disposition::Warning => "warning",
     }
 }
 
@@ -254,6 +255,7 @@ fn outcome_json(outcome: Outcome) -> String {
         Outcome::Bumped(bumped) => target("bumped", bumped),
         Outcome::Hit(hit) => target("hit", hit),
         Outcome::Missed(missed) => target("missed", missed),
+        Outcome::Warned(warned) => target("warned", warned),
     }
 }
 

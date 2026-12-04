@@ -48,6 +48,13 @@ impl<'e> OwnState<'e> {
         )
     }
 
+    /// C24: the alert distance of the entity. `None` for a character: it
+    /// holds none (C37).
+    #[expect(dead_code, reason = "spec 0005, S6: the offer of a warn reads it")]
+    pub(crate) fn alert_distance(&self) -> Option<Distance> {
+        self.parameters.alert_distance
+    }
+
     /// C24: the critical distance of the entity. `None` for a character: it
     /// holds none (C37).
     pub(crate) fn critical_distance(&self) -> Option<Distance> {
