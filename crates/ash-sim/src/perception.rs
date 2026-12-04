@@ -101,10 +101,12 @@ pub(crate) fn perceives(character: EntityId, change: &PerceivedChange) -> bool {
 /// What an entity, its viewer, perceives of the world: the only view a
 /// refusal reads (R10, F4). It shows no entity's speed, cost or next turn
 /// (R18). The viewer perceives the whole map and the time (C16), and every
-/// entity it senses (C14): where it stands and its species (C15), the
-/// disposition of a creature toward the viewer (A4, C5) and its condition
-/// (A10). A character senses every entity (C17, R16). A read of an entity
-/// the viewer does not sense crashes through `invariant!`.
+/// entity it senses (C14): its tile and its species (C15), the disposition
+/// of a creature toward the viewer (A4, C5) and its condition (A10). The
+/// tile is where the entity stands, or, for an entity sensed only by a past
+/// strike or bump, the tile it struck or bumped from (spec 0005, S7,
+/// amendment 3). A character senses every entity (C17, R16). A read of an
+/// entity the viewer does not sense crashes through `invariant!`.
 pub(crate) struct Perception<'w> {
     store: &'w Store,
     viewer: EntityId,
@@ -193,7 +195,10 @@ impl<'w> Perception<'w> {
         self.store.map()
     }
 
-    /// Where `entity`, which the viewer senses, stands (C15, R16).
+    /// The tile of `entity`, which the viewer senses (C15, R16): where it
+    /// stands, or, for an entity sensed only by a past strike or bump, the
+    /// tile it struck or bumped from, as it stood then. Such an entity may
+    /// stand elsewhere now (spec 0005, S7, amendment 3).
     pub(crate) fn position(&self, entity: EntityId) -> TilePosition {
         self.sensed(entity).tile
     }
@@ -223,6 +228,12 @@ impl<'w> Perception<'w> {
     /// (A4, C5): warning or hostile when its intention targets the viewer,
     /// neutral otherwise. `None` for a character: it forms no intention
     /// (C37).
+    ///
+    /// For an entity sensed only by a past strike or bump, it reads the
+    /// intention that entity holds now, not one the contact gave. No rule
+    /// reads it for a creature today, and a creature rule must not: the
+    /// creature would act on the true state of an entity out of its senses
+    /// (pillar 2, C19).
     pub(crate) fn disposition(&self, entity: EntityId) -> Option<Disposition> {
         if self.species(entity) == Species::Character {
             return None;
@@ -233,6 +244,12 @@ impl<'w> Perception<'w> {
 
     /// The condition of `entity` (A10, R16): a kind, never its hit points
     /// (R18).
+    ///
+    /// For an entity sensed only by a past strike or bump, it reads the
+    /// condition that entity is in now, not one the contact gave. No rule
+    /// reads it for a creature today, and a creature rule must not: the
+    /// creature would act on the true state of an entity out of its senses
+    /// (pillar 2, C19).
     pub(crate) fn condition(&self, entity: EntityId) -> Condition {
         self.store.health(self.sensed(entity).entity).condition()
     }
