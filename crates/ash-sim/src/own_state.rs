@@ -91,20 +91,12 @@ impl<'e> OwnState<'e> {
 
     /// C33: its give-up time. `None` for an entity that never pursues (C34,
     /// C37).
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "spec 0005, S7, batch 2: the give-up reads it")
-    )]
     pub(crate) fn give_up_time(&self) -> Option<u64> {
         self.parameters.give_up_time
     }
 
     /// C33, C39: the time of the last attack it made, hit or miss, whatever
     /// its target, written by the rules. `None` before its first.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "spec 0005, S7, batch 2: the give-up reads it")
-    )]
     pub(crate) fn last_attack(&self) -> Option<Time> {
         self.last_attack
     }

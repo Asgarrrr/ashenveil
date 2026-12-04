@@ -353,7 +353,8 @@ fn the_sight_reach_counts_tiles_a_diagonal_step_as_one() {
 /// 300, 8 tiles away, the creature senses it: its belief takes (23, 9) and
 /// 300. At 400, 9 tiles away, it does not, and walks on toward the believed
 /// tile. The belief passes 600 at its turn at 1000: the intention ends, and
-/// it turns neutral.
+/// it turns neutral. Its give-up time of 2 000 keeps the give-up past that
+/// turn, so only the patience ends the intention (C33).
 #[test]
 fn a_being_hostile_by_nature_senses_its_target_8_tiles_away_not_9_and_its_belief_ends_the_intention_past_600()
  {
@@ -361,7 +362,9 @@ fn a_being_hostile_by_nature_senses_its_target_8_tiles_away_not_9_and_its_belief
         let mut world = Setup::new(seed, Speed::new(1));
         let fast = Species::Character.parameters().with_speed(Speed::new(2));
         let character = world.create_entity(fast, at(17, 9), Controller::Player);
-        let hostile = Species::BeingHostileByNature.parameters();
+        let hostile = Species::BeingHostileByNature
+            .parameters()
+            .with_give_up_time(2_000);
         let creature = world.create_entity(hostile, at(12, 9), Controller::Simulation);
         let mut world = world.start();
         let flees = |world: &World, awaited: EntityId| {

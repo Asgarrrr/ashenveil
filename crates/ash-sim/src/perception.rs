@@ -210,10 +210,6 @@ impl<'w> Perception<'w> {
 
     /// C14, C33: whether `entity` struck or bumped the viewer since the
     /// last turn of the viewer, and which. A strike outweighs a bump.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "spec 0005, S7, batch 2: the give-up reads it")
-    )]
     pub(crate) fn contact(&self, entity: EntityId) -> Option<ContactKind> {
         sense::contact_kind(self.store.contacts(self.viewer), self.sensed(entity).entity)
     }

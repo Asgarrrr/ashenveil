@@ -3,11 +3,13 @@
 
 use core::num::NonZeroU64;
 
+use alloc::vec::Vec;
+
 use ash_core::draw::{self, Purpose};
+use ash_core::entity::EntityId;
 
 use crate::action::{Action, Offer};
-use crate::controller::Choice;
-use crate::intention;
+use crate::intention::{self, Intention};
 use crate::own_state::OwnState;
 use crate::perception::Perception;
 use crate::world::Draws;
@@ -23,26 +25,26 @@ pub(crate) enum Drive {
 }
 
 impl Drive {
-    /// The choice of this drive when it is active, from what the entity
-    /// perceives, its own state and its offers (ADR 0007). `None` when it
-    /// is not active: the next drive chooses. Every draw comes from
-    /// `draws`, the handle of the entity (ADR 0006). The roam has no
-    /// target, so it holds no intention (C22), and it keeps the ignored
-    /// entities.
+    /// The action and the intention this drive chooses when it is active,
+    /// from what the entity perceives, its own state, the entities it
+    /// ignores and its offers (ADR 0007). `None` when it is not active: the
+    /// next drive chooses. A give-up adds its target to `ignored` (C33).
+    /// Every draw comes from `draws`, the handle of the entity (ADR 0006).
+    /// The roam has no target, so it holds no intention (C22).
     pub(crate) fn chosen(
         self,
         perception: &Perception<'_>,
         own_state: &OwnState<'_>,
+        ignored: &mut Vec<EntityId>,
         draws: &mut Draws,
         offers: &[Offer],
-    ) -> Option<Choice> {
+    ) -> Option<(Action, Option<Intention>)> {
         match self {
-            Self::AnswerAThreat => intention::answer_a_threat(perception, own_state, draws, offers),
-            Self::Roam => Some(Choice {
-                action: roam(draws, offers),
-                intention: None,
-                ignored: own_state.ignored().to_vec(),
-            }),
+            Self::AnswerAThreat => {
+                intention::answer_a_threat(perception, own_state, ignored, draws, offers)
+                    .map(|(action, intention)| (action, Some(intention)))
+            }
+            Self::Roam => Some((roam(draws, offers), None)),
         }
     }
 }

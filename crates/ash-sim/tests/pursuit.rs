@@ -235,9 +235,10 @@ fn its_steps_follow_a_shortest_path_around_a_wall() {
 #[test]
 fn adjacent_it_attacks_and_a_character_that_flees_in_a_straight_line_at_speed_1_is_never_struck() {
     // C36: both act at speed 1. The character waits once, so the creature
-    // strikes it, then flees east along row 6 for 15 moves. It moves before
+    // strikes it, then flees east along row 6 for 8 moves. It moves before
     // the creature at each of their turns, so it stands 2 moves away each
-    // time the creature chooses.
+    // time the creature chooses. The flight ends at 800, before the give-up
+    // (C33).
     for seed in ANY_SEEDS {
         let (mut world, character, creature) = one_character(
             seed,
@@ -253,7 +254,7 @@ fn adjacent_it_attacks_and_a_character_that_flees_in_a_straight_line_at_speed_1_
         let struck = perceived_by(&world, character);
 
         play(&mut world, flees_east(character), |world| {
-            outcomes_of(world, creature).len() >= 16
+            outcomes_of(world, creature).len() >= 9
         });
 
         let outcomes = outcomes_of(&world, creature);
