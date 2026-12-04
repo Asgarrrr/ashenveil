@@ -883,6 +883,56 @@ test("a warn decodes to its target, and the log line says whom it warned", () =>
   assert.deepEqual(world.entities, replay(attack).entities, "the warn changed an entity");
 });
 
+// Spec 0005, S6, item 19: a warning creature warns at each of its turns, so a
+// rest in its band logged 240 warns, and they pushed every other line out.
+test("the page logs consecutive warns of one warner at one target as one line, at the last warn", () => {
+  const world = replay(attack);
+  for (const time of [300, 400, 500]) {
+    world.apply({ kind: "perceived", change: act(time, 2, { kind: "warned", target: 0 }) });
+  }
+  const [grouped, ...others] = drawn(world).log.lines;
+  assert.equal(grouped, "500  entity 2 warns @ (×3)");
+  // The group takes one line of the log, whatever its count.
+  assert.deepEqual(others, drawn(replay(attack)).log.lines.slice(0, 19));
+});
+
+test("the page logs two groups of warns apart when another line comes between them", () => {
+  const world = replay(attack);
+  for (const change of [
+    act(300, 2, { kind: "warned", target: 0 }),
+    act(400, 2, { kind: "warned", target: 0 }),
+    act(450, 0, { kind: "waited" }),
+    act(500, 2, { kind: "warned", target: 0 }),
+    act(600, 2, { kind: "warned", target: 0 }),
+  ]) {
+    world.apply({ kind: "perceived", change });
+  }
+  assert.deepEqual(drawn(world).log.lines.slice(0, 3), [
+    "600  entity 2 warns @ (×2)",
+    "450  @ waits",
+    "400  entity 2 warns @ (×2)",
+  ]);
+});
+
+test("the page logs the warns of another warner, or at another target, on their own line", () => {
+  const world = replay(attack);
+  for (const change of [
+    act(300, 2, { kind: "warned", target: 0 }),
+    act(400, 2, { kind: "warned", target: 0 }),
+    act(400, 1, { kind: "warned", target: 0 }),
+    act(500, 1, { kind: "warned", target: 0 }),
+    act(500, 1, { kind: "warned", target: 2 }),
+    act(600, 1, { kind: "warned", target: 2 }),
+  ]) {
+    world.apply({ kind: "perceived", change });
+  }
+  assert.deepEqual(drawn(world).log.lines.slice(0, 3), [
+    "600  entity 1 warns entity 2 (×2)",
+    "500  entity 1 warns @ (×2)",
+    "400  entity 2 warns @ (×2)",
+  ]);
+});
+
 test("the page logs a change of disposition as the creature turning hostile", () => {
   const world = replay(attack.slice(0, indexOf(attack, isNeutralTurning) + 1));
   // The log shows the newest change first.
