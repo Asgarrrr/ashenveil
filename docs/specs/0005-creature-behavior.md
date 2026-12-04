@@ -1069,3 +1069,94 @@ eight neighbouring tiles, across a wall corner too" no longer holds
 8. Entry "Issue #37", amendment 6 is confirmed. S6, acceptance reads:
    "a character across a wall corner is two moves away, so it is
    warned, not struck (C25, #37)".
+
+### S5 — 2026-12-04, with the slice report
+
+The second `implementer` built the slice in three batches on one branch:
+the simulation (`81a0bd9`), the near test entry and the web fixtures
+(`84586a1`), and the fixes after the review and the mutation run
+(`c870b6a`). Batch 1 stopped for slice overflow: the web fixtures record
+a pursuit that sight ended. Batch 2 stopped twice on the tile of the
+near test entry. The human answered those stops on 2026-12-04
+(amendments 1 and 2). Amendments 3 to 13 are proposed; the human
+confirms them with the slice report.
+
+1. Entry "S2 — 2026-12-02", amendment 1 reads: the test entry serves the
+   map of S2 with the being hostile by nature at (7, 1), in sight of the
+   start tile, and the neutral creature at (1, 4), its tile before S2.
+   From (7, 4) the creature does not see the character at (1, 1), so the
+   fixtures lost their pursuit. The fixtures `walk`, `bump`, `attack`,
+   `death` and `reconnected` are recorded again. Every test of
+   `web/tests/web_model.test.js` keeps its claim; only a literal that
+   follows a recording changes.
+2. The death scenario plays east, east, wait, attack east, attack east,
+   step east, in `web_fixtures.rs` and `corpse_over_websocket.rs`. Its
+   claim stands: two steps toward the hostile creature, a wait while it
+   comes next to the character, two hits, a step onto its tile. A first
+   answer named (6, 1). From that tile the creature stands next to the
+   character before the wait, on every one of 10,000 tokens.
+3. Proposed: files of S5 gain `crates/ash-sim/src/{combat,lib}.rs`,
+   `crates/ash-sim/src/world/store.rs`,
+   `crates/ash-sim/src/{action,combat,world}/tests.rs`,
+   `crates/ash-sim/src/{belief,intention,perception}/tests.rs`,
+   `crates/ash-sim/tests/aggression.rs`,
+   `xtask/src/verify/toolchain/tests.rs` (two compile probes named
+   `Perception::whole_map`), `crates/ash-server/src/{lib,registry}.rs`,
+   `crates/ash-server/src/registry/tests.rs`,
+   `crates/ash-server/tests/{web_fixtures,corpse_over_websocket}.rs`,
+   `crates/ash-server/tests/websocket/near.rs`,
+   `web/tests/web_model.test.js`, the five fixtures of amendment 1, and
+   `docs/plans/0003-ecs-brainstorm.md` for the F6 entry of the belief.
+4. Proposed: tests of earlier slices change their world, because a
+   creature now needs to sense its target. Their claims stand.
+   `aggression::a_hostile_creature_does_not_strike_on_the_diagonal_across_a_wall_corner`:
+   the creature at (6, 2), the character at (7, 3).
+   `pursuit::its_steps_follow_a_shortest_path_around_a_wall`: the
+   creature at (22, 11), the character at (16, 13), around the pillar of
+   the inner room; a pursuer that takes the move nearest in a straight
+   line fails it. The world of the `pursuit` tests where a character at
+   speed 2 outruns the creature authors a sight reach of 20, so the
+   character stays in sight beyond the exit value. One unit test of the
+   near entry is renamed
+   `only_the_world_of_the_near_entry_holds_its_creatures_on_their_near_tiles`.
+5. Proposed: C20 and C31 read in this order at a turn. The target died
+   within the senses: the intention ends. Else the creature senses its
+   target: it pursues it, whatever the age of its belief, because the
+   belief takes the time of that turn (design, rule 18). Else the belief
+   is older than the patience: the intention ends.
+6. Proposed: the rule writes the belief at the end of the effects of the
+   action, before the end of the turn. So it sees a hit of that turn
+   that kills the target.
+7. Proposed: when the intention ends, the rule clears the belief. An
+   entity with no intention holds no belief.
+8. Proposed: "older than its patience" is strictly greater. "When its
+   belief passes 600 time units" reads: at the first turn of the
+   creature after 600.
+9. Proposed: acceptance gains, after the review and the mutation run: a
+   line through a corner point is blocked only between two walls; the
+   reach counts tiles, a diagonal as one; a creature with a sight reach
+   of 0 does not sense a character across a wall corner; the being
+   hostile by nature senses its target 8 tiles away and not 9; each
+   species gives the sight and the patience of C34; the death of an
+   entity other than its target leaves the intention of a creature; a
+   creature that senses its target killed by another entity holds no
+   intention after its next turn; a creature that senses its target
+   again keeps its intention past its patience, with the time it began,
+   and its belief takes the time of that turn; two worlds that differ by one belief differ; a read of the position
+   of an entity the viewer does not sense crashes.
+10. Declared gap: no behavior of S5 reads the sight reach or the
+    patience of the neutral creature. Its critical distance is 1 / 1,
+    and an adjacent tile is sensed by contact. A test pins the two
+    values; S6 gives them a behavior.
+11. Declared: the belief is written only within the exit value, and the
+    creature then steps toward the believed tile. So the believed tile
+    never stands beyond the exit value, and that end of the pursuit has
+    no test.
+12. Declared: `World::snapshot` lists the entities its viewer senses.
+    The server asks it for characters only, which sense every entity
+    (C17).
+13. For the design, no change proposed: the being hostile by nature has
+    a sight reach of 8 and an exit value of 8. A target that flees in a
+    straight open line leaves its sight at the turn it passes 8 moves.
+    There the end "the target leaves" never applies: the creature walks
+    to the believed tile and loses its target by the patience.
