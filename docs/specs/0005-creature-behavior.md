@@ -493,7 +493,7 @@ server and the client together. A unit test named below is no
     other equals sight back.
   - The same target: the run replays identically.
 
-### - [ ] S6 — Warn
+### - [x] S6 — Warn
 
 - Files: `crates/ash-sim/src/{action,perception,drive,intention,species}.rs`,
   `crates/ash-sim/src/warn.rs` (new), `crates/ash-sim/tests/warn.rs` (new),
@@ -1163,3 +1163,252 @@ values as they are.
     to the believed tile and loses its target by the patience.
 14. S5 is delivered: `af4b87c` (#130). Ticked on 2026-12-04, by the
     human's answer to the slice report.
+
+### S6 — 2026-12-04, with the slice report
+
+One `implementer` built the slice on one branch, with no stop: the
+signatures and the failing acceptance tests (`71b0285`), the slice
+(`231f61a`), a crowd run that ends at once when it cannot serve its test
+(`6674577`), the tests of the gaps that the review and the mutation run
+found (`17d4ab5`), one shared end of a kept intention and one shared
+zone test (`01c6428`), and two tests that isolate the rule they name
+(`4c221e7`). On 2026-12-04 the human delegated the slices S6 to S8 to
+the main session: their amendments, their commits and their approvals.
+Amendments 1 to 15 are confirmed by the main session, by the human's
+delegation of 2026-12-04. Items 16 to 19 are for the human; they change
+no code.
+
+1. Files of S6 gain `crates/ash-sim/src/{combat,lib,own_state,world}.rs`,
+   `crates/ash-sim/src/{action,intention,world}/tests.rs`,
+   `crates/ash-server/src/action.rs`, `crates/ash-wasm/src/tests.rs`,
+   and `docs/plans/0003-ecs-brainstorm.md` for the F6 entry of the
+   answer of an intention. Tests of earlier slices gain a match arm for
+   the new values: `crates/ash-sim/tests/{creature,death,ellipsis}.rs`,
+   `crates/ash-sim/tests/chase/chase.rs`,
+   `crates/ash-server/tests/{condition,creature,death,ellipsis,hostility}_over_websocket.rs`,
+   `crates/ash-server/tests/websocket/{action,change,chase,disposition}.rs`.
+   `web/src/model.ts` and the recorded web fixtures do not change: no
+   recorded scenario holds a warn.
+2. The alert distance is a parameter of the species, with the type of
+   the critical distance. A character has none (C37). The type stays in
+   `intention.rs`.
+3. An intention holds its answer: to warn or to attack. The disposition
+   toward its target is derived from the answer (C5). The code name is
+   `Answer`; it is no glossary term. The answer is saved world state
+   with the intention (F6).
+4. The warn action names its target. The offers come in this order: the
+   wait, the moves, the attacks clockwise, then the warns in the
+   creation order of their targets.
+5. C30: a warn is offered at each entity that the warner senses, regards
+   as a threat, and that stands at the exit value of its alert distance
+   or less. The regard holds the memory of a harm (C7). No choice writes
+   the senses, the regard or the alert distance, so ADR 0007, clause 4
+   holds. A refusal applies the same test.
+6. `World::offers_of` is public, for the tests, as the sight query of
+   entry "S5 — 2026-12-03", amendment 5.
+7. A kept intention to warn reads in this order at a turn. The target
+   died within the senses: the intention ends. Else the creature does
+   not sense its target: it waits, and the intention ends when the
+   belief is older than the patience (C30, C20). Else the target stands
+   in the critical zone, by the enter value: the intention ends. Else
+   the target stands beyond the exit value of the alert distance: the
+   intention ends. Else the creature warns.
+8. An intention to warn that ends by the critical zone is followed, at
+   the same turn, by a new intention to attack the same target (C32).
+   It takes the time of that turn. The reverse holds when the target of
+   an attack steps back into the band. The changes of disposition come
+   in this order: the old target, then the new one.
+9. The decoder refuses a warned outcome whose target is the warner.
+10. The server crashes by an invariant on a warn offered to a character
+    (C37): no rule offers one, and the wire has no command for it.
+11. The page draws a warning creature in `#f93`. The log reads
+    "turns warning" and "warns X".
+12. Tests of earlier slices change their scenario, because a provoked
+    neutral creature now warns in its band where it roamed. Their claims
+    stand. `pursuit`: the test is renamed
+    `a_struck_neutral_creature_turns_hostile_and_strikes_at_its_next_turn_and_warning_when_the_character_steps_back`.
+    So the acceptance line of S4 "turns neutral when the character steps
+    back" reads "turns warning". `aggression`: the creature that kills
+    its provoker warns the stranger, then strikes it when it comes
+    adjacent. `healing`: the helper that strikes and steps away counts
+    the waits of the creature after its warns. `character_death`: the
+    crowd run ends at once when a seed cannot serve its test. One unit
+    test of `intention` on the wall corner reads the band.
+13. The acceptance tests of `warn` author the regard of the neutral
+    creature toward characters as a threat, where a provocation would
+    serve no claim of the test. The acceptance line "a provoked neutral
+    creature" holds for the lines that name a strike.
+14. Acceptance gains, after two reviews and the mutation run (46 bugs
+    injected, 34 killed, 12 survived; each survivor now has a test that
+    is red under its bug): a kept warn keeps its target when another
+    character steps nearer in the band; of two characters in the band
+    the nearest is warned, and every character perceives the warns; a
+    creature that attacks holds the offer of a warn at its target, last
+    among its offers; a warn is refused at an entity that is no threat,
+    at a threat out of sight, and at a threat past the exit value; a
+    warner whose target leaves its sight in the band waits, then turns
+    neutral past its patience; a kept warn keeps the time it began; a
+    new target turns the old one neutral, then the new one warning or
+    hostile.
+15. The declared gap of entry "S5 — 2026-12-04", amendment 10 ends: the
+    warn reads the sight reach and the patience of the neutral creature.
+    The declared gap of entry "S5 — 2026-12-03", amendment 2 stays until
+    S7.
+16. Cost, recorded: entry "S4 — 2026-12-03", amendment 18 no longer
+    holds. The offer of a warn walks the map at each turn of a creature
+    that senses a threat near it, so a kept pursuit takes two walks, not
+    one. No test target is measurably slower. Issue #133 holds the
+    finding and three options.
+17. For the design, a question: a creature that warns one character
+    keeps that target while a second character strikes it (C27, C28,
+    C31, to the letter). It can die without a strike back. No hosted
+    world holds two characters today. Issue #134 holds four options.
+18. For the design, a wording: C30 and ADR 0007 say that the offer reads
+    "the senses and the parameters". The offer also reads the regard,
+    which the memory of a harm changes. The code follows amendment 5.
+19. Recorded from the play in the browser on `6674577`: a rest ordered
+    in the band runs to full hit points through the warns (H9), and the
+    log gains one "warns" line per turn of the creature, 240 lines for
+    6 000 time units. Recorded from the review: no code checks that
+    the critical distance is never the larger of the two (C24). The
+    values of the three species satisfy it.
+20. S6 is delivered: `d10f4b3` (#135). Ticked on 2026-12-04 by the main
+    session, by the human's delegation of 2026-12-04.
+
+### S7 — 2026-12-04, before the slice
+
+An `architect` read S7 against the code of `d10f4b3` before any
+`implementer` started, as for S4. The slice as written cannot start: it
+names 6 files where 22 change, the half of the contact sense that entry
+"S5 — 2026-12-03", amendment 2 moved to S7 has no file and no test, and
+one acceptance line cannot happen. Amendments 1 to 18 are confirmed by
+the main session, by the human's delegation of 2026-12-04. Amendment 3
+fills a gap of the design by a reading; the human can reverse it. Item
+19 is a question for the human; it blocks nothing. The body of S7 above
+is not rewritten: where an amendment and the body differ, the amendment
+holds.
+
+1. S7 stays one slice, one branch and one pull request, in two planned
+   batches. Each batch is one `implementer` in a fresh context. Batch 1:
+   the signatures of the whole slice, with `give_up` failing by
+   assertion, then the contact sense, the time of the last attack and
+   the give-up time. Batch 2: the give-up, the ignored entities, and the
+   tests of earlier slices that change.
+2. Between the batches the branch is not green. At the end of batch 1
+   the workspace compiles with its tests, `fmt` and `clippy` pass, and
+   every test passes but the give-up lines of `give_up`, which fail by
+   assertion. `cargo xtask verify` passes at the end of batch 2.
+3. C14 and C15 do not say which tile a contact gives. Reading: the tile
+   from which the other entity struck or bumped, as it stood then. Until
+   the end of the next turn of the entity struck, its perception holds
+   the striker on that tile, unless sight or an adjacent tile gives its
+   true tile. No attack is offered on that tile on its account.
+   Rejected: the current tile of the striker, which tells the creature
+   where an entity out of its senses went (pillar 2, C19); no tile,
+   which gives C15 and C23 nothing to count to.
+4. Files of S7:
+   `crates/ash-sim/src/{action,combat,controller,drive,effect,intention,own_state,perception,sense,species,world}.rs`,
+   `crates/ash-sim/src/world/store.rs`,
+   `crates/ash-sim/src/{action,combat,intention,perception,world}/tests.rs`,
+   `crates/ash-sim/tests/give_up.rs` (new),
+   `crates/ash-sim/tests/{pursuit,belief}.rs`,
+   `xtask/src/verify/toolchain/tests.rs` (a compile probe builds a
+   `Choice`; the signatures of `combat::struck` and `intention::written`
+   stay), and `docs/plans/0003-ecs-brainstorm.md` for the F6 entries.
+   The server, the page and the fixtures do not change.
+5. Behavior, line 1 reads: "The being hostile by nature has a give-up
+   time of 800 (C33, C34). The neutral creature and the characters have
+   none (C34, C37)."
+6. Behavior gains the contact. An entity senses the entity that struck
+   or bumped it since its last turn, and tells a strike from a bump
+   (C14). The rule of the attack, hit or miss, and the rule of the bump
+   write that contact into the entity struck or bumped (ADR 0007, clause
+   5). The rule that resolves the next turn of that entity clears it. A
+   target that dies of the attack holds no contact. A contact with an
+   entity that is no longer embodied gives nothing (C15).
+7. The contact is perception, not own state (C40). It is a saved field
+   of the store that `sense.rs` and the perception read. The own state
+   does not expose it. Its kind, strike or bump, is a type of
+   `sense.rs`: the rule-reach check keeps `Action`, `Choice`, `Offer`
+   and `PerceivedChange` out of the store.
+8. A rule writes the time of the last attack that an entity makes, hit
+   or miss, whatever its target (C33, C39). C33 counts from the later of
+   the start of the intention and that time.
+9. A pursuit is fruitless at the first turn of the creature where more
+   than its give-up time has passed: strictly greater, as the patience
+   (entry "S5 — 2026-12-04", amendment 8). The intention ends, the
+   creature ignores its target, and it chooses again at that turn
+   without it (C32). An intention that began at 0 with no attack ends at
+   the turn at 900, the first turn after 800 at speed 1.
+10. A kept intention reads in this order at a turn. The target died
+    within the senses: the intention ends. Else, for an intention to
+    attack, the pursuit is fruitless: the intention ends and the
+    creature ignores its target. Else the creature senses its target:
+    it pursues it. Else the belief is older than the patience: the
+    intention ends. A target that the creature could strike at that
+    turn does not save a fruitless pursuit. The check comes before any
+    draw.
+11. The choice holds the ignored entities: the whole set after the turn
+    (ADR 0007, clause 3). Every turn carries it. A command of a player
+    ignores no entity (C37). The rule that resolves the turn writes the
+    set first, with the intention, and only when it changes. `Choice`
+    is no longer `Copy`.
+12. At each turn, before the rule of the intention, the ignoring of an
+    entity ends in two cases: the creature does not sense that entity
+    within the exit value of its alert distance, or that entity struck
+    it, hit or miss, since its last turn. A bump does not count.
+13. No offer reads the ignored entities (ADR 0007, clause 4). The test
+    shared by the offer of a warn and the choice, `threats_within`, does
+    not read them. Only the search of the nearest threat drops the
+    ignored entities. A warn at an ignored entity stays offered.
+14. Invariants gain: no offer reads the ignored entities; the own state
+    does not expose the contacts; a refused choice writes no ignored
+    entity; the contacts are saved world state with the ignored entities
+    and the time of the last attack (F6).
+15. Acceptance reads, for `cargo xtask accept give_up`:
+    - The character flees east along row 6 at speed 1, 6 moves ahead of
+      the being hostile by nature. The creature turns neutral at its
+      turn at 900 and stays neutral while the character stands next to
+      it.
+    - A strike by the creature, hit and miss, starts the count again.
+    - After the give-up, the wounded character's offers hold an attack
+      on the creature, perceived neutral (H10, issue #76).
+    - The character steps out of sight around a wall for one turn of the
+      creature, then back within 6 moves: the creature turns hostile
+      again.
+    - With an authored sight reach of 20: at 8 moves in sight the
+      character is still ignored; at 9 it is ignored no more.
+    - A bump on the ignoring creature leaves it neutral. A strike ends
+      the ignoring: at its next turn it turns hostile and strikes.
+    - An ignoring creature holds the offer of a warn at the entity it
+      ignores.
+    - A being hostile by nature with an authored sight reach of 0,
+      bumped by a character at speed 2 that steps away, senses it by
+      the bump and turns hostile.
+    - A neutral creature with an authored sight reach of 0 and speed 1,
+      struck by a character at speed 2 that steps away, senses it by
+      the strike and turns hostile.
+    - The run replays identically.
+    - Unit tests: a contact lasts until the end of the next turn of its
+      holder and tells a strike from a bump; a refused choice writes no
+      ignored entity; two worlds that differ by one ignored entity, one
+      time of the last attack or one contact differ.
+16. Tests of earlier slices change their scenario; their claims stand.
+    `pursuit::adjacent_it_attacks_and_a_character_that_flees_in_a_straight_line_at_speed_1_is_never_struck`
+    flees 8 moves, not 15, so the flight ends before the give-up.
+    `belief::a_being_hostile_by_nature_senses_its_target_8_tiles_away_not_9_and_its_belief_ends_the_intention_past_600`
+    authors a give-up time of 2 000, by a new `Parameters::with_give_up_time`:
+    its claim is the patience. Three tests of `world/tests.rs` that say
+    "a bump writes nothing" read "a bump writes nothing but the contact".
+17. Entry "S5 — 2026-12-04", amendment 13 gains: from S7 the give-up can
+    come before the patience. The declared gap of entry
+    "S5 — 2026-12-03", amendment 2 ends with S7.
+18. The acceptance line "over a long flight in the hall, the test bounds
+    the changes of disposition" is deleted. It cannot happen: at equal
+    speed the pursuer gains one move at each turn of the flight around a
+    corner, and a straight flight in the hall lasts 19 moves at most.
+    The line names no bound. The line of amendment 15 on 8 and 9 moves
+    replaces it.
+19. For the design, a question: a target cornered next to the creature
+    at the turn of the give-up is not struck at that turn; the creature
+    turns neutral (amendment 10, C33 to the letter).
