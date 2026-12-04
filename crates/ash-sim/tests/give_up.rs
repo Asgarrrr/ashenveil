@@ -390,6 +390,42 @@ fn cornered(seed: u64, strike: bool) -> (World, EntityId, EntityId) {
 }
 
 #[test]
+fn a_target_the_creature_could_strike_at_its_turn_at_900_does_not_save_the_fruitless_pursuit() {
+    // Amendment 10: the give-up comes before the attack. The creature makes
+    // no attack before 900, so its pursuit is fruitless then, next to the
+    // character.
+    let (character_start, creature_start) = FLIGHT;
+    for seed in ANY_SEEDS {
+        let (world, character, creature) = cornered(seed, false);
+
+        let turns = turns_of(
+            &world,
+            (character, character_start),
+            (creature, creature_start),
+        );
+        let gaps: Vec<u32> = turns
+            .iter()
+            .map(|turn| moves_in_the_open(turn.character, turn.creature))
+            .collect();
+        assert!(
+            gaps[..9].iter().all(|&gap| gap > 1),
+            "seed {seed}: {gaps:?}"
+        );
+        assert_eq!((turns[9].time, gaps[9]), (900, 1), "seed {seed}: {turns:?}");
+        assert_eq!(
+            dispositions_perceived(&world, character),
+            gave_up_at_900(creature, character),
+            "seed {seed}"
+        );
+        let outcomes = outcomes_of(&world, creature);
+        assert!(
+            !outcomes.iter().any(|&outcome| attacks(outcome, character)),
+            "seed {seed}: {outcomes:?}"
+        );
+    }
+}
+
+#[test]
 fn a_strike_on_the_creature_before_its_give_up_leaves_it_hostile_and_it_attacks() {
     // C33: a strike since its last turn ends the ignoring, so the creature
     // ignores nothing at its fruitless turn at 900. It chooses again at that
