@@ -14,8 +14,13 @@ mod sections;
 mod sim_purity;
 pub mod toolchain;
 
-/// Build output and installed dependencies, never written by us.
-const SKIPPED_DIRS: &[&str] = &[".git", "target", "node_modules"];
+const GIT_DIR: &str = ".git";
+
+/// Build output and installed dependencies, never written by us. Each is
+/// skipped only beside the manifest whose tool writes it: `.gitignore`
+/// anchors them the same way, and a module directory named `target` (say
+/// `src/target/`) is source.
+const BUILD_DIRS: &[(&str, &str)] = &[("target", "Cargo.toml"), ("node_modules", "package.json")];
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Violation {
@@ -50,7 +55,10 @@ fn repository_files(dir: &Path, keep: &dyn Fn(&str) -> bool) -> io::Result<Vec<P
             .and_then(|name| name.to_str())
             .unwrap_or("");
         if path.is_dir() {
-            if !SKIPPED_DIRS.contains(&name) && !path.join(".git").exists() {
+            let build_dir = BUILD_DIRS
+                .iter()
+                .any(|(built, manifest)| name == *built && dir.join(manifest).is_file());
+            if name != GIT_DIR && !build_dir && !path.join(GIT_DIR).exists() {
                 files.extend(repository_files(&path, keep)?);
             }
         } else if keep(name) {
