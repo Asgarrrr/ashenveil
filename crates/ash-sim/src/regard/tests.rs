@@ -21,6 +21,19 @@ fn a_memory_holds_at_an_age_equal_to_its_duration_and_fades_one_time_unit_later(
     assert_eq!(at(20_501), Regard::Indifferent);
 }
 
+/// C9, C12, C13: a faded memory leaves the base regard, whatever it is. A
+/// species the holder regards as a threat by its base regard stays a threat
+/// after the memory of a harm by it fades.
+#[test]
+fn a_faded_memory_leaves_a_base_regard_of_threat() {
+    let duration = Duration::TimeUnits(20_000);
+
+    assert_eq!(
+        regard(Regard::Threat, harm_at(500), duration, Time::new(20_501)),
+        Regard::Threat
+    );
+}
+
 /// C13: "never fades" is a duration. A memory of a harm at zero that never
 /// fades holds at the last time.
 #[test]

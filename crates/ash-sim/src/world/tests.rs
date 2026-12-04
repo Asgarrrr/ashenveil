@@ -12,7 +12,7 @@ use crate::drive::Drive;
 use crate::healing;
 use crate::intention::{Answer, Intention};
 use crate::perception::{Disposition, Outcome};
-use crate::regard::{MemoryOfAHarm, Regard};
+use crate::regard::{Duration, MemoryOfAHarm, Regard};
 
 /// The parameters of `species`, at speed `speed`, with a healing time
 /// of `healing_time` (C2).
@@ -1060,6 +1060,38 @@ fn a_second_harm_by_one_species_leaves_one_memory_with_the_later_time() {
         world.store().entity(creature).memories,
         [harm_by_a_character(20)]
     );
+}
+
+/// C13, C30, spec 0005, S8, amendments 4 and 5: the offer of a warn reads
+/// the regard at the time of the turn. A neutral creature authored to forget
+/// a harm after 30 (C2) stands 3 moves from the character, in its band, at
+/// 50. With a memory of a harm by the characters at 20, 30 old, it holds the
+/// offer of a warn at the character; at 19, 31 old, it does not.
+#[test]
+fn the_offer_of_a_warn_ends_one_time_unit_after_the_duration_of_the_memory() {
+    let at = |x| TilePosition { x, y: 6, z: 0 };
+    for (harm, offered) in [(20, true), (19, false)] {
+        let mut world = World::new(0, Speed::new(1));
+        let character =
+            world.create_entity(Species::Character.parameters(), at(17), Controller::Player);
+        let forgetful = Parameters {
+            memory_duration: Duration::TimeUnits(30),
+            ..Species::NeutralCreature.parameters()
+        };
+        let creature = world.create_entity(forgetful, at(20), Controller::Player);
+        while world.clock() < Time::new(50) {
+            assert_eq!(world.submit(Action::Wait), Ok(()));
+        }
+        assert_eq!(world.clock(), Time::new(50));
+        remember(&mut world, creature, harm_by_a_character(harm));
+
+        let warns = world
+            .offers_of(creature)
+            .iter()
+            .any(|offer| offer.action == Action::Warn(character));
+
+        assert_eq!(warns, offered, "a harm at {harm}");
+    }
 }
 
 /// F6: the memories of a harm are saved world state. Two worlds that

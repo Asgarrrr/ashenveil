@@ -540,3 +540,80 @@ fn a_creature_that_forgets_at_the_turn_of_its_give_up_ignores_nothing() {
         assert_eq!(ignored, ignores, "{memory_duration:?}");
     }
 }
+
+/// C13, C31, C32, spec 0005, S8, amendment 7: the creature chooses again at
+/// the turn it forgets. A neutral creature, authored to regard its own
+/// species as a threat and to forget a harm after 800 (C2), holds at 900 an
+/// intention to warn begun at 0 toward the character 2 moves away, with a
+/// memory of a harm by the characters at 0. Another neutral creature stands
+/// 3 moves away, in its band: the creature warns it at that turn.
+#[test]
+fn a_creature_that_forgets_its_target_warns_another_threat_in_its_band_at_that_turn() {
+    let at = |x| TilePosition { x, y: 6, z: 0 };
+    let mut world = World::new(0, Speed::new(1));
+    let character =
+        world.create_entity(Species::Character.parameters(), at(15), Controller::Player);
+    let wary = Species::NeutralCreature
+        .parameters()
+        .with_regard(Species::NeutralCreature, Regard::Threat);
+    let creature = world.create_entity(wary, at(13), Controller::Player);
+    let other = world.create_entity(
+        Species::NeutralCreature.parameters(),
+        at(10),
+        Controller::Player,
+    );
+    while world.clock() < Time::new(900) {
+        assert_eq!(world.submit(Action::Wait), Ok(()));
+    }
+    let now = world.clock();
+    let memories = [MemoryOfAHarm {
+        species: Species::Character,
+        time: Time::ZERO,
+    }];
+    let intention = Intention {
+        drive: Drive::AnswerAThreat,
+        target: character,
+        began: Time::ZERO,
+        answer: Answer::Warn,
+        target_species: Species::Character,
+    };
+    let belief = Belief {
+        tile: at(15),
+        time: now,
+        target_died: false,
+    };
+    let parameters = Parameters {
+        memory_duration: Duration::TimeUnits(800),
+        ..wary
+    };
+    let own_state = OwnState::new(
+        &parameters,
+        &memories,
+        Some(intention),
+        Some(belief),
+        None,
+        &[],
+    );
+
+    let chosen = answer_a_threat(
+        &Perception::of(world.store(), creature),
+        &own_state,
+        &mut Vec::new(),
+        &mut Draws::of_unit_test(0, creature),
+        &world.offers_of(creature),
+    );
+
+    assert_eq!(
+        chosen,
+        Some((
+            Action::Warn(other),
+            Intention {
+                drive: Drive::AnswerAThreat,
+                target: other,
+                began: now,
+                answer: Answer::Warn,
+                target_species: Species::NeutralCreature,
+            }
+        ))
+    );
+}
