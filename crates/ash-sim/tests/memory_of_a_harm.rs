@@ -283,9 +283,9 @@ fn after_it_forgets_it_holds_no_offer_of_a_warn_and_a_character_that_walks_to_it
         );
 
         // The character walks to the creature and waits next to it. At each
-        // of its turns in the sight of the creature and next to it, at 2
-        // moves or fewer, a creature that still remembered would hold the
-        // offer of a warn at it (C30).
+        // of its turns in the sight of the creature and next to it, a
+        // creature that still remembered would hold the offer of a warn at
+        // it (C30).
         let mut next_to_it = 0;
         play(
             &mut world,
@@ -515,7 +515,7 @@ fn the_stranger_of_a_character_that_died_after_10_000_arrives_after_20_000_and_t
     assert!(arrival.time.units() > DURATION, "{arrival:?}");
 
     // The stranger walks to the creature, then waits next to it in its
-    // sight, at 2 moves or fewer, for five of its turns.
+    // sight for five of its turns.
     let mut next_to_it = 0;
     for _ in 0..COMMANDS {
         if next_to_it >= 5 {
