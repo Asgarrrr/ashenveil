@@ -617,3 +617,38 @@ fn a_creature_that_forgets_its_target_warns_another_threat_in_its_band_at_that_t
         ))
     );
 }
+
+/// C24: "The critical distance is never the larger of the two." Read for
+/// both values: neither the enter value nor the exit value of the critical
+/// distance is above that of the alert distance. Checked on the parameters
+/// of every species, since no code refuses a species that breaks it.
+#[test]
+fn the_critical_distance_of_a_species_is_never_larger_than_its_alert_distance() {
+    let every_species = [
+        Species::Character,
+        Species::BeingHostileByNature,
+        Species::NeutralCreature,
+    ];
+    // A new species does not compile here until it joins the list above.
+    for species in every_species {
+        match species {
+            Species::Character | Species::BeingHostileByNature | Species::NeutralCreature => {}
+        }
+    }
+
+    let mut compared = 0;
+    for species in every_species {
+        let parameters = species.parameters();
+        let (Some(alert), Some(critical)) =
+            (parameters.alert_distance, parameters.critical_distance)
+        else {
+            continue;
+        };
+        compared += 1;
+        assert!(
+            critical.enter <= alert.enter && critical.exit <= alert.exit,
+            "{species:?}: critical {critical:?} is larger than alert {alert:?}"
+        );
+    }
+    assert_eq!(compared, 2, "the two creatures hold both distances (C34)");
+}
