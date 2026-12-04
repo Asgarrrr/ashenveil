@@ -524,7 +524,8 @@ fn with_death(mut before: Snapshot, victim: EntityId, tile: TilePosition) -> Sna
 type Before = (Vec<(EntityId, Snapshot)>, usize);
 
 /// The crowd of `seed`, played up to the death of the victim. `None` when
-/// the victim still lives after `MOST_TURNS` turns.
+/// the victim still lives after `MOST_TURNS` turns, or when the first
+/// creature kills the character west of it.
 ///
 /// Before the death, the world holds an earlier corpse, a wounded
 /// character, a wounded hostile creature and an untouched neutral one: the
@@ -581,8 +582,11 @@ fn crowd_to_the_death(seed: u64) -> Option<(Crowd, Before)> {
                 Action::Wait
             }
         },
-        |world| !living(world, victim),
+        // A run where the first creature kills the character that strikes
+        // it never makes the striker ready: it ends there.
+        |world| !living(world, victim) || (!living(world, west_of_first) && living(world, first)),
     );
+    let died = died && !living(&crowd.world, victim);
     died.then_some((crowd, (before, seen)))
 }
 

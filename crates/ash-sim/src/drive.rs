@@ -46,8 +46,8 @@ impl Drive {
 }
 
 /// C22: one of `offers`, picked with a draw for the purpose roam. Attacks
-/// and warns are set aside before the pick. `offers` holds only actions the rules
-/// allow, so the roam is never refused (R14). With no other offer it
+/// and warns are set aside before the pick. `offers` holds only actions the
+/// rules allow, so the roam is never refused (R14). With no other offer it
 /// crashes through `invariant!`: waiting is always possible.
 pub(crate) fn roam(draws: &mut Draws, offers: &[Offer]) -> Action {
     let candidates = offers
