@@ -30,6 +30,7 @@ The full methodology and its rationale: `docs/plans/0000-methodology.md`.
   sections, catch-all file names, simulation crate attributes and
   `extern crate std`, what a rule reaches), `dependency matrix`,
   `lint inheritance`, `fmt`, `clippy` (`-D warnings`), `test` (workspace),
+  `web` (builds the client, runs the Node tests of `web/tests/`),
   `cargo-deny`.
 - `cargo test -p xtask` — tests of the project commands.
 - `cargo xtask constitution --base <sha> --head <sha> [--approved]` — the CI
