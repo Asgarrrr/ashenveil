@@ -7,7 +7,9 @@ replace it. The brainstorm record is `docs/plans/0002-action-and-time-brainstorm
 Amended on 2026-11-30: the perception and controller hooks point to the
 creature behavior design. Brainstorm: `docs/plans/0008-bestiary-brainstorm.md`.
 Amended on 2026-12-03: rule 11 binds every attack too (Interactions, row
-Map). Issue #37.
+Map). Issue #37. Amended on 2026-12-05: a cost is rounded up once, and
+the events of the bodies come before the turns of one time (rules 6 and
+8, Interactions, Open questions). Design: `docs/design/body.md`.
 
 ## Pillars served
 
@@ -51,13 +53,16 @@ Next time, the player waits 50 and lets it pass.
    costs the same as a straight one (provisional).
 6. Each entity has a speed. Its action cost is the base cost divided by
    its speed. The player's character has speed 1. The skeleton creature
-   has speed 2: it moves for 50 and waits for 25.
+   has speed 2: it moves for 50 and waits for 25. A cost is rounded up
+   once, after every factor (body, rule 12).
 7. An action takes effect at once. Its cost is the time the entity must
    then spend before it acts again.
 8. Entities act in order of the time they are due. When two are due at
    the same time, the one that became due first acts first.
    At world creation, entities become due in the order they are created;
-   the character is created first.
+   the character is created first. The events of the bodies at one time
+   come before the turns and the arrivals due at that time (body,
+   rule 23).
 9. The player sees the cost their character pays for each action before
    choosing it.
 
@@ -103,7 +108,7 @@ hook with a placeholder rule; the named future design replaces it.
 | Hook | Skeleton rule | Future design that replaces it |
 |---|---|---|
 | New actions | Move and wait only. | Every system that adds a verb (combat, work, magic, speech). Each new action declares its cost and when it takes effect. |
-| Action cost | Base cost per action, divided by the entity's speed. | Fatigue, encumbrance, skills, terrain. They change costs, never rule 8. |
+| Action cost | Base cost per action, divided by the entity's speed. | Body design (`docs/design/body.md`): the values of walk, strike and think, and the aimed attack. Fatigue, encumbrance, skills, terrain. They change costs, never rule 8. |
 | Bump | Fails, costs the move, perceived by both. | Combat and social designs decide which verb a bump resolves to, if any. |
 | Perception | Whole map, every entity (rule 16). | Creature behavior design (`docs/design/creature-behavior.md`): one sense rule for every entity, and the senses of a creature. Perception design: the senses of the character, light, hearing, traces. Rules 10, 12, 15, 17 and 18 already hold under both. |
 | Controller | The player, or a random wander for the creature. | Creature behavior design (`docs/design/creature-behavior.md`): one simulation controller drives every creature. Rule 14 binds every controller. |
@@ -124,12 +129,10 @@ hook with a placeholder rule; the named future design replaces it.
 - **Duration of a time unit.** The calendar, aging and the catch-up budget
   need it. Decide in the first design that touches the calendar.
 - **Prepare and recover.** Combat may need actions that take effect after
-  a delay, so they can be seen coming or interrupted. Decide in the combat
-  design.
+  a delay, so they can be seen coming or interrupted. The aimed attack is
+  a recovery: its cost is paid after the blow (body, rule 28). For the
+  other actions, decide in the combat design.
 - **Solvable chases.** Exact costs plus a 50-unit wait make chases
   solvable once a speed is inferred. Decide in the combat design.
-- **Rounding of costs.** R6 divides a base cost by a speed. No rule says
-  how to round when the division is not exact; phase 1 speeds divide
-  exactly. Decide in the first design that adds another speed.
 - **Diagonal cost.** Equal to a straight move for now. Decide in the
   terrain design.

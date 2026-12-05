@@ -7,14 +7,18 @@ a death opens an ellipsis, and what passes, passes through the world
 `docs/plans/0007-cost-of-death-brainstorm.md`. Amended on 2026-11-30: a
 creature holds a harm against the stranger while it remembers the harm
 (rules 12 and 15). Brainstorm: `docs/plans/0008-bestiary-brainstorm.md`.
+Amended on 2026-12-05: an entity dies when it loses the function live or
+when its blood reaches zero. The ellipsis reads a whole body. Rules 1, 5,
+6, 10, 15, 16 and 18, with the pillars, Interactions, Out of scope and
+Open questions. Design: `docs/design/body.md`.
 
 ## Pillars served
 
 - **1. Death costs time, never the world.** In part. No death can be
   undone. A death opens an ellipsis: the world runs on without the player,
   and its creatures heal. What passes, passes through the world. A death
-  costs what a rest to full hit points costs; the heir and the systems
-  that worsen with time bring the rest of the cost.
+  costs what a rest to a whole body costs; the heir and the systems that
+  worsen with time bring the rest of the cost.
 - **4. Every consequence leaves a trace.** A death leaves a corpse where it
   happened. A later character finds it.
 - **2. The simulation never cheats.** A character dies under the same rule
@@ -32,8 +36,9 @@ The stranger knows none of what happened; the player does.
 
 ## Rules
 
-1. At zero hit points an entity dies, a character or a creature alike. It
-   leaves the world. Its identity is never given to another entity.
+1. An entity dies when it loses the function live or when its blood
+   reaches zero (body, rules 13 and 22), a character or a creature alike.
+   It leaves the world. Its identity is never given to another entity.
 2. A death leaves a corpse on the tile where the entity died, from the
    time of the death. A corpse is not an entity. It names the entity that
    died.
@@ -44,10 +49,11 @@ The stranger knows none of what happened; the player does.
    character or a creature (action and time, rule 16). A character that
    perceived the entity alive recognizes its corpse.
 5. The hit and its own death are the last changes a dying character
-   perceives.
+   perceives. For a death by blood, they are its last blood point and its
+   own death (body, rule 36).
 6. When a character dies, the controller that drove it drives a stranger
-   from its arrival on (rule 7): a new character with a new identity, full
-   hit points and the speed of a character. No other controller changes.
+   from its arrival on (rule 7): a new character with a new identity, a
+   whole body and the speed of a character. No other controller changes.
 7. The stranger arrives at the end of the ellipsis.
 8. The stranger arrives on the floor tile where the world's first character
    started. If an entity holds that tile, it arrives on the free floor tile
@@ -62,8 +68,8 @@ The stranger knows none of what happened; the player does.
    is due at once, after every entity still due at that time. It waits for
    its turn like any entity.
 10. An arrival is a perceived change, stamped with its time. The changes of
-    a character's death come in this order: the hit, the death and, at the
-    end of the ellipsis, the arrival.
+    a character's death come in this order: the hit or the last blood
+    point, the death and, at the end of the ellipsis, the arrival.
 11. The stranger knows nothing of the past. It perceives the world as it is
     when it arrives. Its perceived changes begin with its own arrival.
 12. A death removes nothing else. The clock runs on, the creatures keep
@@ -79,18 +85,18 @@ The stranger knows none of what happened; the player does.
 ### The cost of a death
 
 15. No rule of the game passes anything through a death. What passes,
-    passes through the world: a body, a place, a witness, a law the world
+    passes through the world: a corpse, a place, a witness, a law the world
     holds. Today, the corpse and the memories of a harm the character left
     in creatures.
-16. The hit points, the place and the perceived changes of a character end
-    with it.
+16. The body, the place and the perceived changes of a character end with
+    it.
 17. A character's death opens an ellipsis for the controller that drove
     it. During the ellipsis, that controller drives no character and
     perceives nothing.
 18. The ellipsis lasts the time the arriving character would need,
-    waiting, to regain all its hit points from zero: its maximum hit points
-    times its healing time (healing, rule 2). Today, for a stranger,
-    10 000 time units.
+    waiting, to heal a whole body from nothing: its blood plus the points
+    of every part, times its healing time (body, rule 42; healing,
+    rule 2). Today, for a stranger, 10 000 time units.
 19. During the ellipsis the world runs: every entity acts when it is due.
     Time still stops while another character waits for its controller
     (action and time, rule 2).
@@ -102,6 +108,9 @@ The stranger knows none of what happened; the player does.
 
 - **Attack.** Attack rule 8 sends here. A hostile creature can now kill a
   character (attack rule 13).
+- **Body.** Rule 1 reads the body. A death by blood happens at its exact
+  time, before the turns and the arrivals due at that time (body, rules 22
+  and 23). A death carries its cause: a hit, or blood.
 - **Action and time.** The stranger enters the order of rule 8 like any
   entity created during play. Rule 17 now holds per character: each
   character has its own first perceived change. Rule 20 still holds: one
@@ -117,13 +126,13 @@ The stranger knows none of what happened; the player does.
 
 - The heir and the lineage.
 - Decay, moving a corpse, and anything taken from a corpse.
-- A cause of death other than a hit.
+- A cause of death other than a hit or blood.
 - The pace of an ellipsis in a shared world.
 
 ## Open questions
 
-- **What a death costs beyond a rest.** A death costs what a rest to full
-  hit points costs, and the ellipsis is safe where a rest is exposed. A
+- **What a death costs beyond a rest.** A death costs what a rest to a
+  whole body costs, and the ellipsis is safe where a rest is exposed. A
   character holds nothing else to lose. The next cost must be something
   that worsens with time. Decide in the lineage design, or in the first
   design that makes time costly.
