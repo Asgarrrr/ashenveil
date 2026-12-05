@@ -1,5 +1,9 @@
 //! Acceptance of spec 0002, slice S4: the character sees the fight.
 //!
+//! B35 holds four conditions. Only the two a body of whole blood shows are
+//! reachable here: unhurt and wounded. Badly wounded and dying read the
+//! blood, which nothing lowers before the bleeding of spec 0008, slice S3.
+//!
 //! The old room of the fixed map, with x to the east and y to the south;
 //! the character starts at (1, 1). The doors at (8, 4) and (4, 5) lead to
 //! the rest of the 30 by 20 map (`crates/ash-sim/tests/fixed_map.rs`):
@@ -18,6 +22,8 @@ use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::Direction;
 use ash_core::time::Time;
 use ash_sim::action::Action;
+use ash_sim::body::PartState;
+use ash_sim::body::plan::{BodyPlan, Part};
 use ash_sim::combat::Condition;
 use ash_sim::controller::Controller;
 use ash_sim::perception::{ChangeKind, Outcome, PerceivedChange, PerceivedHealth};
@@ -26,6 +32,8 @@ use ash_sim::world::{Setup, World};
 
 #[path = "chase/chase.rs"]
 mod chase;
+#[path = "draw/location.rs"]
+mod location;
 #[path = "perception/perceived.rs"]
 mod perceived;
 #[path = "perception/perceived_by.rs"]
@@ -42,6 +50,7 @@ mod tile;
 #[path = "world/world_with_creatures.rs"]
 mod world_with_creatures;
 
+use location::lands_on;
 use perceived::perceived;
 use perceived_by::perceived_by;
 use seed::seeds_where;
@@ -53,12 +62,16 @@ use world_with_creatures::{setup_with_creatures, world_with_creatures};
 /// Character turns after which a hunt that has not hit its target fails.
 const HUNT_TURNS: usize = 2_000;
 
-/// A6: whether, on `seed`, the second hit of the character on the hostile
-/// creature comes before the fourth hit of the creature on it, which kills
-/// it. Next to each other, the character strikes every 50 and the creature
-/// every 100 (R6, C34), so the creature strikes at most once more than the
-/// character.
+/// A6, B13, B37: whether, on `seed`, the first two hits of the character on
+/// the hostile creature both land on its torso, which runs out of points at
+/// the second and takes live from it, before the creature empties a carrier
+/// of live of the character. Next to each other, the character strikes every
+/// 50 and the creature every 100 (R6, C34), so the creature strikes at most
+/// once more than the character.
 fn the_hunt_ends_first(seed: u64, character: EntityId, hostile: EntityId) -> bool {
+    if !(0..2).all(|hit| lands_on(seed, character, hit, BodyPlan::Quadruped) == Part::Torso) {
+        return false;
+    }
     let mut hits = 0;
     // A hunt strikes at most once a turn: a second hit later than
     // `HUNT_TURNS` strikes serves no hunt of the test.
@@ -69,20 +82,60 @@ fn the_hunt_ends_first(seed: u64, character: EntityId, hostile: EntityId) -> boo
     }) else {
         return false;
     };
-    (0..=last.saturating_add(1))
+    // B6, B13: 2 hits empty the head of a biped and 3 its torso; no other
+    // part of it carries live.
+    let locations: Vec<Part> = (0..=last.saturating_add(1))
         .filter(|&index| strikes(seed, hostile, index))
-        .count()
-        < 4
+        .enumerate()
+        .map(|(hit, _)| {
+            let hit = u64::try_from(hit).expect("a count of hits");
+            lands_on(seed, hostile, hit, BodyPlan::Biped)
+        })
+        .collect();
+    let landed = |part| locations.iter().filter(|&&on| on == part).count();
+    landed(Part::Head) < 2 && landed(Part::Torso) < 3
 }
 
-/// What `viewer` perceives of the hit points of `entity`.
-fn health(world: &World, viewer: EntityId, entity: EntityId) -> PerceivedHealth {
-    perceived(world, viewer, entity).health
+/// B34, B35: the condition `viewer` perceives of `entity`, another entity.
+fn condition_of(world: &World, viewer: EntityId, entity: EntityId) -> Condition {
+    match perceived(world, viewer, entity).health {
+        PerceivedHealth::Sensed(sensed) => sensed.condition,
+        PerceivedHealth::Own(_) => panic!("{viewer:?} reads the numbers of {entity:?}"),
+    }
 }
 
-/// True when `change` is a hit of `attacker` on `target`.
+/// B33: the points of `part` of `entity` and its maximum, as `entity` alone
+/// reads them (R18).
+fn own_points(world: &World, entity: EntityId, part: Part) -> (u32, u32) {
+    match perceived(world, entity, entity).health {
+        PerceivedHealth::Own(own) => match own.body.part(part) {
+            Some(points) => (points.current, points.max),
+            None => panic!("the plan of {entity:?} holds no {part:?}"),
+        },
+        PerceivedHealth::Sensed(_) => panic!("{entity:?} reads no numbers of its own"),
+    }
+}
+
+/// B38: whether `entity` reads every part and the blood of its own body at
+/// their maximum.
+fn is_whole(world: &World, entity: EntityId) -> bool {
+    match perceived(world, entity, entity).health {
+        PerceivedHealth::Own(own) => {
+            own.blood.current >= own.blood.max
+                && own
+                    .body
+                    .parts()
+                    .all(|(_, points)| points.current >= points.max)
+        }
+        PerceivedHealth::Sensed(_) => panic!("{entity:?} reads no numbers of its own"),
+    }
+}
+
+/// True when `change` is a hit of `attacker` on `target`, on whatever part
+/// its location draw named (B36).
 fn is_hit(change: PerceivedChange, attacker: EntityId, target: EntityId) -> bool {
-    (change.entity, change.kind) == (attacker, ChangeKind::Act(Outcome::Hit(target)))
+    change.entity == attacker
+        && matches!(change.kind, ChangeKind::Act(Outcome::Hit { target: struck, .. }) if struck == target)
 }
 
 /// The index of each change of condition among the changes `character`
@@ -133,16 +186,16 @@ fn the_first_hit_moves_a_creature_from_unhurt_to_wounded_perceived_right_after_t
     let mut hunts_with_a_miss_first = 0;
     for seed in seeds {
         // The hostile creature, then the neutral one: an attack strikes
-        // either (A3), and both have 6 hit points (A7).
+        // either (A3), and both follow the plan of a quadruped (B6).
         for prey in 0..2 {
             let (mut world, character, creatures) = world_with_creatures(seed);
             let target = creatures[prey];
             let other = creatures[1 - prey];
-            // A10: at full, every creature is unhurt.
+            // A10, B35: a whole body is unhurt.
             for creature in creatures {
                 assert_eq!(
-                    health(&world, character, creature),
-                    PerceivedHealth::Condition(Condition::Unhurt),
+                    condition_of(&world, character, creature),
+                    Condition::Unhurt,
                     "seed {seed}, prey {prey}"
                 );
             }
@@ -150,12 +203,21 @@ fn the_first_hit_moves_a_creature_from_unhurt_to_wounded_perceived_right_after_t
             let (hit, time) = hunt_until_hit(&mut world, character, target)
                 .unwrap_or_else(|| panic!("seed {seed}, prey {prey}: no hit"));
 
-            // A6, A10, A11: 3 of 6 hit points is below full and not below
-            // half. The change of condition is the change right after the
-            // hit, at the same time.
+            // A10, A11, B35, B36: the body is no longer whole, so it shows
+            // the condition wounded. The state of the part the hit named
+            // comes right after the hit, and the condition right after it,
+            // both at the time of the hit. A single hit leaves every part of
+            // a quadruped hurt or out of use (B6, B9), so the state always
+            // changes; which part the draw named is the claim of `body.rs`.
             let changes = perceived_by(&world, character);
+            let state = changes.get(hit + 1).copied();
+            assert!(
+                state.is_some_and(|state| (state.time, state.entity) == (time, target)
+                    && matches!(state.kind, ChangeKind::PartState { .. })),
+                "seed {seed}, prey {prey}: {state:?}"
+            );
             assert_eq!(
-                changes.get(hit + 1),
+                changes.get(hit + 2),
                 Some(&PerceivedChange {
                     time,
                     entity: target,
@@ -167,7 +229,7 @@ fn the_first_hit_moves_a_creature_from_unhurt_to_wounded_perceived_right_after_t
             // condition, and the character never perceives its own (A9).
             assert_eq!(
                 condition_changes(&world, character),
-                [hit + 1],
+                [hit + 2],
                 "seed {seed}, prey {prey}"
             );
             let missed_first = changes[..hit]
@@ -178,13 +240,13 @@ fn the_first_hit_moves_a_creature_from_unhurt_to_wounded_perceived_right_after_t
             // A10: the character perceives the creature it struck as
             // wounded, and the other as before.
             assert_eq!(
-                health(&world, character, target),
-                PerceivedHealth::Condition(Condition::Wounded),
+                condition_of(&world, character, target),
+                Condition::Wounded,
                 "seed {seed}, prey {prey}"
             );
             assert_eq!(
-                health(&world, character, other),
-                PerceivedHealth::Condition(Condition::Unhurt),
+                condition_of(&world, character, other),
+                Condition::Unhurt,
                 "seed {seed}, prey {prey}"
             );
         }
@@ -215,18 +277,18 @@ fn the_lethal_hit_adds_no_condition_change() {
             }),
             "seed {seed}"
         );
-        // The creature changed condition once, after its first hit: a dead
-        // creature has no condition.
+        // The creature changed condition once, after its first hit and the
+        // state of the part it landed on: a dead creature has no condition.
         assert_eq!(
             condition_changes(&world, character),
-            [first + 1],
+            [first + 2],
             "seed {seed}"
         );
     }
 }
 
 #[test]
-fn the_snapshot_of_a_character_holds_its_own_hit_points_and_the_condition_of_the_others() {
+fn the_snapshot_of_a_character_holds_its_own_numbers_and_the_condition_of_the_others() {
     let (mut world, first, creatures) = setup_with_creatures(0);
     let second = world.create_entity(
         Species::Character.parameters(),
@@ -234,54 +296,76 @@ fn the_snapshot_of_a_character_holds_its_own_hit_points_and_the_condition_of_the
         Controller::Player,
     );
     let world = world.start();
-    let own = PerceivedHealth::HitPoints {
-        current: 10,
-        max: 10,
-    };
-    let unhurt = PerceivedHealth::Condition(Condition::Unhurt);
 
-    // A9, A10: the hit points of the character the snapshot is for, and of
-    // no other entity: not of the other character, not of the awaited one.
+    // A9, A10, B33, B34: the numbers of the character the snapshot is for,
+    // and of no other entity: not of the other character, not of the awaited
+    // one. B38: every body is whole, so every condition is unhurt.
     assert_eq!(world.awaited(), first);
     for (viewer, other) in [(first, second), (second, first)] {
-        assert_eq!(health(&world, viewer, viewer), own, "{viewer:?}");
+        assert!(is_whole(&world, viewer), "{viewer:?}");
         for entity in creatures.into_iter().chain([other]) {
             assert_eq!(
-                health(&world, viewer, entity),
-                unhurt,
+                condition_of(&world, viewer, entity),
+                Condition::Unhurt,
                 "{viewer:?} perceives {entity:?}"
             );
         }
     }
 }
 
-#[test]
-fn each_hit_on_a_character_shows_its_next_condition_to_the_other_and_its_hit_points_to_itself() {
-    let mut misses = 0;
-    for seed in 0..8 {
-        // The attacker strikes the character east of it, which waits.
-        let mut world = Setup::new(seed, Speed::new(1));
-        let attacker = world.awaited();
-        let target = world.create_entity(
-            Species::Character.parameters().with_speed(Speed::new(2)),
-            at(2, 1),
-            Controller::Player,
-        );
-        let mut world = world.start();
+/// R6: the speed of an attacker that strikes ten times faster than its
+/// target waits, so the target heals nothing between two blows (B38).
+const STRIKER_SPEED: u64 = 10;
 
-        // A6, A7, A10: 10 hit points, less 3 at each hit. 7 is below full,
-        // 4 is below half, 1 is below a quarter.
+/// The attacker and the target of `each_hit_on_a_character`: ids do not
+/// depend on the seed, so a predicate on the draws reads them before its
+/// world exists.
+fn duel(seed: u64) -> (World, EntityId, EntityId) {
+    let mut world = Setup::new(seed, Speed::new(STRIKER_SPEED));
+    let attacker = world.awaited();
+    let target = world.create_entity(
+        Species::Character.parameters(),
+        at(2, 1),
+        Controller::Player,
+    );
+    (world.start(), attacker, target)
+}
+
+#[test]
+fn each_hit_on_a_character_shows_the_part_and_the_condition_to_the_other_and_its_numbers_to_itself()
+{
+    let mut misses = 0;
+    // B25: on each of these seeds the first two hits of the attacker land on
+    // the torso of the target. A miss between them draws no location, so the
+    // misses stay free.
+    let attacker = duel(0).1;
+    let seeds: [u64; 8] = seeds_where(|seed| {
+        (0..2).all(|hit| lands_on(seed, attacker, hit, BodyPlan::Biped) == Part::Torso)
+    });
+    for seed in seeds {
+        // The attacker strikes the character east of it, which waits.
+        let (mut world, attacker, target) = duel(seed);
+
+        // B6, B8, B9, B35: the torso of a biped holds 8 points, less 3 at
+        // each hit. Twice 5 is more than 8, so the part stays unhurt and the
+        // body, no longer whole, turns wounded; twice 2 is 8 or less, so the
+        // part turns hurt and the condition stays.
         let hits = [
-            (7, Condition::Wounded),
-            (4, Condition::BadlyWounded),
-            (1, Condition::Dying),
+            (5, ChangeKind::Condition(Condition::Wounded)),
+            (
+                2,
+                ChangeKind::PartState {
+                    part: Part::Torso,
+                    state: PartState::Hurt,
+                },
+            ),
         ];
-        for (left, condition) in hits {
+        for (left, sign) in hits {
             let mut turns = 0;
             let time = loop {
                 assert!(
                     turns < HUNT_TURNS,
-                    "seed {seed}: no hit leaves {left} hit points in {HUNT_TURNS} turns"
+                    "seed {seed}: no hit leaves {left} points in {HUNT_TURNS} turns"
                 );
                 turns += 1;
                 if world.awaited() == target {
@@ -293,26 +377,26 @@ fn each_hit_on_a_character_shows_its_next_condition_to_the_other_and_its_hit_poi
                 assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
                 let changes = &world.perceived_changes()[seen..];
                 if is_hit(changes[0], attacker, target) {
-                    // A11: the hit, then the hit points of the target, then
-                    // the change of condition, at the same time.
+                    // A11, B33, B36: the hit, then the numbers of the target,
+                    // then its sign, at the same time. No test builds the
+                    // numbers, so the points are read beside the list.
                     assert_eq!(
-                        changes[1..],
-                        [
-                            PerceivedChange {
-                                time,
-                                entity: target,
-                                kind: ChangeKind::HitPoints {
-                                    current: left,
-                                    max: 10,
-                                },
-                            },
-                            PerceivedChange {
-                                time,
-                                entity: target,
-                                kind: ChangeKind::Condition(condition),
-                            },
-                        ],
-                        "seed {seed}, {left} hit points left"
+                        changes[1].time, time,
+                        "seed {seed}, {left} points left: {changes:?}"
+                    );
+                    assert!(
+                        matches!(changes[1].kind, ChangeKind::Health(_))
+                            && changes[1].entity == target,
+                        "seed {seed}, {left} points left: {changes:?}"
+                    );
+                    assert_eq!(
+                        changes[2..],
+                        [PerceivedChange {
+                            time,
+                            entity: target,
+                            kind: sign,
+                        }],
+                        "seed {seed}, {left} points left"
                     );
                     break time;
                 }
@@ -329,36 +413,26 @@ fn each_hit_on_a_character_shows_its_next_condition_to_the_other_and_its_hit_poi
                 misses += 1;
             };
 
-            // A10: the attacker perceives a condition, never the hit points.
+            // A10, B34: the attacker perceives the condition, never a number.
             assert_eq!(
-                health(&world, attacker, target),
-                PerceivedHealth::Condition(condition),
+                condition_of(&world, attacker, target),
+                Condition::Wounded,
                 "seed {seed}, at {time:?}"
             );
-            // A9: the struck character perceives its own hit points, as
-            // numbers.
+            // A9, B33: the struck character perceives the points of its own
+            // parts, as numbers.
             assert_eq!(
-                health(&world, target, target),
-                PerceivedHealth::HitPoints {
-                    current: left,
-                    max: 10,
-                },
+                own_points(&world, target, Part::Torso),
+                (left, 8),
                 "seed {seed}, at {time:?}"
             );
             // Nothing struck the attacker (A13).
             assert_eq!(
-                health(&world, target, attacker),
-                PerceivedHealth::Condition(Condition::Unhurt),
+                condition_of(&world, target, attacker),
+                Condition::Unhurt,
                 "seed {seed}, at {time:?}"
             );
-            assert_eq!(
-                health(&world, attacker, attacker),
-                PerceivedHealth::HitPoints {
-                    current: 10,
-                    max: 10,
-                },
-                "seed {seed}, at {time:?}"
-            );
+            assert!(is_whole(&world, attacker), "seed {seed}, at {time:?}");
         }
     }
     // The seeds differ: some strikes miss.

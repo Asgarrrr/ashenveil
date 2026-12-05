@@ -10,8 +10,8 @@
 
 use ash_core::entity::EntityId;
 use ash_protocol::message::{
-    Action, ChangeKind, ClientMessage, Condition, Direction, Disposition, Outcome, PerceivedChange,
-    ResumeToken, ServerMessage, Snapshot,
+    Action, ChangeKind, ClientMessage, Condition, Direction, Disposition, Outcome, PartState,
+    PerceivedChange, ResumeToken, ServerMessage, Snapshot,
 };
 use ash_sim::perception::{ChangeKind as SimKind, Outcome as SimOutcome};
 
@@ -58,7 +58,11 @@ fn play(seed: u64) -> Option<EntityId> {
         world.submit(action::to_sim(action)).ok()?;
     }
     let reply: Vec<_> = world.perceived_changes_of(character).skip(seen).collect();
-    let hit = reply.first()?.kind == SimKind::Act(SimOutcome::Hit(neutral));
+    // B36: a hit names the part its draw landed on, whichever it is.
+    let hit = matches!(
+        reply.first()?.kind,
+        SimKind::Act(SimOutcome::Hit { target, .. }) if target == neutral
+    );
     let first_act = reply
         .iter()
         .position(|change| change.entity == neutral && matches!(change.kind, SimKind::Act(_)))?;
@@ -151,7 +155,7 @@ fn the_change_of_disposition_reaches_the_client_and_a_later_snapshot_shows_it() 
     // the time of that turn.
     let at = acts_first(&reply, neutral);
     let (attacked, strike) = (reply[0].time, reply[at]);
-    let ChangeKind::Act(Outcome::Hit(target) | Outcome::Missed(target)) = strike.kind else {
+    let ChangeKind::Act(Outcome::Hit { target, .. } | Outcome::Missed(target)) = strike.kind else {
         panic!("the first act of the creature is no strike: {reply:?}");
     };
     assert_eq!(target, character, "{reply:?}");
@@ -160,14 +164,38 @@ fn the_change_of_disposition_reaches_the_client_and_a_later_snapshot_shows_it() 
         entity: neutral,
         kind: ChangeKind::Disposition(Disposition::Hostile),
     };
+    // B36: the hit names the part its draw landed on, whichever it is.
+    let ChangeKind::Act(Outcome::Hit {
+        target: struck,
+        part: landed,
+    }) = reply[0].kind
+    else {
+        panic!("the reply opens with no hit: {reply:?}");
+    };
+    assert_eq!(
+        (reply[0].time, reply[0].entity, struck),
+        (attacked, character, neutral)
+    );
     let of_the_creature: Vec<PerceivedChange> = reply
         .iter()
         .filter(|change| change.entity == neutral)
-        .take(3)
+        .take(4)
         .copied()
         .collect();
+    // B34, R18: of another body the client perceives signs, never numbers.
+    // The hit shows the state of the part it landed on, at its time; which
+    // state depends on the points that part holds in the quadruped plan
+    // (B9), so the test pins it as hurt or out of use.
+    let [sign, after @ ..] = &of_the_creature[..] else {
+        panic!("the creature shows no sign of the hit: {reply:?}");
+    };
+    let ChangeKind::PartState { part, state } = sign.kind else {
+        panic!("the creature shows no sign of the hit: {reply:?}");
+    };
+    assert_eq!((sign.time, sign.entity, part), (attacked, neutral, landed));
+    assert_ne!(state, PartState::Unhurt, "{reply:?}");
     assert_eq!(
-        of_the_creature,
+        *after,
         [
             PerceivedChange {
                 time: attacked,
@@ -178,14 +206,6 @@ fn the_change_of_disposition_reaches_the_client_and_a_later_snapshot_shows_it() 
             strike,
         ],
         "{reply:?}"
-    );
-    assert_eq!(
-        reply[0],
-        PerceivedChange {
-            time: attacked,
-            entity: character,
-            kind: ChangeKind::Act(Outcome::Hit(neutral)),
-        }
     );
     // Right before the strike, after the act of another entity.
     assert_eq!(reply[at - 1], turned, "{reply:?}");

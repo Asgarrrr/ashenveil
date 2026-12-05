@@ -117,7 +117,8 @@ fn act_at(world: &World, index: usize) -> Act {
         | ChangeKind::Condition(_)
         | ChangeKind::Disposition { .. }
         | ChangeKind::Arrival(_)
-        | ChangeKind::HitPoints { .. } => {
+        | ChangeKind::PartState { .. }
+        | ChangeKind::Health(_) => {
             panic!("change {index} is {change:?}")
         }
     }
@@ -204,8 +205,8 @@ fn act(world: &mut World, cast: &Cast, action: Action) -> Option<Outcome> {
 /// missed, moves into the neutral creature until it bumps, then attacks the
 /// neutral creature on purpose.
 ///
-/// The hostile creature dies at its second hit (A6 to A8). A seed whose
-/// second hit comes before its first miss cannot show a miss: the run is
+/// The hostile creature dies once a carrier of live is out of use (B13), so
+/// a seed whose hits reach that before a miss cannot show a miss: the run is
 /// `None` on it, as on a seed where the creatures kill the character. On
 /// the way to the neutral creature, a move may still strike the hostile
 /// one, and kill it.
@@ -214,8 +215,9 @@ fn run(seed: u64) -> Option<(World, Cast)> {
 
     let mut strikes = Vec::new();
     let hit_and_missed = |strikes: &[Outcome]| {
-        strikes.contains(&Outcome::Hit(cast.hostile))
-            && strikes.contains(&Outcome::Missed(cast.hostile))
+        strikes.iter().any(
+            |&outcome| matches!(outcome, Outcome::Hit { target, .. } if target == cast.hostile),
+        ) && strikes.contains(&Outcome::Missed(cast.hostile))
     };
     for _ in 0..RUN_TURNS {
         if hit_and_missed(&strikes) {
@@ -384,7 +386,7 @@ fn a_move_into_the_hostile_creature_is_the_attack_on_it() {
     assert!(
         outcomes
             .iter()
-            .any(|outcome| matches!(outcome, Outcome::Hit(_)))
+            .any(|outcome| matches!(outcome, Outcome::Hit { .. }))
             && outcomes
                 .iter()
                 .any(|outcome| matches!(outcome, Outcome::Missed(_))),

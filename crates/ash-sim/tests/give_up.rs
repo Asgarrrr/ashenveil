@@ -19,6 +19,7 @@ use ash_core::draw::Purpose;
 use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::{Direction, TilePosition};
 use ash_sim::action::Action;
+use ash_sim::body::plan::{BodyPlan, Part};
 use ash_sim::controller::Controller;
 use ash_sim::perception::{ChangeKind, Disposition, Outcome, PerceivedChange, PerceivedHealth};
 use ash_sim::regard::Regard;
@@ -29,6 +30,8 @@ use ash_sim::world::{Setup, World};
 mod attacks;
 #[path = "perception/change.rs"]
 mod change;
+#[path = "draw/location.rs"]
+mod location;
 #[path = "perception/outcomes.rs"]
 mod outcomes;
 #[path = "perception/perceived.rs"]
@@ -44,6 +47,7 @@ mod tile;
 
 use attacks::attacks;
 use change::change;
+use location::lands_on;
 use outcomes::outcomes_of;
 use perceived::perceived;
 use perceived_disposition::disposition;
@@ -431,13 +435,20 @@ fn a_strike_on_the_creature_before_its_give_up_leaves_it_hostile_and_it_attacks(
     // C33: a strike since its last turn ends the ignoring, so the creature
     // ignores nothing at its fruitless turn at 900. It chooses again at that
     // turn (C32): the same target, so no change of disposition.
-    let hit = seed_where(|seed| strikes(seed, flier(), 0));
+    // B25: the hit of the character lands on the torso of the quadruped, so
+    // the outcome it perceives names one part.
+    let hit = seed_where(|seed| {
+        strikes(seed, flier(), 0) && lands_on(seed, flier(), 0, BodyPlan::Quadruped) == Part::Torso
+    });
     let miss = seed_where(|seed| !strikes(seed, flier(), 0));
     for (seed, struck) in [(hit, true), (miss, false)] {
         let (world, character, creature) = cornered(seed, true);
 
         let expected = if struck {
-            Outcome::Hit(creature)
+            Outcome::Hit {
+                target: creature,
+                part: Part::Torso,
+            }
         } else {
             Outcome::Missed(creature)
         };
@@ -508,18 +519,29 @@ fn striker() -> EntityId {
     struck_setup(0).2
 }
 
+/// A6, B25: whether the first strike of the creature of `struck_setup` hits
+/// the torso of the character it pursues, a biped.
+fn hits_the_torso_of_the_character(seed: u64) -> bool {
+    strikes(seed, striker(), 0) && lands_on(seed, striker(), 0, BodyPlan::Biped) == Part::Torso
+}
+
 #[test]
 fn a_strike_by_the_creature_hit_or_miss_starts_the_count_again() {
     // C33, amendment 8: the count runs from the later of the start of the
     // intention, at 0, and the last attack, at 500. The pursuit is
     // fruitless at the first turn after 1300, not after 800.
-    let hit = seed_where(|seed| strikes(seed, striker(), 0));
+    // B25: the strike of the creature lands on the torso of the character,
+    // so the outcome it perceives names one part.
+    let hit = seed_where(hits_the_torso_of_the_character);
     let miss = seed_where(|seed| !strikes(seed, striker(), 0));
     for (seed, struck) in [(hit, true), (miss, false)] {
         let (world, character, creature) = struck_then_fled(seed);
 
         let expected = if struck {
-            Outcome::Hit(character)
+            Outcome::Hit {
+                target: character,
+                part: Part::Torso,
+            }
         } else {
             Outcome::Missed(character)
         };
@@ -549,7 +571,7 @@ fn after_the_give_up_the_wounded_characters_offers_hold_an_attack_on_the_creatur
  {
     // H10, issue #76: a creature that gave up stops no rest, even next to
     // the wounded character.
-    let seed = seed_where(|seed| strikes(seed, striker(), 0));
+    let seed = seed_where(hits_the_torso_of_the_character);
     let (mut world, character, creature) = struck_then_fled(seed);
     assert_eq!(
         dispositions_perceived(&world, character).last(),
@@ -570,13 +592,13 @@ fn after_the_give_up_the_wounded_characters_offers_hold_an_attack_on_the_creatur
         disposition(&world, character, creature),
         Some(Disposition::Neutral)
     );
-    assert_eq!(
-        perceived(&world, character, character).health,
-        PerceivedHealth::HitPoints {
-            current: 7,
-            max: 10
-        }
-    );
+    // B8, B33: the strike took 3 of the 8 points of its torso, and the
+    // character alone reads that number (R18).
+    let PerceivedHealth::Own(own) = perceived(&world, character, character).health else {
+        panic!("{character:?} reads no numbers of its own")
+    };
+    let torso = own.body.part(Part::Torso).expect("a biped has a torso");
+    assert_eq!((torso.current, torso.max), (5, 8));
 }
 
 /// The world where the being hostile by nature on `creature`, in the

@@ -113,9 +113,64 @@ const snapshot = (entities, corpses = []) => ({
 const corpse = (x, y, died, entity) => ({ position: { x, y, z: 0 }, died, entity });
 /** The change the death of `entity` at time 0 is. */
 const deathOf = (entity) => ({ kind: "perceived", change: { kind: "death", time: 0, entity } });
-const hitPoints = (current, max) => ({ kind: "hit_points", current, max });
-const inCondition = (condition) => ({ kind: "condition", condition });
-const perceivedEntity = (entity, x, y, disposition, health = inCondition("unhurt")) => ({
+/**
+ * B6: the biped plan of a character, in plan order: each part with its
+ * maximum of points and the functions it carries.
+ */
+const BIPED = [
+  ["head", 4, ["live", "think"]],
+  ["eyes", 2, ["see"]],
+  ["torso", 8, ["live", "retain"]],
+  ["right_arm", 4, ["strike"]],
+  ["left_arm", 4, ["strike"]],
+  ["right_leg", 4, ["walk"]],
+  ["left_leg", 4, ["walk"]],
+];
+/** B6: the quadruped plan of a creature, in plan order. */
+const QUADRUPED = [
+  ["head", 4, ["live", "think"]],
+  ["eyes", 1, ["see"]],
+  ["jaws", 4, ["strike"]],
+  ["torso", 6, ["live", "retain"]],
+  ["front_right_leg", 2, ["walk"]],
+  ["front_left_leg", 2, ["walk"]],
+  ["rear_right_leg", 2, ["walk"]],
+  ["rear_left_leg", 2, ["walk"]],
+];
+const PLANS = { biped: BIPED, quadruped: QUADRUPED };
+/** B19: the blood of a character and of a creature. */
+const BLOOD = { biped: 20, quadruped: 16 };
+
+/**
+ * B33: the numbers a character reads of its own body: each part of `plan`
+ * with the points `points` gives it, or its maximum, then whole blood.
+ */
+const own = (plan, points = () => undefined) => ({
+  kind: "own",
+  plan,
+  parts: PLANS[plan].map(([part, max]) => ({ part, current: points(part) ?? max, max })),
+  blood: BLOOD[plan],
+  blood_max: BLOOD[plan],
+});
+/** B38: the numbers of the whole body of a character. */
+const whole = () => own("biped");
+/** The numbers of the body of a character whose `part` holds `current` points. */
+const hurtAt = (part, current) => own("biped", (held) => (held === part ? current : undefined));
+/**
+ * B34, B35: the signs another body shows: the state of each part of `plan`,
+ * unhurt unless `states` names it, what each part carries, and `condition`.
+ */
+const signs = (plan, condition, states = {}) => ({
+  kind: "sensed",
+  plan,
+  parts: PLANS[plan].map(([part, , carries]) => ({ part, state: states[part] ?? "unhurt", carries })),
+  condition,
+});
+/** The signs of the body of a creature. */
+const creature = (condition = "unhurt", states = {}) => signs("quadruped", condition, states);
+/** The signs of the body of another character. */
+const otherCharacter = (condition = "unhurt", states = {}) => signs("biped", condition, states);
+const perceivedEntity = (entity, x, y, disposition, health = creature()) => ({
   entity,
   position: { x, y, z: 0 },
   disposition,
@@ -138,18 +193,18 @@ const isDispositionChange = (message) =>
 const dispositions = (world) =>
   [...world.entities.values()].map(({ entity, disposition }) => [entity, disposition]);
 
-/** The hit points or the condition of each entity `world` holds. */
+/** The numbers or the signs of the body of each entity `world` holds. */
 const healths = (world) => [...world.entities.values()].map(({ entity, health }) => [entity, health]);
 
 /** Where each entity `world` holds stands. */
 const positions = (world) =>
   [...world.entities.values()].map(({ entity, position }) => [entity, position]);
 
-/** The healing numbers of a turn of a character: a healing time of 1000 (H2). */
-const healing = (waiting_time, time_to_full_hit_points) => ({
-  healing_time: 1000,
+/** The healing numbers of a turn of a character: a healing time of 200 (H2). */
+const healing = (waiting_time, time_to_a_whole_body) => ({
+  healing_time: 200,
   waiting_time,
-  time_to_full_hit_points,
+  time_to_a_whole_body,
 });
 
 const wait = { kind: "wait" };
@@ -233,21 +288,66 @@ test("a recorded snapshot shows hostile the creature that targets the character"
   ]);
 });
 
-test("the snapshot gives the character its own hit points, and each creature its condition", () => {
-  // A9, A10: numbers for entity 0, which the client controls; a kind for
-  // the others.
+test("the snapshot gives the character the numbers of its own body, and each creature its signs", () => {
+  // B33, B34: numbers for entity 0, which the client controls; the signs of
+  // a whole quadruped for the creatures.
   assert.deepEqual(healths(replay(walk.slice(0, 1))), [
-    [0, hitPoints(10, 10)],
-    [1, inCondition("unhurt")],
-    [2, inCondition("unhurt")],
+    [0, whole()],
+    [1, creature()],
+    [2, creature()],
   ]);
 });
 
-test("hit points decode as the current ones, then the most", () => {
+const u32 = (value) => [value, 0, 0, 0];
+/** B2: the tag of each part on the wire, in the order the protocol lists them. */
+const PART_TAGS = [
+  "head",
+  "eyes",
+  "torso",
+  "right_arm",
+  "left_arm",
+  "right_leg",
+  "left_leg",
+  "jaws",
+  "front_right_leg",
+  "front_left_leg",
+  "rear_right_leg",
+  "rear_left_leg",
+];
+const PLAN_TAGS = { biped: 0, quadruped: 1 };
+const STATE_TAGS = { unhurt: 0, hurt: 1, out_of_use: 2 };
+const CONDITION_TAGS = { unhurt: 0, wounded: 1, badly_wounded: 2, dying: 3 };
+/** B3: the functions of a body, in the order the wire carries them. */
+const FUNCTIONS = ["live", "walk", "strike", "see", "think", "retain"];
+
+/**
+ * The bytes of a perceived body: its plan, the count of its parts, then each
+ * part of `plan` in plan order with what `perceived` says of it.
+ */
+const bodyBytes = (plan, perceived) => [
+  PLAN_TAGS[plan],
+  ...u32(PLANS[plan].length),
+  ...PLANS[plan].flatMap((row) => [PART_TAGS.indexOf(row[0]), ...perceived(row)]),
+];
+/** B33: the bytes of the numbers of a body: its parts, then its blood. */
+const ownBytes = (plan, points = () => undefined) => [
+  ...bodyBytes(plan, ([part, max]) => [...u32(points(part) ?? max), ...u32(max)]),
+  ...u32(BLOOD[plan]),
+  ...u32(BLOOD[plan]),
+];
+/** B34: the bytes of the signs of a body: its parts, then its condition. */
+const sensedBytes = (plan, condition, states = {}) => [
+  ...bodyBytes(plan, ([part, , carries]) => [
+    STATE_TAGS[states[part] ?? "unhurt"],
+    ...FUNCTIONS.map((held) => (carries.includes(held) ? 1 : 0)),
+  ]),
+  CONDITION_TAGS[condition],
+];
+
+test("a perceived body decodes as the points of each part, or as its signs", () => {
   // A snapshot is tag 0, the time, a width of 1 and one floor tile, then
-  // two entities: an id, a position, a disposition, then hit points (tag
-  // 0, two numbers) or a condition (tag 1, its own tag).
-  const u32 = (value) => [value, 0, 0, 0];
+  // two entities: an id, a position, a disposition, then tag 0 and the
+  // numbers of its own body, or tag 1 and the signs of another's.
   const entity = (id, health) => [...u32(id), ...u32(0), ...u32(0), ...u32(0), 0, ...health];
   const bytes = Uint8Array.of(
     ...[0, 0, 0, 0, 0, 0, 0, 0, 0],
@@ -255,8 +355,8 @@ test("hit points decode as the current ones, then the most", () => {
     ...u32(1),
     0,
     ...u32(2),
-    ...entity(4, [0, ...u32(7), ...u32(10)]),
-    ...entity(5, [1, 2]),
+    ...entity(4, [0, ...ownBytes("biped", (part) => (part === "torso" ? 5 : undefined))]),
+    ...entity(5, [1, ...sensedBytes("quadruped", "badly_wounded", { jaws: "out_of_use" })]),
     // No corpse.
     ...u32(0),
   );
@@ -264,7 +364,7 @@ test("hit points decode as the current ones, then the most", () => {
   assert.ok(message, "the snapshot does not decode");
   assert.deepEqual(
     message.entities.map(({ health }) => health),
-    [hitPoints(7, 10), inCondition("badly_wounded")],
+    [hurtAt("torso", 5), creature("badly_wounded", { jaws: "out_of_use" })],
   );
 });
 
@@ -272,13 +372,13 @@ test("a later snapshot replaces every entity of the one before", () => {
   // Each reconnection sends a new snapshot. In the later one, entity 1 is
   // gone, entity 2 stands elsewhere and entity 3 is new.
   const first = [
-    perceivedEntity(0, 1, 1, null, hitPoints(10, 10)),
+    perceivedEntity(0, 1, 1, null, whole()),
     perceivedEntity(1, 3, 1, "hostile"),
-    perceivedEntity(2, 1, 3, "neutral", inCondition("dying")),
+    perceivedEntity(2, 1, 3, "neutral", creature("dying")),
   ];
   const later = [
-    perceivedEntity(0, 1, 1, null, hitPoints(7, 10)),
-    perceivedEntity(2, 2, 3, "neutral", inCondition("wounded")),
+    perceivedEntity(0, 1, 1, null, hurtAt("torso", 5)),
+    perceivedEntity(2, 2, 3, "neutral", creature("wounded")),
     perceivedEntity(3, 4, 4, "hostile"),
   ];
   const world = new PerceivedWorld();
@@ -288,15 +388,15 @@ test("a later snapshot replaces every entity of the one before", () => {
   assert.deepEqual([...world.entities.values()], later);
 });
 
-test("a later snapshot replaces the hit points of the controlled entity", () => {
+test("a later snapshot replaces the numbers of the body of the controlled entity", () => {
   // The model learns which entity it controls once the server awaits it.
   const character = (health) => perceivedEntity(0, 1, 1, null, health);
   const world = new PerceivedWorld();
-  world.apply(snapshot([character(hitPoints(10, 10))]));
+  world.apply(snapshot([character(whole())]));
   world.apply({ kind: "awaited", time: 0, entity: 0, actions: [] });
-  world.apply(snapshot([character(hitPoints(7, 10))]));
+  world.apply(snapshot([character(hurtAt("torso", 5))]));
 
-  assert.deepEqual(healths(world), [[0, hitPoints(7, 10)]]);
+  assert.deepEqual(healths(world), [[0, hurtAt("torso", 5)]]);
 });
 
 test("the map draws the character, a hostile creature and a neutral creature apart, and no dead entity", () => {
@@ -329,7 +429,7 @@ test("the map draws each corpse on its tile, under the entities", () => {
   const world = new PerceivedWorld();
   world.apply(
     snapshot(
-      [perceivedEntity(0, 2, 1, null, hitPoints(10, 10)), perceivedEntity(3, 4, 3, "neutral")],
+      [perceivedEntity(0, 2, 1, null, whole()), perceivedEntity(3, 4, 3, "neutral")],
       [corpse(2, 1, "creature", 1), corpse(3, 2, "character", null)],
     ),
   );
@@ -376,7 +476,7 @@ test("a perceived death leaves a corpse on the tile where the model perceived th
   world.apply(
     snapshot(
       [
-        perceivedEntity(0, 1, 1, null, hitPoints(10, 10)),
+        perceivedEntity(0, 1, 1, null, whole()),
         perceivedEntity(5, 3, 2, "hostile"),
         perceivedEntity(7, 4, 4, null),
       ],
@@ -473,14 +573,14 @@ test("an attack is offered toward the adjacent creature only, and logged as a hi
   assert.equal(before.costOf(strike("east")), undefined);
   assert.equal(before.costOf(move("northwest")), 100);
 
-  // A11: the two steps, then a hit and a miss, each naming the creature
-  // and nothing more: no odds (A12).
+  // A11, B36: the two steps, then a hit naming the creature and the part it
+  // landed on, and a miss naming the creature: no odds (A12).
   assert.deepEqual(
     replay(attack).log.filter(({ kind, entity }) => kind === "act" && entity === 0),
     [
       act(0, 0, { kind: "stepped", direction: "southeast" }),
       act(100, 0, { kind: "stepped", direction: "southeast" }),
-      act(200, 0, { kind: "hit", target: 2 }),
+      act(200, 0, { kind: "hit", target: 2, part: "torso" }),
       act(300, 0, { kind: "missed", target: 2 }),
     ],
   );
@@ -492,18 +592,21 @@ test("a hit on the hostile creature is logged as a hit", () => {
   // disposition of its target.
   const world = new PerceivedWorld();
   world.apply(snapshot([perceivedEntity(0, 1, 1, null), perceivedEntity(1, 2, 1, "hostile")]));
-  const hit = act(0, 0, { kind: "hit", target: 1 });
+  const hit = act(0, 0, { kind: "hit", target: 1, part: "head" });
   world.apply({ kind: "perceived", change: hit });
 
   assert.deepEqual(world.log, [hit]);
 });
 
-test("the log line of a strike says whether it hit or missed", () => {
+test("the log line of a strike says whether it hit, on which part, or missed", () => {
   // The recorded world controls entity 0, drawn as "@".
   const world = replay(attack);
-  const struck = (kind) => act(200, 0, { kind, target: 1 });
-  assert.equal(logLine(world, struck("hit")), "200  @ hits entity 1");
-  assert.equal(logLine(world, struck("missed")), "200  @ misses entity 1");
+  // B36: a hit names the part it landed on; a miss lands nowhere.
+  assert.equal(
+    logLine(world, act(200, 0, { kind: "hit", target: 1, part: "rear_left_leg" })),
+    "200  @ hits entity 1 on the rear left leg",
+  );
+  assert.equal(logLine(world, act(200, 0, { kind: "missed", target: 1 })), "200  @ misses entity 1");
 });
 
 test("a death removes the dead creature, and no other entity, and is logged after its hit", () => {
@@ -514,16 +617,16 @@ test("a death removes the dead creature, and no other entity, and is logged afte
   assert.deepEqual(positions(before), [
     [0, { x: 3, y: 1, z: 0 }],
     [1, { x: 4, y: 1, z: 0 }],
-    [2, { x: 3, y: 2, z: 0 }],
+    [2, { x: 2, y: 3, z: 0 }],
   ]);
   // A8: the hostile creature, entity 1, left the world.
   assert.deepEqual(positions(after), [
     [0, { x: 3, y: 1, z: 0 }],
-    [2, { x: 3, y: 2, z: 0 }],
+    [2, { x: 2, y: 3, z: 0 }],
   ]);
   // A11: the hit that killed it, then its death, at the same time.
   assert.deepEqual(after.log.slice(-2), [
-    act(350, 0, { kind: "hit", target: 1 }),
+    act(350, 0, { kind: "hit", target: 1, part: "torso" }),
     { kind: "death", time: 350, entity: 1 },
   ]);
 });
@@ -554,7 +657,7 @@ test("a later snapshot keeps the log, the death included", () => {
   // R17: the client resumes with the count of the changes it holds. The
   // snapshot of a reconnection replaces the entities, never the log.
   const cast = [perceivedEntity(0, 1, 1, null), perceivedEntity(1, 2, 1, "hostile")];
-  const changes = [act(100, 0, { kind: "hit", target: 1 }), { kind: "death", time: 100, entity: 1 }];
+  const changes = [act(100, 0, { kind: "hit", target: 1, part: "jaws" }), { kind: "death", time: 100, entity: 1 }];
   const world = new PerceivedWorld();
   world.apply(snapshot(cast));
   for (const change of changes) {
@@ -571,10 +674,10 @@ test("after the death the world goes on without the dead creature", () => {
   // The character stepped onto the tile the dead creature left (A8).
   assert.deepEqual(positions(world), [
     [0, { x: 4, y: 1, z: 0 }],
-    [2, { x: 3, y: 2, z: 0 }],
+    [2, { x: 4, y: 2, z: 0 }],
   ]);
   assert.equal(world.time, 550);
-  assert.equal(world.costOf(strike("southwest")), 100, "the neutral creature stands southwest");
+  assert.equal(world.costOf(strike("south")), 100, "the neutral creature stands south");
   assert.equal(world.log.filter(({ kind }) => kind === "death").length, 1);
   // R17: the client resumes with the count of the changes it holds, so the
   // log holds every perceived change: a death is one.
@@ -586,36 +689,76 @@ test("the log line of a death says who died", () => {
   assert.equal(logLine(world, { kind: "death", time: 350, entity: 1 }), "350  entity 1 dies");
 });
 
-test("a change of condition is logged right after its hit, and changes the condition of its entity alone", () => {
+test("the state of a struck part and the condition it changes are logged after their hit, on the entity they name alone", () => {
   const changed = indexOf(death, isConditionChange);
-  const before = replay(death.slice(0, changed));
+  const before = replay(death.slice(0, changed - 1));
+  const hurt = replay(death.slice(0, changed));
   const after = replay(death.slice(0, changed + 1));
 
-  // A10, A11: the first hit left the hostile creature, entity 1, wounded.
-  assert.deepEqual(after.log.slice(-2), [
-    act(250, 0, { kind: "hit", target: 1 }),
+  // B34, A11: the first hit left the torso of the hostile creature, entity
+  // 1, hurt, and the creature wounded, in that order and at its time.
+  assert.deepEqual(after.log.slice(-3), [
+    act(250, 0, { kind: "hit", target: 1, part: "torso" }),
+    { kind: "part_state", time: 250, entity: 1, part: "torso", state: "hurt" },
     { kind: "condition", time: 250, entity: 1, condition: "wounded" },
   ]);
   assert.deepEqual(healths(before), [
-    [0, hitPoints(10, 10)],
-    [1, inCondition("unhurt")],
-    [2, inCondition("unhurt")],
+    [0, whole()],
+    [1, creature("unhurt")],
+    [2, creature("unhurt")],
+  ]);
+  // B9: the state of the struck part alone changes, then the condition
+  // alone, and each leaves every other body as it was.
+  assert.deepEqual(healths(hurt), [
+    [0, whole()],
+    [1, creature("unhurt", { torso: "hurt" })],
+    [2, creature("unhurt")],
   ]);
   assert.deepEqual(healths(after), [
-    [0, hitPoints(10, 10)],
-    [1, inCondition("wounded")],
-    [2, inCondition("unhurt")],
+    [0, whole()],
+    [1, creature("wounded", { torso: "hurt" })],
+    [2, creature("unhurt")],
   ]);
   assert.deepEqual(positions(after), positions(before));
   // The lethal hit changed no condition: the death followed it.
   assert.equal(replay(death).log.filter(({ kind }) => kind === "condition").length, 1);
 });
 
+test("a change of the state of a part changes that part of the entity it names alone", () => {
+  const world = new PerceivedWorld();
+  world.apply(
+    snapshot([
+      perceivedEntity(0, 1, 1, null, whole()),
+      perceivedEntity(3, 2, 1, "neutral"),
+      perceivedEntity(5, 3, 1, "hostile"),
+    ]),
+  );
+  const comes = (entity, part, state) =>
+    world.apply({ kind: "perceived", change: { kind: "part_state", time: 0, entity, part, state } });
+
+  comes(5, "jaws", "out_of_use");
+  comes(5, "head", "hurt");
+  comes(3, "rear_left_leg", "hurt");
+  // B9: each change leaves every other part, and every other body, as it
+  // was. The character shows numbers, never a state of a part (B33).
+  assert.deepEqual(healths(world), [
+    [0, whole()],
+    [3, creature("unhurt", { rear_left_leg: "hurt" })],
+    [5, creature("unhurt", { jaws: "out_of_use", head: "hurt" })],
+  ]);
+  // A change that names an entity the client does not hold adds none, and
+  // one that names a part the plan does not hold changes nothing.
+  comes(9, "head", "hurt");
+  comes(5, "left_arm", "out_of_use");
+  assert.deepEqual([...world.entities.keys()], [0, 3, 5]);
+  assert.deepEqual(healths(world).at(-1), [5, creature("unhurt", { jaws: "out_of_use", head: "hurt" })]);
+});
+
 test("a change of condition that names an entity other than the character changes it to the condition it names", () => {
   const world = new PerceivedWorld();
   world.apply(
     snapshot([
-      perceivedEntity(0, 1, 1, null, hitPoints(10, 10)),
+      perceivedEntity(0, 1, 1, null, whole()),
       perceivedEntity(3, 2, 1, "neutral"),
       perceivedEntity(5, 3, 1, "hostile"),
     ]),
@@ -626,42 +769,64 @@ test("a change of condition that names an entity other than the character change
 
   comes(5, "badly_wounded");
   assert.deepEqual(conditions(), [
-    [3, inCondition("unhurt")],
-    [5, inCondition("badly_wounded")],
+    [3, creature("unhurt")],
+    [5, creature("badly_wounded")],
   ]);
   comes(3, "wounded");
   comes(5, "dying");
   assert.deepEqual(conditions(), [
-    [3, inCondition("wounded")],
-    [5, inCondition("dying")],
+    [3, creature("wounded")],
+    [5, creature("dying")],
   ]);
   // Its position and its disposition stay.
-  assert.deepEqual(world.entities.get(5), perceivedEntity(5, 3, 1, "hostile", inCondition("dying")));
+  assert.deepEqual(world.entities.get(5), perceivedEntity(5, 3, 1, "hostile", creature("dying")));
   // A change that names an entity the client does not hold adds none.
   comes(9, "wounded");
   assert.deepEqual([...world.entities.keys()], [0, 3, 5]);
 });
 
-test("the entity list shows the hit points of the character as numbers, and each condition beside its name", () => {
+/** B38: the parts of a whole character, as the entity list prints them. */
+const WHOLE_PARTS = "head 4/4, eyes 2/2, torso 8/8, right arm 4/4, left arm 4/4, right leg 4/4, left leg 4/4";
+/** The parts of a character whose torso one hit left at 5 of 8 (B8). */
+const HURT_TORSO_PARTS = "head 4/4, eyes 2/2, torso 5/8, right arm 4/4, left arm 4/4, right leg 4/4, left leg 4/4";
+/** The head of an entity line: its name, then its numbers or its condition. */
+const summary = (line) => line.split("; ")[0];
+
+test("the entity list shows the parts of the character with their points, and the signs of every other body", () => {
   // The recorded world controls entity 0, drawn as "@".
   const lines = (world) => [...world.entities.values()].map((perceived) => entityLine(world, perceived));
   const changed = indexOf(death, isConditionChange);
+  const [character, hostile, neutral] = lines(replay(death.slice(0, changed + 1)));
 
-  // A9, A10.
-  assert.deepEqual(lines(replay(death.slice(0, changed))), [
-    "@: 10/10 hit points (healing time 1000, waiting time 0, 0 to full hit points)",
+  // B33, H7, H10: the driven character reads the points of each part of its
+  // body, its blood, and its healing numbers.
+  assert.equal(
+    character,
+    `@: ${WHOLE_PARTS}; blood 20/20 (healing time 200, waiting time 0, 0 to a whole body)`,
+  );
+  // B34, B35: of another body, the condition, then the state of each part
+  // with the functions it carries.
+  assert.equal(
+    hostile,
+    "entity 1: wounded; head unhurt (live, think); eyes unhurt (see); jaws unhurt (strike); torso hurt (live, retain);" +
+      " front right leg unhurt (walk); front left leg unhurt (walk); rear right leg unhurt (walk); rear left leg unhurt (walk)",
+  );
+  assert.equal(summary(neutral), "entity 2: unhurt");
+  // Before the hit, the creature is whole and unhurt.
+  assert.deepEqual(lines(replay(death.slice(0, changed - 1))).map(summary), [
+    `@: ${WHOLE_PARTS}`,
     "entity 1: unhurt",
     "entity 2: unhurt",
   ]);
-  assert.deepEqual(lines(replay(death.slice(0, changed + 1))), [
-    "@: 10/10 hit points (healing time 1000, waiting time 0, 0 to full hit points)",
-    "entity 1: wounded",
-    "entity 2: unhurt",
-  ]);
+
+  // An entity the client does not drive reads no healing numbers (H7).
   const world = replay(death);
-  assert.equal(entityLine(world, perceivedEntity(4, 1, 1, null, hitPoints(7, 10))), "entity 4: 7/10 hit points");
   assert.equal(
-    entityLine(world, perceivedEntity(4, 1, 1, "hostile", inCondition("badly_wounded"))),
+    entityLine(world, perceivedEntity(4, 1, 1, null, hurtAt("torso", 5))),
+    `entity 4: ${HURT_TORSO_PARTS}; blood 20/20`,
+  );
+  assert.equal(
+    summary(entityLine(world, perceivedEntity(4, 1, 1, "hostile", creature("badly_wounded")))),
     "entity 4: badly wounded",
   );
 });
@@ -695,27 +860,25 @@ function drawn(world, attacking = false) {
 }
 
 test("the page lists each entity the world holds, with its line, and no dead entity", () => {
-  const listed = (last) => drawn(replay(death.slice(0, last + 1))).entities.lines;
+  const listed = (last) => drawn(replay(death.slice(0, last + 1))).entities.lines.map(summary);
 
   assert.deepEqual(listed(indexOf(death, isConditionChange)), [
-    "@: 10/10 hit points (healing time 1000, waiting time 0, 0 to full hit points)",
+    `@: ${WHOLE_PARTS}`,
     "entity 1: wounded",
     "entity 2: unhurt",
   ]);
   // A8: the page drawn after the death lists the hostile creature no more.
-  // Its strike missed: the character keeps its 10 hit points (A6).
-  assert.deepEqual(listed(indexOf(death, isDeath)), [
-    "@: 10/10 hit points (healing time 1000, waiting time 0, 0 to full hit points)",
-    "entity 2: unhurt",
-  ]);
+  // Its strike missed: the character keeps a whole body (A6, B38).
+  assert.deepEqual(listed(indexOf(death, isDeath)), [`@: ${WHOLE_PARTS}`, "entity 2: unhurt"]);
 });
 
-test("the page logs a change of condition above its hit", () => {
+test("the page logs a change of condition above the state of the part, above their hit", () => {
   // The log shows the newest change first.
   const world = replay(death.slice(0, indexOf(death, isConditionChange) + 1));
-  assert.deepEqual(drawn(world).log.lines.slice(0, 2), [
+  assert.deepEqual(drawn(world).log.lines.slice(0, 3), [
     "250  entity 1 looks wounded",
-    "250  @ hits entity 1",
+    "250  entity 1 has its torso hurt",
+    "250  @ hits entity 1 on the torso",
   ]);
 });
 
@@ -761,15 +924,16 @@ test("the recorded attack makes the neutral creature hostile at its next turn, r
     [2, "hostile"],
   ]);
   assert.deepEqual(dispositions(replay(attack)), dispositions(after));
-  // C6, C7, A11: the hit and its change of condition change no disposition.
-  // Entity 1 acts, then entity 2 at its turn: its change of disposition,
-  // then its strike.
-  assert.deepEqual(replay(attack.slice(0, changed + 2)).log.slice(-5), [
-    act(200, 0, { kind: "hit", target: 2 }),
+  // C6, C7, A11: the hit, the state of the part it landed on and the change
+  // of condition it caused change no disposition. Entity 1 acts, then entity
+  // 2 at its turn: its change of disposition, then its strike.
+  assert.deepEqual(replay(attack.slice(0, changed + 2)).log.slice(-6), [
+    act(200, 0, { kind: "hit", target: 2, part: "torso" }),
+    { kind: "part_state", time: 200, entity: 2, part: "torso", state: "hurt" },
     { kind: "condition", time: 200, entity: 2, condition: "wounded" },
     act(200, 1, { kind: "stepped", direction: "west" }),
     { kind: "disposition", time: 200, entity: 2, disposition: "hostile" },
-    act(200, 2, { kind: "hit", target: 0 }),
+    act(200, 2, { kind: "hit", target: 0, part: "left_arm" }),
   ]);
   // The second attack changed no disposition.
   assert.equal(replay(attack).log.filter(({ kind, entity }) => kind === "disposition" && entity === 2).length, 1);
@@ -779,8 +943,8 @@ test("a change of disposition changes the disposition of its creature alone", ()
   const world = new PerceivedWorld();
   world.apply(
     snapshot([
-      perceivedEntity(0, 1, 1, null, hitPoints(10, 10)),
-      perceivedEntity(3, 2, 1, "neutral", inCondition("wounded")),
+      perceivedEntity(0, 1, 1, null, whole()),
+      perceivedEntity(3, 2, 1, "neutral", creature("wounded")),
       perceivedEntity(5, 3, 1, "neutral"),
     ]),
   );
@@ -788,7 +952,7 @@ test("a change of disposition changes the disposition of its creature alone", ()
   world.apply({ kind: "perceived", change });
 
   // Its position and its condition stay.
-  assert.deepEqual(world.entities.get(3), perceivedEntity(3, 2, 1, "hostile", inCondition("wounded")));
+  assert.deepEqual(world.entities.get(3), perceivedEntity(3, 2, 1, "hostile", creature("wounded")));
   assert.deepEqual(dispositions(world), [
     [0, null],
     [3, "hostile"],
@@ -821,7 +985,7 @@ test("the model holds three dispositions, and the map draws each apart", () => {
   world.apply({ kind: "awaited", time: 0, entity: 0, actions: [] });
   world.apply(
     snapshot([
-      perceivedEntity(0, 0, 0, null, hitPoints(10, 10)),
+      perceivedEntity(0, 0, 0, null, whole()),
       perceivedEntity(1, 1, 0, "neutral"),
       perceivedEntity(2, 2, 0, "neutral"),
       perceivedEntity(3, 3, 0, "hostile"),
@@ -860,7 +1024,7 @@ test("another character is not drawn in the color of a hostile creature", () => 
   world.apply({ kind: "awaited", time: 0, entity: 0, actions: [] });
   world.apply(
     snapshot([
-      perceivedEntity(0, 0, 0, null, hitPoints(10, 10)),
+      perceivedEntity(0, 0, 0, null, whole()),
       perceivedEntity(1, 1, 0, null),
       perceivedEntity(2, 2, 0, "hostile"),
     ]),
@@ -957,16 +1121,22 @@ function glyphs(world) {
 }
 
 test("after the death of its character, the model shows the stranger, controls it and keeps the log", () => {
-  // The client controls entity 0, on the start tile (1, 1), with 1 hit
-  // point left. Entity 1, a character east of it, strikes it.
+  // The client controls entity 0, on the start tile (1, 1), its torso one
+  // hit from falling out of use. Entity 1, a character east of it, strikes
+  // it.
   const world = new PerceivedWorld();
-  world.apply(snapshot([perceivedEntity(0, 1, 1, null, hitPoints(1, 10)), perceivedEntity(1, 2, 1, null)]));
-  world.apply({ kind: "awaited", time: 0, entity: 0, actions: [{ action: wait, cost: 50 }], ...healing(0, 9000) });
+  world.apply(
+    snapshot([
+      perceivedEntity(0, 1, 1, null, hurtAt("torso", 2)),
+      perceivedEntity(1, 2, 1, null, otherCharacter()),
+    ]),
+  );
+  world.apply({ kind: "awaited", time: 0, entity: 0, actions: [{ action: wait, cost: 50 }], ...healing(0, 1200) });
   // D10: the reply to its wait holds the lethal hit, the death, then the
   // arrival of the stranger, entity 2, on the start tile.
   const changes = [
     act(0, 0, { kind: "waited" }),
-    act(50, 1, { kind: "hit", target: 0 }),
+    act(50, 1, { kind: "hit", target: 0, part: "torso" }),
     { kind: "death", time: 50, entity: 0 },
     { kind: "arrival", time: 50, entity: 2, position: { x: 1, y: 1, z: 0 } },
   ];
@@ -975,13 +1145,21 @@ test("after the death of its character, the model shows the stranger, controls i
   }
 
   // D6: the model adds the stranger at its arrival, an unhurt character,
-  // over the corpse of the dead one.
-  assert.deepEqual([...world.entities.values()], [perceivedEntity(1, 2, 1, null), perceivedEntity(2, 1, 1, null)]);
+  // over the corpse of the dead one. An arrival carries no body: the
+  // snapshot that follows it gives the stranger its parts (D11, B38).
+  const arriving = { kind: "sensed", plan: "biped", parts: [], condition: "unhurt" };
+  assert.deepEqual(
+    [...world.entities.values()],
+    [perceivedEntity(1, 2, 1, null, otherCharacter()), perceivedEntity(2, 1, 1, null, arriving)],
+  );
   assert.deepEqual(world.corpses, [corpse(1, 1, "character", 0)]);
 
   // D11: the snapshot of the stranger, then its turn. The stranger does not
   // recognize the corpse.
-  const seenByStranger = [perceivedEntity(1, 2, 1, null), perceivedEntity(2, 1, 1, null, hitPoints(10, 10))];
+  const seenByStranger = [
+    perceivedEntity(1, 2, 1, null, otherCharacter()),
+    perceivedEntity(2, 1, 1, null, whole()),
+  ];
   const unrecognized = [corpse(1, 1, "character", null)];
   world.apply({ ...snapshot(seenByStranger, unrecognized), time: 50 });
   world.apply({
@@ -1006,13 +1184,10 @@ test("after the death of its character, the model shows the stranger, controls i
   assert.deepEqual(page.log.lines, [
     "50  @ arrives",
     "50  entity 0 dies",
-    "50  entity 1 hits entity 0",
+    "50  entity 1 hits entity 0 on the torso",
     "0  entity 0 waits",
   ]);
-  assert.deepEqual(page.entities.lines, [
-    "entity 1: unhurt",
-    "@: 10/10 hit points (healing time 1000, waiting time 0, 0 to full hit points)",
-  ]);
+  assert.deepEqual(page.entities.lines.map(summary), ["entity 1: unhurt", `@: ${WHOLE_PARTS}`]);
   // The map draws the corpse, then the other character, then the stranger
   // as the controlled entity, over the corpse.
   const [under, other, stranger] = glyphs(world);
@@ -1033,15 +1208,15 @@ test("the recorded death of the character hands the client its stranger", () => 
   const [hit, dies, arrives, struck, numbers, seen, turn] = stranger
     .slice(died - 1, died + 6)
     .map(decodeServerMessage);
-  const [time, arrival] = [700, 10_700];
+  const [time, arrival] = [200, 10_200];
   assert.deepEqual(
     [hit, dies, arrives, struck, numbers].map(({ change }) => change),
     [
-      act(time, 1, { kind: "hit", target: 0 }),
+      act(time, 1, { kind: "hit", target: 0, part: "torso" }),
       { kind: "death", time, entity: 0 },
       { kind: "arrival", time: arrival, entity: 2, position: { x: 1, y: 1, z: 0 } },
-      act(arrival, 1, { kind: "hit", target: 2 }),
-      { kind: "hit_points", time: arrival, entity: 2, current: 7, max: 10 },
+      act(arrival, 1, { kind: "hit", target: 2, part: "right_leg" }),
+      { kind: "health", time: arrival, entity: 2, health: hurtAt("right_leg", 1) },
     ],
   );
   assert.equal(seen.kind, "snapshot");
@@ -1059,8 +1234,8 @@ test("the recorded death of the character hands the client its stranger", () => 
   assert.deepEqual(arrived.corpses, [corpse(1, 1, "character", 0)]);
 
   // D11: then the snapshot of the stranger, whole, and its turn. The
-  // stranger stepped south, and the striker found no one to strike. A9:
-  // the stranger holds the hit points its strike left it.
+  // stranger stepped south, and the striker found no one to strike. B33:
+  // the stranger holds the numbers the strike left its body.
   const world = replay(stranger);
   assert.equal(world.controlled, 2);
   assert.deepEqual(positions(world), [
@@ -1068,8 +1243,8 @@ test("the recorded death of the character hands the client its stranger", () => 
     [2, { x: 1, y: 2, z: 0 }],
   ]);
   assert.deepEqual(healths(world), [
-    [1, inCondition("unhurt")],
-    [2, hitPoints(7, 10)],
+    [1, otherCharacter()],
+    [2, hurtAt("right_leg", 1)],
   ]);
   assert.deepEqual(world.corpses, [corpse(1, 1, "character", null)]);
   assert.equal(world.costOf(wait), 50);
@@ -1080,17 +1255,21 @@ test("the recorded death of the character hands the client its stranger", () => 
     drawn(world).log.lines.filter((line) => /dies|arrives/.test(line)),
     [`${arrival}  @ arrives`, `${time}  entity 0 dies`],
   );
-  // A9: the first hit points were the dead character's, the last the
-  // stranger's that `@` now names. The drawn log holds only the newest
-  // lines: each line of the log is drawn here.
+  // B33, B8: the first numbers were the dead character's, its torso falling
+  // from 8 to 5 then to 2; the last are its stranger's, which `@` now
+  // names.
   assert.deepEqual(
-    world.log.map((change) => logLine(world, change)).filter((line) => /hit points/.test(line)),
+    world.log.filter(({ kind }) => kind === "health").map(({ time: at, entity, health }) => [at, entity, health]),
     [
-      "0  entity 0 has 7/10 hit points",
-      "100  entity 0 has 4/10 hit points",
-      "500  entity 0 has 1/10 hit points",
-      `${arrival}  @ has 7/10 hit points`,
+      [0, 0, hurtAt("torso", 5)],
+      [100, 0, hurtAt("torso", 2)],
+      [arrival, 2, hurtAt("right_leg", 1)],
     ],
+  );
+  const [own] = world.log.filter(({ kind, entity }) => kind === "health" && entity === 2);
+  assert.equal(
+    logLine(world, own),
+    `${arrival}  @ has head 4/4, eyes 2/2, torso 8/8, right arm 4/4, left arm 4/4, right leg 1/4, left leg 4/4, blood 20/20`,
   );
   const [under, ...standing] = glyphs(world);
   assert.equal(under.text, "%");
@@ -1100,26 +1279,28 @@ test("the recorded death of the character hands the client its stranger", () => 
   );
 });
 
-test("a change of hit points replaces the numbers of the character, which shows no condition", () => {
+test("a change of health replaces the numbers of the body of the character, which shows no signs", () => {
   // The client controls entity 0 on the start tile. Entity 1, a character
   // east of it, hits it.
   const world = new PerceivedWorld();
-  world.apply(snapshot([perceivedEntity(0, 1, 1, null, hitPoints(10, 10)), perceivedEntity(1, 2, 1, null)]));
+  world.apply(
+    snapshot([perceivedEntity(0, 1, 1, null, whole()), perceivedEntity(1, 2, 1, null, otherCharacter())]),
+  );
   world.apply({ kind: "awaited", time: 0, entity: 0, actions: [{ action: wait, cost: 50 }], ...healing(0, 0) });
   const changes = [
     act(0, 0, { kind: "waited" }),
-    act(0, 1, { kind: "hit", target: 0 }),
-    { kind: "hit_points", time: 0, entity: 0, current: 7, max: 10 },
+    act(0, 1, { kind: "hit", target: 0, part: "torso" }),
+    { kind: "health", time: 0, entity: 0, health: hurtAt("torso", 5) },
   ];
   for (const change of changes) {
     world.apply({ kind: "perceived", change });
   }
 
-  // A9: the character shows its new hit points as numbers; the other
-  // character keeps its condition and every position stays.
+  // B33: the character shows the numbers of its own body; the other
+  // character keeps its signs and every position stays.
   assert.deepEqual(healths(world), [
-    [0, hitPoints(7, 10)],
-    [1, inCondition("unhurt")],
+    [0, hurtAt("torso", 5)],
+    [1, otherCharacter()],
   ]);
   assert.deepEqual(positions(world), [
     [0, { x: 1, y: 1, z: 0 }],
@@ -1128,111 +1309,117 @@ test("a change of hit points replaces the numbers of the character, which shows 
   assert.deepEqual(world.log, changes);
   const page = drawn(world);
   // The healing numbers are those of the last turn, until the next.
-  assert.deepEqual(page.entities.lines, [
-    "@: 7/10 hit points (healing time 1000, waiting time 0, 0 to full hit points)",
-    "entity 1: unhurt",
-  ]);
-  assert.deepEqual(page.log.lines, ["0  @ has 7/10 hit points", "0  entity 1 hits @", "0  @ waits"]);
+  assert.deepEqual(page.entities.lines[0], `@: ${HURT_TORSO_PARTS}; blood 20/20 (healing time 200, waiting time 0, 0 to a whole body)`);
+  assert.deepEqual(page.entities.lines.map(summary).slice(1), ["entity 1: unhurt"]);
+  assert.deepEqual(page.log.lines.slice(1), ["0  entity 1 hits @ on the torso", "0  @ waits"]);
+  assert.equal(page.log.lines[0], `0  @ has ${HURT_TORSO_PARTS}, blood 20/20`);
   // A change that names an entity the client does not hold adds none, and
   // its numbers, unlike the character's, land on no one.
-  world.apply({ kind: "perceived", change: { ...changes[2], entity: 9, current: 4 } });
+  world.apply({ kind: "perceived", change: { ...changes[2], entity: 9, health: hurtAt("torso", 2) } });
   assert.deepEqual([...world.entities.keys()], [0, 1]);
   assert.deepEqual(healths(world), [
-    [0, hitPoints(7, 10)],
-    [1, inCondition("unhurt")],
+    [0, hurtAt("torso", 5)],
+    [1, otherCharacter()],
   ]);
 });
 
-test("a change of hit points decodes to the current ones, then the most", () => {
-  // A change is tag 2, then kind 5 for hit points, the time and the
-  // entity, little-endian, then the current hit points and the most.
-  const u32 = (value) => [value, 0, 0, 0];
-  const bytes = Uint8Array.of(2, 5, 44, 1, 0, 0, 0, 0, 0, 0, ...u32(3), ...u32(7), ...u32(10));
+test("a change of health decodes to the points of each part and the blood", () => {
+  // A change is tag 2, then kind 5 for the numbers of a body, the time and
+  // the entity, little-endian, then the body and its blood.
+  const bytes = Uint8Array.of(
+    2,
+    5,
+    44,
+    1,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    ...u32(3),
+    ...ownBytes("biped", (part) => (part === "torso" ? 5 : undefined)),
+  );
   assert.deepEqual(decodeServerMessage(bytes), {
     kind: "perceived",
-    change: { kind: "hit_points", time: 300, entity: 3, current: 7, max: 10 },
+    change: { kind: "health", time: 300, entity: 3, health: hurtAt("torso", 5) },
   });
 });
 
-test("the recorded hits give the character 7, 4 and 1 of 10 hit points, and never its condition", () => {
-  const isHitPoints = (message) => message.kind === "perceived" && message.change.kind === "hit_points";
-  const first = indexOf(stranger, isHitPoints);
+test("the recorded hits leave the torso of the character at 5 then 2 of 8, and never its signs", () => {
+  const isHealth = (message) => message.kind === "perceived" && message.change.kind === "health";
+  const first = indexOf(stranger, isHealth);
   const before = replay(stranger.slice(0, first));
   const after = replay(stranger.slice(0, first + 1));
 
-  // A9, A11: entity 1 hit entity 0, then entity 0 perceived its hit points.
+  // B33, A11: entity 1 hit the torso of entity 0, then entity 0 perceived
+  // the numbers of its own body.
   const { time } = after.log.at(-1);
   assert.deepEqual(after.log.slice(-2), [
-    act(time, 1, { kind: "hit", target: 0 }),
-    { kind: "hit_points", time, entity: 0, current: 7, max: 10 },
+    act(time, 1, { kind: "hit", target: 0, part: "torso" }),
+    { kind: "health", time, entity: 0, health: hurtAt("torso", 5) },
   ]);
   assert.deepEqual(healths(before), [
-    [0, hitPoints(10, 10)],
-    [1, inCondition("unhurt")],
+    [0, whole()],
+    [1, otherCharacter()],
   ]);
   assert.deepEqual(healths(after), [
-    [0, hitPoints(7, 10)],
-    [1, inCondition("unhurt")],
+    [0, hurtAt("torso", 5)],
+    [1, otherCharacter()],
   ]);
-  assert.deepEqual(drawn(after).entities.lines, [
-    "@: 7/10 hit points (healing time 1000, waiting time 0, 0 to full hit points)",
-    "entity 1: unhurt",
-  ]);
+  assert.deepEqual(drawn(after).entities.lines.map(summary), [`@: ${HURT_TORSO_PARTS}`, "entity 1: unhurt"]);
 
-  // A9: each hit entity 0 survived gave it its hit points, then the hit on
-  // its stranger, entity 2, gave it its own. No change named a condition:
-  // nothing struck entity 1.
+  // B8, B33: each hit entity 0 survived gave it the numbers of its body,
+  // its torso falling by 3 each time. No change named a sign of entity 1:
+  // nothing struck it.
   const { log } = replay(stranger);
   assert.deepEqual(
-    log.filter(({ kind }) => kind === "hit_points").map(({ entity, current, max }) => [entity, current, max]),
-    [
-      [0, 7, 10],
-      [0, 4, 10],
-      [0, 1, 10],
-      [2, 7, 10],
-    ],
+    log.filter(({ kind, entity }) => kind === "health" && entity === 0).map(({ health }) => health),
+    [hurtAt("torso", 5), hurtAt("torso", 2)],
   );
   assert.deepEqual(
-    log.filter(({ kind }) => kind === "condition"),
+    log.filter(({ kind }) => kind === "condition" || kind === "part_state"),
     [],
   );
 });
 
-test("the model holds the healing numbers of the last turn, which the page shows beside the hit points", () => {
-  // H7, H10: the turns of the recorded struck character. At full hit
-  // points; then struck to 7 of 10, 3000 to full; then, after one wait of
-  // 50, struck to 4 of 10, 6000 less the 50 waited.
+test("the model holds the healing numbers of the last turn, which the page shows beside the numbers of the body", () => {
+  // H7, H10, B41: the turns of the recorded struck character. With a whole
+  // body; then with its torso at 5 of 8, 600 to a whole body at 200 the
+  // point; then, after one wait of 50, with its torso at 2 of 8, 1200 less
+  // the 50 waited.
   const isTurn = (message) => message.kind === "awaited";
   const turns = stranger.flatMap((bytes, index) => (isTurn(decodeServerMessage(bytes)) ? [index] : []));
   assert.equal(new PerceivedWorld().healingNumbers, undefined);
   const held = turns.slice(0, 3).map((turn) => replay(stranger.slice(0, turn + 1)).healingNumbers);
   assert.deepEqual(held, [
-    { healingTime: 1000, waitingTime: 0, timeToFullHitPoints: 0 },
-    { healingTime: 1000, waitingTime: 0, timeToFullHitPoints: 3000 },
-    { healingTime: 1000, waitingTime: 50, timeToFullHitPoints: 5950 },
+    { healingTime: 200, waitingTime: 0, timeToAWholeBody: 0 },
+    { healingTime: 200, waitingTime: 0, timeToAWholeBody: 600 },
+    { healingTime: 200, waitingTime: 50, timeToAWholeBody: 1150 },
   ]);
   // The last turn replaces the numbers of the one before.
   const world = replay(stranger.slice(0, turns[2] + 1));
-  world.apply({ kind: "awaited", time: 0, entity: 0, actions: [], healing_time: 20, waiting_time: 5, time_to_full_hit_points: 7 });
-  assert.deepEqual(world.healingNumbers, { healingTime: 20, waitingTime: 5, timeToFullHitPoints: 7 });
-  // Beside the hit points of the controlled character alone.
+  world.apply({ kind: "awaited", time: 0, entity: 0, actions: [], healing_time: 20, waiting_time: 5, time_to_a_whole_body: 7 });
+  assert.deepEqual(world.healingNumbers, { healingTime: 20, waitingTime: 5, timeToAWholeBody: 7 });
+  // Beside the numbers of the controlled character alone.
   assert.deepEqual(drawn(world).entities.lines, [
-    "@: 4/10 hit points (healing time 20, waiting time 5, 7 to full hit points)",
-    "entity 1: unhurt",
+    "@: head 4/4, eyes 2/2, torso 2/8, right arm 4/4, left arm 4/4, right leg 4/4, left leg 4/4; blood 20/20 (healing time 20, waiting time 5, 7 to a whole body)",
+    "entity 1: unhurt; head unhurt (live, think); eyes unhurt (see); torso unhurt (live, retain); right arm unhurt (strike);" +
+      " left arm unhurt (strike); right leg unhurt (walk); left leg unhurt (walk)",
   ]);
 });
 
 test("a change of condition to unhurt shows a healed creature unhurt", () => {
   // A10, H6: the creature regained its hit points by waiting.
   const world = new PerceivedWorld();
-  world.apply(snapshot([perceivedEntity(0, 1, 1, null, hitPoints(10, 10)), perceivedEntity(3, 3, 1, "hostile", inCondition("wounded"))]));
+  world.apply(snapshot([perceivedEntity(0, 1, 1, null, whole()), perceivedEntity(3, 3, 1, "hostile", creature("wounded"))]));
   const healed = { kind: "condition", time: 300, entity: 3, condition: "unhurt" };
   world.apply({ kind: "perceived", change: act(300, 3, { kind: "waited" }) });
   world.apply({ kind: "perceived", change: healed });
 
-  assert.deepEqual(world.entities.get(3), perceivedEntity(3, 3, 1, "hostile", inCondition("unhurt")));
+  assert.deepEqual(world.entities.get(3), perceivedEntity(3, 3, 1, "hostile", creature("unhurt")));
   assert.deepEqual(drawn(world).log.lines.slice(0, 2), ["300  entity 3 looks unhurt", "300  entity 3 waits"]);
-  assert.equal(entityLine(world, world.entities.get(3)), "entity 3: unhurt");
+  assert.equal(summary(entityLine(world, world.entities.get(3))), "entity 3: unhurt");
 });
 
 test("an arrival puts the stranger on the tile it names", () => {

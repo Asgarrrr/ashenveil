@@ -37,6 +37,9 @@ use turn::receive_turn;
 
 #[path = "websocket/action.rs"]
 mod action;
+#[path = "websocket/body.rs"]
+#[expect(dead_code, reason = "no creature hurts the walker: only `whole`")]
+mod body;
 #[path = "websocket/change.rs"]
 mod change;
 #[path = "websocket/connection.rs"]
@@ -102,12 +105,11 @@ fn expected_snapshot(world: &World) -> ServerMessage {
     })
 }
 
-/// A9: the hit points of the character, which no creature reaches during
-/// this walk.
-const FULL: PerceivedHealth = PerceivedHealth::HitPoints {
-    current: 10,
-    max: 10,
-};
+/// B33, B38: the numbers of the character's own whole body, which no
+/// creature reaches during this walk.
+fn whole() -> PerceivedHealth {
+    PerceivedHealth::Own(body::whole())
+}
 
 fn expected_awaited(world: &World) -> ServerMessage {
     let turn = world.turn(world.awaited()).expect("the world awaits it");
@@ -124,7 +126,7 @@ fn expected_awaited(world: &World) -> ServerMessage {
             .collect(),
         healing_time: turn.healing_time,
         waiting_time: turn.waiting_time,
-        time_to_full_hit_points: turn.time_to_full_hit_points,
+        time_to_a_whole_body: turn.time_to_a_whole_body,
     }
 }
 
@@ -165,7 +167,7 @@ fn a_client_walks_disconnects_and_finds_its_world_unchanged() {
                 entity: character,
                 position: at(1, 1),
                 disposition: None,
-                health: FULL,
+                health: whole(),
             })
         )
     );
@@ -183,10 +185,11 @@ fn a_client_walks_disconnects_and_finds_its_world_unchanged() {
                 offer(Action::Move(SouthEast), 100),
                 offer(Action::Move(South), 100),
             ],
-            // H2, H5: the healing time of a character, at full hit points.
-            healing_time: 1000,
+            // H2, H5, B38: the healing time of a character, whose body is
+            // whole.
+            healing_time: 200,
             waiting_time: 0,
-            time_to_full_hit_points: 0,
+            time_to_a_whole_body: 0,
         })
     );
 
@@ -254,7 +257,7 @@ fn a_client_walks_disconnects_and_finds_its_world_unchanged() {
                 entity: character,
                 position: at(3, 1),
                 disposition: None,
-                health: FULL,
+                health: whole(),
             })
         )
     );
@@ -366,7 +369,11 @@ fn the_entry_serve_starts_no_world_a_client_derives_from_its_token() {
     let mut perceived = Vec::new();
     let mut waits = 0;
     while roams(&derived) < ROAMS {
-        assert!(waits < MAX_WAITS, "the derived world stopped roaming");
+        assert!(
+            waits < MAX_WAITS,
+            "the world of {token:?} stopped roaming after {waits} waits, at {} roams",
+            roams(&derived)
+        );
         send(&mut socket, command(character, Action::Wait));
         let (changes, awaited) = receive_turn(&mut socket);
         assert!(

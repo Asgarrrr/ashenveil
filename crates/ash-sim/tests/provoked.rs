@@ -18,6 +18,8 @@
 use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::Direction;
 use ash_sim::action::{Action, Refused};
+use ash_sim::body::PartState;
+use ash_sim::body::plan::{BodyPlan, Part};
 use ash_sim::combat::Condition;
 use ash_sim::controller::Controller;
 use ash_sim::perception::{ChangeKind, Disposition, Outcome, PerceivedChange};
@@ -26,6 +28,8 @@ use ash_sim::world::{Setup, World};
 
 #[path = "perception/disposition.rs"]
 mod disposition;
+#[path = "draw/location.rs"]
+mod location;
 #[path = "draw/seed.rs"]
 mod seed;
 #[path = "draw/strike.rs"]
@@ -34,6 +38,7 @@ mod strike;
 mod tile;
 
 use disposition::disposition;
+use location::lands_on;
 use seed::seed_where;
 use strike::strikes;
 use tile::at;
@@ -92,9 +97,13 @@ fn miss_seed() -> u64 {
     seed_where(|seed| !first_strike_hits(seed))
 }
 
-/// The first seed whose first strike of the hunter hits.
+/// The first seed whose first strike of the hunter hits, on the torso of
+/// the creature (B25): the part it lands on decides what the hit changes.
 fn hit_seed() -> u64 {
-    seed_where(first_strike_hits)
+    let hunter = passage(0).hunter;
+    seed_where(|seed| {
+        first_strike_hits(seed) && lands_on(seed, hunter, 0, BodyPlan::Quadruped) == Part::Torso
+    })
 }
 
 /// Every other character waits until the world awaits the hunter. A wait
@@ -178,7 +187,8 @@ fn a_missed_attack_on_the_neutral_creature_is_followed_by_its_change_of_disposit
 }
 
 #[test]
-fn a_hit_on_the_neutral_creature_is_followed_by_its_change_of_condition_then_of_disposition() {
+fn a_hit_on_the_neutral_creature_is_followed_by_the_state_of_the_part_its_condition_then_its_disposition()
+ {
     let Passage {
         mut world,
         hunter,
@@ -190,10 +200,11 @@ fn a_hit_on_the_neutral_creature_is_followed_by_its_change_of_condition_then_of_
 
     let changes = strike(&mut world, hunter, Action::Attack(Direction::South));
 
-    // A11: the hit, then what the hit does to the creature. 3 of 6 hit
-    // points is below full (A6, A10). Then the change of disposition. The
-    // creature is due right after the attack and at the same time, so this
-    // list cannot tell the attack from the creature's turn: C7 is proved in
+    // B36: the hit, then what the hit does to the creature. 3 of the 6
+    // points of a quadruped torso is hurt, and the body is no longer whole
+    // (B9, B35). Then the change of disposition. The creature is due right
+    // after the attack and at the same time, so this list cannot tell the
+    // attack from the creature's turn: C7 is proved in
     // `pursuit.rs::a_struck_neutral_creature_shows_no_change_between_the_attack_and_its_next_turn`.
     assert_eq!(
         changes,
@@ -201,7 +212,18 @@ fn a_hit_on_the_neutral_creature_is_followed_by_its_change_of_condition_then_of_
             PerceivedChange {
                 time,
                 entity: hunter,
-                kind: ChangeKind::Act(Outcome::Hit(creature)),
+                kind: ChangeKind::Act(Outcome::Hit {
+                    target: creature,
+                    part: Part::Torso,
+                }),
+            },
+            PerceivedChange {
+                time,
+                entity: creature,
+                kind: ChangeKind::PartState {
+                    part: Part::Torso,
+                    state: PartState::Hurt,
+                },
             },
             PerceivedChange {
                 time,
@@ -248,7 +270,9 @@ fn only_the_character_the_provoked_creature_targets_perceives_it_hostile() {
             .iter()
             .filter(|change| change.entity == creature)
             .find_map(|change| match change.kind {
-                ChangeKind::Act(Outcome::Hit(target) | Outcome::Missed(target)) => Some(target),
+                ChangeKind::Act(Outcome::Hit { target, .. } | Outcome::Missed(target)) => {
+                    Some(target)
+                }
                 _ => None,
             })
             .unwrap_or_else(|| panic!("seed {seed}: the creature strikes no character"));
@@ -290,7 +314,8 @@ fn the_next_move_into_the_provoked_creature_is_an_attack_that_adds_no_change_of_
         assert!(
             matches!(
                 changes[0].kind,
-                ChangeKind::Act(Outcome::Hit(target) | Outcome::Missed(target)) if target == creature
+                ChangeKind::Act(Outcome::Hit { target, .. } | Outcome::Missed(target))
+                    if target == creature
             ),
             "seed {seed}: {changes:?}"
         );

@@ -2,10 +2,10 @@
 //!
 //! Nothing here can carry another entity's speed, cost or next turn (R18):
 //! only the awaited entity's own costs and healing numbers, sent to its
-//! controller (R9, H7). A disposition and a condition are kinds, never
-//! numbers. The server sends hit points to their own character alone, in
-//! its snapshot and in a perceived change (A9); these types do not enforce
-//! it.
+//! controller (R9, H7). A disposition, a condition and the state of a part
+//! are kinds, never numbers. The server sends the numbers of a body to its
+//! own character alone, in its snapshot and in a perceived change (B33);
+//! these types do not enforce it.
 
 use alloc::vec::Vec;
 
@@ -49,32 +49,255 @@ pub enum Disposition {
     Warning,
 }
 
-/// What the character perceives of another entity's hit points (A10): a
-/// kind, never a number (R18).
+/// What the character perceives of another entity's body besides the state
+/// of its parts (B35): a kind, never a number (R18).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Condition {
-    /// All of its hit points.
+    /// Its body is whole (B38).
     Unhurt,
-    /// Fewer than all of them.
+    /// Any other state.
     Wounded,
-    /// Fewer than half of them.
+    /// Twice its blood is less than its maximum.
     BadlyWounded,
-    /// Fewer than a quarter of them.
+    /// Four times its blood is less than its maximum.
     Dying,
 }
 
-/// What the character perceives of the hit points of an entity: its own as
-/// numbers (A9), those of any other entity as a condition (A10, R18).
+/// B6: the body plan of a species, which its body follows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PerceivedHealth {
-    /// The hit points of the character itself.
-    HitPoints { current: u32, max: u32 },
-    /// The condition of another entity.
-    Condition(Condition),
+pub enum BodyPlan {
+    Biped,
+    Quadruped,
 }
 
-/// An entity the character perceives: where it stands, its hit points or its
-/// condition and, for a creature, its disposition.
+/// The parts of the union of the plans: the slots of a perceived body.
+pub const PARTS: usize = 12;
+
+impl BodyPlan {
+    /// B6: the parts it holds, in plan order. Plan order is a rule, not a
+    /// layout: B39 breaks a healing tie by it.
+    pub fn parts(self) -> &'static [Part] {
+        const BIPED: &[Part] = &[
+            Part::Head,
+            Part::Eyes,
+            Part::Torso,
+            Part::RightArm,
+            Part::LeftArm,
+            Part::RightLeg,
+            Part::LeftLeg,
+        ];
+        const QUADRUPED: &[Part] = &[
+            Part::Head,
+            Part::Eyes,
+            Part::Jaws,
+            Part::Torso,
+            Part::FrontRightLeg,
+            Part::FrontLeftLeg,
+            Part::RearRightLeg,
+            Part::RearLeftLeg,
+        ];
+        match self {
+            Self::Biped => BIPED,
+            Self::Quadruped => QUADRUPED,
+        }
+    }
+}
+
+/// B2: one part of a body, addressed by this id and never by its position
+/// in a plan. The union of the two plans of this version (B6).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    Head,
+    Eyes,
+    Torso,
+    RightArm,
+    LeftArm,
+    RightLeg,
+    LeftLeg,
+    Jaws,
+    FrontRightLeg,
+    FrontLeftLeg,
+    RearRightLeg,
+    RearLeftLeg,
+}
+
+impl Part {
+    /// Its slot in a perceived body. A `match`, never a cast: the workspace
+    /// denies `as` conversions in every crate.
+    fn slot(self) -> usize {
+        match self {
+            Self::Head => 0,
+            Self::Eyes => 1,
+            Self::Torso => 2,
+            Self::RightArm => 3,
+            Self::LeftArm => 4,
+            Self::RightLeg => 5,
+            Self::LeftLeg => 6,
+            Self::Jaws => 7,
+            Self::FrontRightLeg => 8,
+            Self::FrontLeftLeg => 9,
+            Self::RearRightLeg => 10,
+            Self::RearLeftLeg => 11,
+        }
+    }
+}
+
+/// B9: the state of one part, a kind and never its points (R18).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PartState {
+    Unhurt,
+    Hurt,
+    OutOfUse,
+}
+
+/// B3: a function a part of a body carries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Function {
+    Live,
+    Walk,
+    Strike,
+    See,
+    Think,
+    Retain,
+}
+
+/// The functions of this version: one slot each in a set of carried
+/// functions.
+pub const FUNCTIONS: usize = 6;
+
+impl Function {
+    /// Every function, in the order of B3.
+    pub const ALL: [Self; FUNCTIONS] = [
+        Self::Live,
+        Self::Walk,
+        Self::Strike,
+        Self::See,
+        Self::Think,
+        Self::Retain,
+    ];
+
+    fn slot(self) -> usize {
+        match self {
+            Self::Live => 0,
+            Self::Walk => 1,
+            Self::Strike => 2,
+            Self::See => 3,
+            Self::Think => 4,
+            Self::Retain => 5,
+        }
+    }
+}
+
+/// B2, B34: the set of functions one part carries. A fixed size: the wire
+/// carries one byte per function, so no length it chooses reaches an
+/// allocation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Carried([bool; FUNCTIONS]);
+
+impl Carried {
+    /// The set holding each function whose slot is true, in the order of
+    /// `Function::ALL`.
+    pub fn of(held: [bool; FUNCTIONS]) -> Self {
+        Self(held)
+    }
+
+    pub fn holds(self, function: Function) -> bool {
+        self.0[function.slot()]
+    }
+
+    /// The functions it carries, in the order of `Function::ALL`.
+    pub fn functions(self) -> impl Iterator<Item = Function> {
+        Function::ALL
+            .into_iter()
+            .filter(move |&function| self.holds(function))
+    }
+}
+
+/// Reading 12: what the character perceives of one body: its plan, and one
+/// slot for each part of the union of the plans, addressed by `Part` and
+/// empty for a part the plan does not hold. A fixed size, so
+/// `PerceivedChange` and `PerceivedEntity` keep `Copy`, and the decoder
+/// reads a count the plan bounds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PerceivedBody<T: Copy> {
+    plan: BodyPlan,
+    slots: [Option<T>; PARTS],
+}
+
+impl<T: Copy> PerceivedBody<T> {
+    /// The body of `plan` whose each part holds what `perceived` gives it.
+    pub fn of_plan(plan: BodyPlan, perceived: impl Fn(Part) -> T) -> Self {
+        let mut slots = [None; PARTS];
+        for &part in plan.parts() {
+            slots[part.slot()] = Some(perceived(part));
+        }
+        Self { plan, slots }
+    }
+
+    pub fn plan(&self) -> BodyPlan {
+        self.plan
+    }
+
+    /// What is perceived of `part`; `None` for a part its plan does not
+    /// hold.
+    pub fn part(&self, part: Part) -> Option<T> {
+        self.slots[part.slot()]
+    }
+
+    /// Each part of its plan, in plan order, with what is perceived of it.
+    pub fn parts(&self) -> impl Iterator<Item = (Part, T)> + '_ {
+        self.plan
+            .parts()
+            .iter()
+            .filter_map(|&part| self.part(part).map(|perceived| (part, perceived)))
+    }
+}
+
+/// B33: the points of one part of the character's own body, and its maximum.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PartPoints {
+    pub current: u32,
+    pub max: u32,
+}
+
+/// B34: the signs one part of another body shows: its state and the
+/// functions it carries. The carriers travel with the body, so the client
+/// holds no table of the plans.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PartSigns {
+    pub state: PartState,
+    pub carries: Carried,
+}
+
+/// B33: what the character perceives of its own body: the points and the
+/// maximum of each part of its plan, and its blood.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OwnHealth {
+    pub body: PerceivedBody<PartPoints>,
+    pub blood: u32,
+    pub blood_max: u32,
+}
+
+/// B34, B35: what the character perceives of another body: the state of
+/// each part of its plan, what each part carries, and its condition.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SensedHealth {
+    pub body: PerceivedBody<PartSigns>,
+    pub condition: Condition,
+}
+
+/// What the character perceives of the body of an entity: its own in
+/// numbers (B33), any other entity's as signs (B34, B35, R18).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PerceivedHealth {
+    /// The body of the character itself, in numbers.
+    Own(OwnHealth),
+    /// The signs of another entity's body.
+    Sensed(SensedHealth),
+}
+
+/// An entity the character perceives: where it stands, the numbers or the
+/// signs of its body and, for a creature, its disposition.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PerceivedEntity {
     pub entity: EntityId,
@@ -100,9 +323,9 @@ pub enum ChangeKind {
     /// The entity died and left the world (A8). Its lethal hit is the change
     /// before, at the same time.
     Death,
-    /// A hit or a wait left the entity in another condition (A10, H6). That
-    /// hit, or that wait and the hit points it gave, are the changes before,
-    /// at the same time.
+    /// A hit or a wait left the entity in another condition (B35, H6). That
+    /// hit, or that wait and the point it gave, are the changes before, at
+    /// the same time.
     Condition(Condition),
     /// A character's attack left the creature in this disposition (A4): the
     /// last change of that attack, at the same time (A11).
@@ -111,10 +334,13 @@ pub enum ChangeKind {
     /// follows: the change after that death (D10). It is the first change
     /// the stranger perceives (D11).
     Arrival(TilePosition),
-    /// A hit or a wait left the character with these hit points (A9, H6):
-    /// the change after it, at the same time, before any change of condition
-    /// (A11).
-    HitPoints { current: u32, max: u32 },
+    /// A hit or a wait left the character with this body (B33, H6): the
+    /// change after it, at the same time, before any change of a part state
+    /// or of the condition (B36).
+    Health(OwnHealth),
+    /// A hit or a wait left this part of the entity in another state (B9,
+    /// B36).
+    PartState { part: Part, state: PartState },
 }
 
 /// What an action did (A11), naming its target where it has one. Never the
@@ -126,8 +352,11 @@ pub enum Outcome {
     Waited,
     /// A move ran into this entity (R13): the mover stayed in place.
     Bumped(EntityId),
-    /// An attack hit this entity (A6).
-    Hit(EntityId),
+    /// An attack hit this entity on this part (A6, B7, B36).
+    Hit {
+        target: EntityId,
+        part: Part,
+    },
     /// An attack missed this entity (A6).
     Missed(EntityId),
     /// A warn told this entity that it stands too close (C29).
@@ -186,12 +415,12 @@ pub enum ServerMessage {
         time: Time,
         entity: EntityId,
         offers: Vec<Offer>,
-        /// The waiting that gives `entity` one hit point (H2).
+        /// The waiting that gives `entity` one point (H2, B38).
         healing_time: u64,
-        /// The waiting since its last hit point regained (H4).
+        /// The waiting since its last point regained (H4).
         waiting_time: u64,
-        /// The waiting that brings it to its maximum hit points (H10).
-        time_to_full_hit_points: u64,
+        /// The waiting that brings it to a whole body (H10, B41).
+        time_to_a_whole_body: u64,
     },
     Perceived(PerceivedChange),
     /// The last command was refused. Nothing advanced (R10).
@@ -344,28 +573,220 @@ impl Wire for Condition {
     }
 }
 
+impl Wire for BodyPlan {
+    fn write(&self, out: &mut Vec<u8>) {
+        let tag: u8 = match self {
+            Self::Biped => 0,
+            Self::Quadruped => 1,
+        };
+        tag.write(out);
+    }
+
+    fn read(input: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        match u8::read(input)? {
+            0 => Ok(Self::Biped),
+            1 => Ok(Self::Quadruped),
+            _ => Err(DecodeError),
+        }
+    }
+}
+
+/// Its own tag, never its slot: a part is addressed by its id (B2).
+impl Wire for Part {
+    fn write(&self, out: &mut Vec<u8>) {
+        let tag: u8 = match self {
+            Self::Head => 0,
+            Self::Eyes => 1,
+            Self::Torso => 2,
+            Self::RightArm => 3,
+            Self::LeftArm => 4,
+            Self::RightLeg => 5,
+            Self::LeftLeg => 6,
+            Self::Jaws => 7,
+            Self::FrontRightLeg => 8,
+            Self::FrontLeftLeg => 9,
+            Self::RearRightLeg => 10,
+            Self::RearLeftLeg => 11,
+        };
+        tag.write(out);
+    }
+
+    fn read(input: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        match u8::read(input)? {
+            0 => Ok(Self::Head),
+            1 => Ok(Self::Eyes),
+            2 => Ok(Self::Torso),
+            3 => Ok(Self::RightArm),
+            4 => Ok(Self::LeftArm),
+            5 => Ok(Self::RightLeg),
+            6 => Ok(Self::LeftLeg),
+            7 => Ok(Self::Jaws),
+            8 => Ok(Self::FrontRightLeg),
+            9 => Ok(Self::FrontLeftLeg),
+            10 => Ok(Self::RearRightLeg),
+            11 => Ok(Self::RearLeftLeg),
+            _ => Err(DecodeError),
+        }
+    }
+}
+
+impl Wire for PartState {
+    fn write(&self, out: &mut Vec<u8>) {
+        let tag: u8 = match self {
+            Self::Unhurt => 0,
+            Self::Hurt => 1,
+            Self::OutOfUse => 2,
+        };
+        tag.write(out);
+    }
+
+    fn read(input: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        match u8::read(input)? {
+            0 => Ok(Self::Unhurt),
+            1 => Ok(Self::Hurt),
+            2 => Ok(Self::OutOfUse),
+            _ => Err(DecodeError),
+        }
+    }
+}
+
+/// One byte per function, in the order of `Function::ALL`: a fixed count,
+/// so no length the wire chooses reaches an allocation. Any byte but 0 or 1
+/// is refused.
+impl Wire for Carried {
+    fn write(&self, out: &mut Vec<u8>) {
+        for function in Function::ALL {
+            let held: u8 = u8::from(self.holds(function));
+            held.write(out);
+        }
+    }
+
+    fn read(input: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        let mut held = [false; FUNCTIONS];
+        for slot in &mut held {
+            *slot = match u8::read(input)? {
+                0 => false,
+                1 => true,
+                _ => return Err(DecodeError),
+            };
+        }
+        Ok(Self::of(held))
+    }
+}
+
+impl Wire for PartPoints {
+    fn write(&self, out: &mut Vec<u8>) {
+        self.current.write(out);
+        self.max.write(out);
+    }
+
+    fn read(input: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        Ok(Self {
+            current: u32::read(input)?,
+            max: u32::read(input)?,
+        })
+    }
+}
+
+impl Wire for PartSigns {
+    fn write(&self, out: &mut Vec<u8>) {
+        self.state.write(out);
+        self.carries.write(out);
+    }
+
+    fn read(input: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        Ok(Self {
+            state: PartState::read(input)?,
+            carries: Carried::read(input)?,
+        })
+    }
+}
+
+/// Its plan, then the count of its parts, then one entry per part, in plan
+/// order: the part and what is perceived of it. The plan bounds the count,
+/// so a count that disagrees with it is refused, as is a part the plan does
+/// not hold and a part twice (reading 12).
+impl<T: Copy + Wire> Wire for PerceivedBody<T> {
+    fn write(&self, out: &mut Vec<u8>) {
+        self.plan.write(out);
+        let parts = self.plan.parts();
+        let Ok(count) = u32::try_from(parts.len()) else {
+            ash_core::invariant!("a plan of {} parts does not fit a message", parts.len())
+        };
+        count.write(out);
+        for (part, perceived) in self.parts() {
+            part.write(out);
+            perceived.write(out);
+        }
+    }
+
+    fn read(input: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        let plan = BodyPlan::read(input)?;
+        let expected = u32::try_from(plan.parts().len()).map_err(|_| DecodeError)?;
+        if u32::read(input)? != expected {
+            return Err(DecodeError);
+        }
+        let mut slots = [None; PARTS];
+        for _ in plan.parts() {
+            let part = Part::read(input)?;
+            let slot = &mut slots[part.slot()];
+            if !plan.parts().contains(&part) || slot.is_some() {
+                return Err(DecodeError);
+            }
+            *slot = Some(T::read(input)?);
+        }
+        Ok(Self { plan, slots })
+    }
+}
+
+impl Wire for OwnHealth {
+    fn write(&self, out: &mut Vec<u8>) {
+        self.body.write(out);
+        self.blood.write(out);
+        self.blood_max.write(out);
+    }
+
+    fn read(input: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        Ok(Self {
+            body: PerceivedBody::read(input)?,
+            blood: u32::read(input)?,
+            blood_max: u32::read(input)?,
+        })
+    }
+}
+
+impl Wire for SensedHealth {
+    fn write(&self, out: &mut Vec<u8>) {
+        self.body.write(out);
+        self.condition.write(out);
+    }
+
+    fn read(input: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        Ok(Self {
+            body: PerceivedBody::read(input)?,
+            condition: Condition::read(input)?,
+        })
+    }
+}
+
 impl Wire for PerceivedHealth {
     fn write(&self, out: &mut Vec<u8>) {
         match self {
-            Self::HitPoints { current, max } => {
+            Self::Own(own) => {
                 0_u8.write(out);
-                current.write(out);
-                max.write(out);
+                own.write(out);
             }
-            Self::Condition(condition) => {
+            Self::Sensed(sensed) => {
                 1_u8.write(out);
-                condition.write(out);
+                sensed.write(out);
             }
         }
     }
 
     fn read(input: &mut Reader<'_>) -> Result<Self, DecodeError> {
         match u8::read(input)? {
-            0 => Ok(Self::HitPoints {
-                current: u32::read(input)?,
-                max: u32::read(input)?,
-            }),
-            1 => Condition::read(input).map(Self::Condition),
+            0 => OwnHealth::read(input).map(Self::Own),
+            1 => SensedHealth::read(input).map(Self::Sensed),
             _ => Err(DecodeError),
         }
     }
@@ -401,9 +822,10 @@ impl Wire for Outcome {
                 2_u8.write(out);
                 target.write(out);
             }
-            Self::Hit(target) => {
+            Self::Hit { target, part } => {
                 3_u8.write(out);
                 target.write(out);
+                part.write(out);
             }
             Self::Missed(target) => {
                 4_u8.write(out);
@@ -421,7 +843,10 @@ impl Wire for Outcome {
             0 => Direction::read(input).map(Self::Stepped),
             1 => Ok(Self::Waited),
             2 => EntityId::read(input).map(Self::Bumped),
-            3 => EntityId::read(input).map(Self::Hit),
+            3 => Ok(Self::Hit {
+                target: EntityId::read(input)?,
+                part: Part::read(input)?,
+            }),
             4 => EntityId::read(input).map(Self::Missed),
             5 => EntityId::read(input).map(Self::Warned),
             _ => Err(DecodeError),
@@ -437,7 +862,8 @@ impl Wire for PerceivedChange {
             ChangeKind::Condition(_) => 2,
             ChangeKind::Disposition(_) => 3,
             ChangeKind::Arrival(_) => 4,
-            ChangeKind::HitPoints { .. } => 5,
+            ChangeKind::Health(_) => 5,
+            ChangeKind::PartState { .. } => 6,
         };
         tag.write(out);
         self.time.write(out);
@@ -449,9 +875,10 @@ impl Wire for PerceivedChange {
             // The tags of a creature's disposition in a snapshot.
             ChangeKind::Disposition(disposition) => Some(disposition).write(out),
             ChangeKind::Arrival(position) => position.write(out),
-            ChangeKind::HitPoints { current, max } => {
-                current.write(out);
-                max.write(out);
+            ChangeKind::Health(health) => health.write(out),
+            ChangeKind::PartState { part, state } => {
+                part.write(out);
+                state.write(out);
             }
         }
     }
@@ -464,7 +891,7 @@ impl Wire for PerceivedChange {
             // No entity bumps, strikes or warns itself (R13, A3, C30).
             0 => match Outcome::read(input)? {
                 Outcome::Bumped(target)
-                | Outcome::Hit(target)
+                | Outcome::Hit { target, .. }
                 | Outcome::Missed(target)
                 | Outcome::Warned(target)
                     if target == entity =>
@@ -482,9 +909,10 @@ impl Wire for PerceivedChange {
                 None => return Err(DecodeError),
             },
             4 => ChangeKind::Arrival(TilePosition::read(input)?),
-            5 => ChangeKind::HitPoints {
-                current: u32::read(input)?,
-                max: u32::read(input)?,
+            5 => ChangeKind::Health(OwnHealth::read(input)?),
+            6 => ChangeKind::PartState {
+                part: Part::read(input)?,
+                state: PartState::read(input)?,
             },
             _ => return Err(DecodeError),
         };
@@ -608,7 +1036,7 @@ impl Wire for ServerMessage {
                 offers,
                 healing_time,
                 waiting_time,
-                time_to_full_hit_points,
+                time_to_a_whole_body,
             } => {
                 1_u8.write(out);
                 time.write(out);
@@ -616,7 +1044,7 @@ impl Wire for ServerMessage {
                 offers.write(out);
                 healing_time.write(out);
                 waiting_time.write(out);
-                time_to_full_hit_points.write(out);
+                time_to_a_whole_body.write(out);
             }
             Self::Perceived(change) => {
                 2_u8.write(out);
@@ -637,7 +1065,7 @@ impl Wire for ServerMessage {
                 offers: Vec::read(input)?,
                 healing_time: u64::read(input)?,
                 waiting_time: u64::read(input)?,
-                time_to_full_hit_points: u64::read(input)?,
+                time_to_a_whole_body: u64::read(input)?,
             }),
             2 => PerceivedChange::read(input).map(Self::Perceived),
             3 => Ok(Self::Refused),

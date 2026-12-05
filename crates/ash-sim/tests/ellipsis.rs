@@ -20,6 +20,7 @@ use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::{Direction, TilePosition};
 use ash_core::time::Time;
 use ash_sim::action::Action;
+use ash_sim::body::plan::{BodyPlan, Part};
 use ash_sim::combat::Condition;
 use ash_sim::controller::Controller;
 use ash_sim::death::Died;
@@ -37,6 +38,8 @@ mod change;
 mod chase;
 #[path = "perception/deaths.rs"]
 mod deaths;
+#[path = "draw/location.rs"]
+mod location;
 #[path = "chase/move_toward.rs"]
 mod move_toward;
 #[path = "perception/perceived.rs"]
@@ -45,19 +48,25 @@ mod perceived;
 mod seed;
 #[path = "draw/strike.rs"]
 mod strike;
+#[path = "chase/strike_or_chase.rs"]
+mod strike_or_chase;
 #[path = "world/tile.rs"]
 mod tile;
 
 use act::act;
 use change::change;
 use deaths::deaths;
-use move_toward::{direction_to, move_toward};
+use location::lands_on;
+use move_toward::move_toward;
 use perceived::perceived;
 use seed::seed_where;
 use strike::strikes;
+use strike_or_chase::strike_or_chase;
 use tile::at;
 
-/// D18: a stranger has 10 hit points and a healing time of 1000.
+/// D18, B42: a stranger waiting would heal a whole body from nothing: its
+/// 20 of blood plus the 30 of the maxima of a biped, times its healing time
+/// of 200.
 const ELLIPSIS: u64 = 10_000;
 
 /// Turns after which a play that has not ended fails.
@@ -100,11 +109,10 @@ fn play(
     panic!("not done after {MOST_TURNS} turns");
 }
 
-/// The awaited character strikes `target` when it stands next to it, and
-/// walks toward it otherwise.
+/// The awaited character strikes `target` when the rules offer that strike,
+/// and walks toward it otherwise.
 fn hunt(world: &World, target: EntityId) -> Action {
-    let target_at = world.position(target);
-    direction_to(world, target_at).map_or_else(|| move_toward(world, target_at), Action::Attack)
+    strike_or_chase(world, world.position(target))
 }
 
 /// The changes of condition of `entity` the world perceived, in order.
@@ -144,10 +152,12 @@ fn skeleton_death_on(seed: u64) -> (World, EntityId, EntityId) {
     play(
         &mut world,
         |world| {
-            let struck = world
-                .perceived_changes()
-                .iter()
-                .any(|change| change.kind == ChangeKind::Act(Outcome::Hit(hostile)));
+            let struck = world.perceived_changes().iter().any(|change| {
+                matches!(
+                    change.kind,
+                    ChangeKind::Act(Outcome::Hit { target, .. }) if target == hostile
+                )
+            });
             if struck {
                 move_toward(world, world.position(hostile))
             } else {
@@ -160,28 +170,42 @@ fn skeleton_death_on(seed: u64) -> (World, EntityId, EntityId) {
 }
 
 /// The first seed of the skeleton world where the character lands a hit on
-/// the hostile creature before it dies, and where a creature acts at the
-/// time of the arrival: a predicate on the run.
+/// the torso of the hostile creature before it dies, and where a creature
+/// acts at the time of the arrival: a predicate on the run. B25: the torso
+/// is pinned so the creature misses a known count of points, 3 of the 6 of
+/// a quadruped's torso, whatever the location draw.
 fn skeleton_seed() -> u64 {
+    // The ids do not depend on the seed (`draw/seed.rs`), so the character
+    // of any skeleton world names the attacker of the draw.
+    let attacker = World::skeleton(0).awaited();
     seed_where(|seed| {
+        if lands_on(seed, attacker, 0, BodyPlan::Quadruped) != Part::Torso {
+            return false;
+        }
         let (world, character, hostile) = skeleton_death_on(seed);
         let arrival = death_time(&world, character) + ELLIPSIS;
         let changes = world.perceived_changes();
-        changes.iter().any(|change| {
-            (change.entity, change.kind) == (character, ChangeKind::Act(Outcome::Hit(hostile)))
-        }) && changes.iter().any(|change| {
-            change.time == Time::new(arrival) && matches!(change.kind, ChangeKind::Act(_))
-        })
+        changes
+            .iter()
+            .any(|change| change.entity == character && is_a_hit_on(change.kind, hostile))
+            && changes.iter().any(|change| {
+                change.time == Time::new(arrival) && matches!(change.kind, ChangeKind::Act(_))
+            })
     })
+}
+
+/// A11, B36: whether `kind` is an act that hit `target`, on whatever part
+/// its location draw named.
+fn is_a_hit_on(kind: ChangeKind, target: EntityId) -> bool {
+    matches!(kind, ChangeKind::Act(Outcome::Hit { target: struck, .. }) if struck == target)
 }
 
 /// The rank in the changes of the world of the one hit of `character` on
 /// `hostile`.
 fn the_hit(world: &World, character: EntityId, hostile: EntityId) -> usize {
     let changes = world.perceived_changes();
-    let is_the_hit = |change: &PerceivedChange| {
-        (change.entity, change.kind) == (character, ChangeKind::Act(Outcome::Hit(hostile)))
-    };
+    let is_the_hit =
+        |change: &PerceivedChange| change.entity == character && is_a_hit_on(change.kind, hostile);
     let hit = changes.iter().position(is_the_hit).expect("the hit");
     assert!(!changes[hit + 1..].iter().any(is_the_hit), "a second hit");
     hit
@@ -194,7 +218,7 @@ fn cost_of(outcome: Outcome, speed: Speed) -> u64 {
         Outcome::Waited => Action::Wait,
         Outcome::Stepped(direction) => Action::Move(direction),
         Outcome::Bumped(_) => Action::Move(Direction::North),
-        Outcome::Hit(_) | Outcome::Missed(_) => Action::Attack(Direction::North),
+        Outcome::Hit { .. } | Outcome::Missed(_) => Action::Attack(Direction::North),
         Outcome::Warned(target) => Action::Warn(target),
     };
     action.cost(speed).units()
@@ -219,14 +243,19 @@ fn in_the_skeleton_world_the_controller_perceives_the_hit_the_death_then_the_arr
     let seen = controller(&world, character);
     let lethal = seen
         .iter()
-        .rposition(|change| change.kind == ChangeKind::Act(Outcome::Hit(character)))
+        .rposition(|change| is_a_hit_on(change.kind, character))
         .expect("the lethal hit");
     let neutral = creature_on(&World::skeleton(0), character, NEUTRAL_START);
+    // B36: the part of the lethal hit is the one its location draw named,
+    // which this test does not pin: the order and the times are the claim.
     assert_eq!(
-        seen.get(lethal..lethal + 3),
+        (seen[lethal].time, seen[lethal].entity),
+        (Time::new(died), hostile)
+    );
+    assert_eq!(
+        seen.get(lethal + 1..lethal + 3),
         Some(
             &[
-                act(died, hostile, Outcome::Hit(character)),
                 change(died, character, ChangeKind::Death),
                 change(arrival, stranger, ChangeKind::Arrival(START)),
             ][..]
@@ -348,22 +377,24 @@ fn a_creature_wounded_before_the_death_heals_during_the_ellipsis() {
     let (world, character, hostile) = skeleton_death();
     let stranger = world.stranger_of(character).expect("the stranger arrived");
 
-    // D12, A11: the hit left the creature wounded, at the time of the hit,
-    // before the death. H4, H11: its waits during the ellipsis made it
-    // unhurt before the arrival, at its 6th wait after the hit. The hit
-    // removed 3 hit points (A6); a creature regains one for each 100 of
-    // waiting (H2), and a wait costs 50 at speed 1 (R6, C34).
+    // D12, A11, B35: the hit left the creature wounded, at the time of the
+    // hit, before the death. H4, B38, B40: its waits during the ellipsis
+    // made it whole again, so unhurt, before the arrival, at its 2nd wait
+    // after the hit. The hit removed 3 of the 6 points of the torso the
+    // seed pinned (B37); a creature regains one point for each 20 of
+    // waiting (H3, C34), and a wait costs 50 at speed 1 (R6), so the first
+    // wait gives 2 points and the second the last one.
     let died = death_time(&world, character);
     let conditions = conditions_of(&world, hostile);
     let changes = world.perceived_changes();
     let hit = the_hit(&world, character, hostile);
-    let sixth_wait = changes[hit..]
+    let healed = changes[hit..]
         .iter()
         .filter(|change| {
             change.entity == hostile && change.kind == ChangeKind::Act(Outcome::Waited)
         })
-        .nth(5)
-        .expect("6 waits of the creature after the hit");
+        .nth(1)
+        .expect("2 waits of the creature after the hit");
     assert_eq!(
         conditions
             .iter()
@@ -376,7 +407,7 @@ fn a_creature_wounded_before_the_death_heals_during_the_ellipsis() {
     );
     assert!(conditions[0].time.units() < died, "{conditions:?}");
     assert_eq!(conditions[0].time, changes[hit].time);
-    assert_eq!(conditions[1].time, sixth_wait.time);
+    assert_eq!(conditions[1].time, healed.time);
     assert!(
         (died + 1..died + ELLIPSIS).contains(&conditions[1].time.units()),
         "{conditions:?}"
@@ -389,12 +420,14 @@ fn a_creature_wounded_before_the_death_heals_during_the_ellipsis() {
     let (from, to) = (world.position(hostile), world.position(stranger));
     assert!(from.x.abs_diff(to.x).max(from.y.abs_diff(to.y)) > 6);
     let seen = perceived(&world, stranger, hostile);
+    // R18, B34: the stranger reads the signs of the creature, never its
+    // numbers.
+    let PerceivedHealth::Sensed(sensed) = seen.health else {
+        panic!("{stranger:?} reads the numbers of {hostile:?}")
+    };
     assert_eq!(
-        (seen.disposition, seen.health),
-        (
-            Some(Disposition::Neutral),
-            PerceivedHealth::Condition(Condition::Unhurt)
-        )
+        (seen.disposition, sensed.condition),
+        (Some(Disposition::Neutral), Condition::Unhurt)
     );
 }
 
@@ -410,15 +443,20 @@ fn the_skeleton_run_through_an_ellipsis_replays_identically() {
 
 /// The victim stands on the start tile and waits. The striker stands east
 /// of it and strikes it. Both have speed 1, the victim is due first (R8),
-/// and the four strikes hit: the victim dies at 300 (A6).
+/// and every strike hits its torso: the torso of a biped runs out of points
+/// at the third, which takes live from the body and kills it (B13, B37).
 struct Duel {
     world: World,
     victim: EntityId,
     striker: EntityId,
 }
 
+/// B37: the hits on one torso the victim of a duel takes. Its 8 points fall
+/// by 3 at each, and its waits give one back at the third (H3).
+const HITS: u64 = 3;
+
 /// The time of the victim's death in a duel.
-const DIED: u64 = 300;
+const DIED: u64 = 200;
 
 fn duel() -> Duel {
     duel_with(|_| ()).0
@@ -439,8 +477,18 @@ fn duel_with<T>(extras: impl Fn(&mut Setup) -> T) -> (Duel, T) {
         (world.start(), victim, striker, extra)
     };
     let (_, _, striker, _) = cast(0);
+    // B25: the location of each of the striker's first five hits is pinned.
+    // Three kill the victim, a biped, on its torso. The two next kill the
+    // first creature that `a_stranger_recognizes_no_corpse_of_a_death_during_the_ellipsis`
+    // hunts, a quadruped, on its torso: a provoked creature strikes back
+    // (C31), so a hunt whose locations the draws leave open could kill the
+    // striker instead. The other tests of the duel reach no sixth hit.
     let (mut world, victim, striker, extra) = cast(seed_where(|seed| {
-        (0..4).all(|index| strikes(seed, striker, index))
+        (0..HITS).all(|index| {
+            strikes(seed, striker, index)
+                && lands_on(seed, striker, index, BodyPlan::Biped) == Part::Torso
+        }) && (HITS..HITS + 2)
+            .all(|index| lands_on(seed, striker, index, BodyPlan::Quadruped) == Part::Torso)
     }));
     play(
         &mut world,

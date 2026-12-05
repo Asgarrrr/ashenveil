@@ -29,37 +29,92 @@ export type Outcome =
   | { kind: "stepped"; direction: Direction }
   | { kind: "waited" }
   | { kind: "bumped"; target: number }
-  | { kind: "hit"; target: number }
+  | { kind: "hit"; target: number; part: Part }
   | { kind: "missed"; target: number }
   | { kind: "warned"; target: number };
 
 /**
- * What the character perceives of another entity's hit points (A10): a
- * kind, never a number.
+ * What the character perceives of another entity's body besides the state
+ * of its parts (B35): a kind, never a number.
  */
 export type Condition = "unhurt" | "wounded" | "badly_wounded" | "dying";
 
+/** B6: the body plan of a species, which its body follows. */
+export type BodyPlan = "biped" | "quadruped";
+
+/** B2: one part of a body, the union of the two plans of this version (B6). */
+export type Part =
+  | "head"
+  | "eyes"
+  | "torso"
+  | "right_arm"
+  | "left_arm"
+  | "right_leg"
+  | "left_leg"
+  | "jaws"
+  | "front_right_leg"
+  | "front_left_leg"
+  | "rear_right_leg"
+  | "rear_left_leg";
+
+/** B9: the state of one part, a kind and never its points. */
+export type PartState = "unhurt" | "hurt" | "out_of_use";
+
+/** B3: a function a part of a body carries. */
+export type Function = "live" | "walk" | "strike" | "see" | "think" | "retain";
+
+/** B33: the points of one part of the character's own body, and its maximum. */
+export interface OwnPart {
+  part: Part;
+  current: number;
+  max: number;
+}
+
+/** B34: the signs one part of another body shows. */
+export interface SensedPart {
+  part: Part;
+  state: PartState;
+  /** The functions it carries, in the order of B3. */
+  carries: Function[];
+}
+
+/** B33: the character's own body in numbers, its parts in plan order. */
+export interface OwnHealth {
+  kind: "own";
+  plan: BodyPlan;
+  parts: OwnPart[];
+  blood: number;
+  blood_max: number;
+}
+
+/** B34, B35: the signs another body shows, its parts in plan order. */
+export interface SensedHealth {
+  kind: "sensed";
+  plan: BodyPlan;
+  parts: SensedPart[];
+  condition: Condition;
+}
+
 /**
- * What a snapshot says of the hit points of an entity: numbers for the
- * character the snapshot is for (A9), a condition for every other (A10).
+ * What a snapshot says of the body of an entity: numbers for the character
+ * the snapshot is for (B33), the signs of B34 and B35 for every other.
  */
-export type PerceivedHealth =
-  | { kind: "hit_points"; current: number; max: number }
-  | { kind: "condition"; condition: Condition };
+export type PerceivedHealth = OwnHealth | SensedHealth;
 
 /**
  * A change the character perceives, stamped with the time it happened
  * (R17): an entity acts, an entity dies and leaves the world (A8), a hit
- * leaves another entity in another condition (A10), a hit leaves the
- * character itself with these hit points (A9), an attack leaves a creature
- * in another disposition (A4), or a stranger arrives on a tile after the
- * death it follows (D10).
+ * leaves another entity in another condition (B35) or one of its parts in
+ * another state (B9), a hit leaves the character itself with this body
+ * (B33), an attack leaves a creature in another disposition (A4), or a
+ * stranger arrives on a tile after the death it follows (D10).
  */
 export type PerceivedChange = { time: number; entity: number } & (
   | { kind: "act"; outcome: Outcome }
   | { kind: "death" }
   | { kind: "condition"; condition: Condition }
-  | { kind: "hit_points"; current: number; max: number }
+  | { kind: "part_state"; part: Part; state: PartState }
+  | { kind: "health"; health: OwnHealth }
   | { kind: "disposition"; disposition: Disposition }
   | { kind: "arrival"; position: Position }
 );
@@ -118,12 +173,12 @@ export type ServerMessage =
       time: number;
       entity: number;
       actions: Offer[];
-      /** The time units of waiting that give the entity one hit point (H2). */
+      /** The time units of waiting that give the entity one point (H2, B38). */
       healing_time: number;
-      /** The time units it waited since its last hit point regained (H4). */
+      /** The time units it waited since its last point regained (H4). */
       waiting_time: number;
-      /** The time units of waiting that bring it to its maximum hit points (H10). */
-      time_to_full_hit_points: number;
+      /** The time units of waiting that bring it to a whole body (H10, B41). */
+      time_to_a_whole_body: number;
     }
   | { kind: "perceived"; change: PerceivedChange }
   | { kind: "refused" }

@@ -8,6 +8,7 @@ import type {
   PerceivedChange,
   PerceivedCorpse,
   PerceivedEntity,
+  SensedHealth,
   ServerMessage,
   Terrain,
 } from "./protocol.js";
@@ -32,11 +33,11 @@ export const STEPS: Record<Direction, [number, number]> = {
   northwest: [-1, -1],
 };
 
-/** What a character knows of its own healing, as numbers (H7, H10). */
+/** What a character knows of its own healing, as numbers (H7, H10, B41). */
 export interface HealingNumbers {
   healingTime: number;
   waitingTime: number;
-  timeToFullHitPoints: number;
+  timeToAWholeBody: number;
 }
 
 export class PerceivedWorld {
@@ -86,7 +87,7 @@ export class PerceivedWorld {
         this.healingNumbers = {
           healingTime: message.healing_time,
           waitingTime: message.waiting_time,
-          timeToFullHitPoints: message.time_to_full_hit_points,
+          timeToAWholeBody: message.time_to_a_whole_body,
         };
         break;
       case "perceived":
@@ -128,10 +129,16 @@ export class PerceivedWorld {
 
   private perceive(change: PerceivedChange): void {
     if (change.kind === "arrival") {
-      // D6, D10: a stranger is a character, with all of its hit points. The
-      // snapshot of its controller's own stranger follows its arrival.
+      // D6, D10, B38: a stranger is a character with a whole body. The
+      // snapshot of its controller's own stranger follows its arrival, and
+      // gives it the parts of its plan.
       const { entity, position } = change;
-      const health = { kind: "condition", condition: "unhurt" } as const;
+      const health: SensedHealth = {
+        kind: "sensed",
+        plan: "biped",
+        parts: [],
+        condition: "unhurt",
+      };
       this.entities.set(entity, { entity, position, disposition: null, health });
       return;
     }
@@ -149,20 +156,29 @@ export class PerceivedWorld {
     const { entity } = change;
     const perceived = this.entities.get(entity);
     if (change.kind === "condition") {
-      // A10, H6: a hit or a wait left the entity in this condition.
-      if (perceived !== undefined) {
-        const { condition } = change;
-        this.entities.set(entity, { ...perceived, health: { kind: "condition", condition } });
+      // B35, H6: a hit or a wait left the entity in this condition. Only
+      // another character perceives it, so its health shows signs.
+      if (perceived !== undefined && perceived.health.kind === "sensed") {
+        const health = { ...perceived.health, condition: change.condition };
+        this.entities.set(entity, { ...perceived, health });
       }
       return;
     }
-    if (change.kind === "hit_points") {
-      // A9, H6: a hit or a wait left the character with these hit points.
-      // Only its own controller receives them, so the character never shows
-      // a condition.
+    if (change.kind === "part_state") {
+      // B9, B36: a hit or a wait left this part in this state.
+      if (perceived !== undefined && perceived.health.kind === "sensed") {
+        const parts = perceived.health.parts.map((held) =>
+          held.part === change.part ? { ...held, state: change.state } : held,
+        );
+        this.entities.set(entity, { ...perceived, health: { ...perceived.health, parts } });
+      }
+      return;
+    }
+    if (change.kind === "health") {
+      // B33, H6: a hit or a wait left the character with this body. Only its
+      // own controller receives it, so the character never shows signs.
       if (perceived !== undefined) {
-        const { current, max } = change;
-        this.entities.set(entity, { ...perceived, health: { kind: "hit_points", current, max } });
+        this.entities.set(entity, { ...perceived, health: change.health });
       }
       return;
     }

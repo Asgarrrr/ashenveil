@@ -40,14 +40,12 @@ impl Species {
     /// is created. Provisional numbers. C36: the being hostile by nature
     /// has speed 1, so a character can flee it.
     pub fn parameters(self) -> Parameters {
-        // B1, B6, B19: the characters are the biped and both creatures the
-        // quadruped, and the blood maxima are B6's. The hit points and the
-        // healing times stay until the swap commit takes them (S2,
-        // amendment 1).
-        let (speed, hit_points, body_plan, blood, healing_time) = match self {
-            Self::Character => (1, 10, BodyPlan::Biped, 20, 1000),
-            Self::BeingHostileByNature => (1, 6, BodyPlan::Quadruped, 16, 100),
-            Self::NeutralCreature => (2, 6, BodyPlan::Quadruped, 16, 100),
+        // B1, B6, B19, B38: the characters are the biped, both creatures the
+        // quadruped; the blood maxima and the healing times are B6 and B38.
+        let (speed, body_plan, blood, healing_time) = match self {
+            Self::Character => (1, BodyPlan::Biped, 20, 200),
+            Self::BeingHostileByNature => (1, BodyPlan::Quadruped, 16, 20),
+            Self::NeutralCreature => (2, BodyPlan::Quadruped, 16, 20),
         };
         // C34, C35, C37: the being hostile by nature pursues and has no band,
         // the neutral creature warns and holds its place, a character has no
@@ -82,7 +80,6 @@ impl Species {
         Parameters {
             species: self,
             speed: Speed::new(speed),
-            hit_points,
             body_plan,
             blood,
             healing_time,
@@ -106,14 +103,11 @@ pub struct Parameters {
     pub(crate) species: Species,
     /// R6: the divisor of its base costs.
     pub(crate) speed: Speed,
-    /// A7: its maximum hit points, all of which it has when it is created.
-    /// The swap commit takes them (S2, amendment 1).
-    pub(crate) hit_points: u32,
     /// B1: the body plan of its species, which its body follows.
     pub(crate) body_plan: BodyPlan,
     /// B19: its maximum of blood, all of which it has when it is created.
     pub(crate) blood: u32,
-    /// H2: the waiting that gives it one hit point.
+    /// H2, B38: the waiting that gives it one point.
     pub(crate) healing_time: NonZeroU64,
     /// C9: its base regard toward each species, by rank.
     pub(crate) regards: [Regard; SPECIES],

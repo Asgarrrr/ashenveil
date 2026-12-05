@@ -106,8 +106,9 @@ impl Body {
     /// B8, B10: this body after a hit on `part`, which `plan` must hold: 3
     /// points fewer, never below zero. A part out of use loses none.
     pub fn hit(self, plan: BodyPlan, part: Part) -> Self {
-        let _ = (plan, part, DAMAGE);
-        self
+        let mut points = self.points;
+        points[part.slot()] = self.points(plan, part).saturating_sub(DAMAGE);
+        Self { points, ..self }
     }
 
     /// B38, B39: this body after one point regained. The point goes to the
@@ -116,8 +117,36 @@ impl Body {
     /// equals. A part out of use heals like any other. A whole body is
     /// unchanged.
     pub fn healed(self, plan: BodyPlan) -> Self {
-        let _ = (plan, REGAINED);
-        self
+        if self.blood.current < self.blood.max {
+            return Self {
+                blood: Blood {
+                    current: self.blood.current.saturating_add(REGAINED),
+                    ..self.blood
+                },
+                ..self
+            };
+        }
+        let missing = |part| {
+            self.maximum(plan, part)
+                .saturating_sub(self.points(plan, part))
+        };
+        // B39: the first in plan order among equals, so a later part takes
+        // the point only when it misses strictly more.
+        let healed = plan.parts().iter().map(|planned| planned.part()).fold(
+            None,
+            |best: Option<Part>, part| match best {
+                Some(best) if missing(best) >= missing(part) => Some(best),
+                _ => Some(part),
+            },
+        );
+        match healed.filter(|&part| missing(part) > 0) {
+            Some(part) => {
+                let mut points = self.points;
+                points[part.slot()] = self.points(plan, part).saturating_add(REGAINED);
+                Self { points, ..self }
+            }
+            None => self,
+        }
     }
 
     /// B38: whether its blood and every part of `plan` are at their

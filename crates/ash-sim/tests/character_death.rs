@@ -20,12 +20,13 @@ use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::{Direction, TilePosition};
 use ash_core::time::{ActionCost, Time};
 use ash_sim::action::{Action, Offer};
+use ash_sim::body::PartState;
+use ash_sim::body::plan::{BodyPlan, Part};
 use ash_sim::combat::Condition;
 use ash_sim::controller::Controller;
 use ash_sim::death::Died;
 use ash_sim::perception::{
-    ChangeKind, Disposition, Outcome, PerceivedChange, PerceivedCorpse, PerceivedEntity,
-    PerceivedHealth, Snapshot,
+    ChangeKind, Disposition, Outcome, PerceivedChange, PerceivedCorpse, PerceivedHealth, Snapshot,
 };
 use ash_sim::species::Species;
 use ash_sim::world::{Setup, World};
@@ -34,6 +35,10 @@ use ash_sim::world::{Setup, World};
 mod change;
 #[path = "perception/deaths.rs"]
 mod deaths;
+#[path = "draw/location.rs"]
+mod location;
+#[path = "perception/perceived.rs"]
+mod perceived;
 #[path = "draw/seed.rs"]
 mod seed;
 #[path = "world/stranger_after.rs"]
@@ -45,6 +50,8 @@ mod tile;
 
 use change::change;
 use deaths::deaths;
+use location::lands_on;
+use perceived::perceived;
 use seed::seed_where;
 use stranger_after::stranger_after;
 use strike::strikes;
@@ -56,16 +63,30 @@ const MOST_TURNS: usize = 2_000;
 /// Where the first character of every world starts (D8).
 const START: TilePosition = TilePosition { x: 1, y: 1, z: 0 };
 
-/// The first seed whose first `hits` strikes of `striker` all hit.
-fn seed_of_hits(striker: EntityId, hits: u64) -> u64 {
-    seed_where(|seed| (0..hits).all(|index| strikes(seed, striker, index)))
+/// B8, B13, B37: the hits on one torso that kill a character. Three of them
+/// take the 8 points of a torso, and a body whose torso holds nothing is
+/// dead.
+const HITS: u64 = 3;
+
+/// The first seed whose first `HITS` strikes of `striker` all hit, each on
+/// the torso of a biped: the location of a hit is drawn (B25), so a seed
+/// that leaves it free leaves the time of the death free as well.
+fn seed_of_hits(striker: EntityId) -> u64 {
+    seed_where(|seed| {
+        (0..HITS).all(|index| {
+            strikes(seed, striker, index)
+                && lands_on(seed, striker, index, BodyPlan::Biped) == Part::Torso
+        })
+    })
 }
 
 /// The world, its victim and its striker that `build` makes from the first
-/// seed whose first four strikes of that striker all hit.
-fn on_four_hits(build: impl Fn(u64) -> (World, EntityId, EntityId)) -> (World, EntityId, EntityId) {
+/// seed whose first `HITS` strikes of that striker all hit one torso.
+fn on_lethal_hits(
+    build: impl Fn(u64) -> (World, EntityId, EntityId),
+) -> (World, EntityId, EntityId) {
     let (_, _, striker) = build(0);
-    build(seed_of_hits(striker, 4))
+    build(seed_of_hits(striker))
 }
 
 fn corpse(died: Died, entity: EntityId, position: TilePosition) -> PerceivedCorpse {
@@ -76,14 +97,54 @@ fn corpse(died: Died, entity: EntityId, position: TilePosition) -> PerceivedCorp
     }
 }
 
-/// D6, A7: a stranger as another character perceives it, unhurt.
-fn unhurt_character(entity: EntityId, position: TilePosition) -> PerceivedEntity {
-    PerceivedEntity {
-        entity,
-        position,
-        disposition: None,
-        health: PerceivedHealth::Condition(Condition::Unhurt),
+/// B34, B35: the condition `viewer` perceives of the body of `entity`. No
+/// test builds what a viewer senses of a body: the perception alone fills
+/// it (R18).
+fn condition_of(world: &World, viewer: EntityId, entity: EntityId) -> Condition {
+    match perceived(world, viewer, entity).health {
+        PerceivedHealth::Sensed(sensed) => sensed.condition,
+        PerceivedHealth::Own(_) => panic!("{viewer:?} reads the numbers of {entity:?}"),
     }
+}
+
+/// B33, B38: whether `entity` reads its own body whole, every part and its
+/// blood at the maximum. Only its own controller reads those numbers (R18).
+fn reads_itself_whole(world: &World, entity: EntityId) -> bool {
+    match perceived(world, entity, entity).health {
+        PerceivedHealth::Own(own) => {
+            own.blood.current >= own.blood.max
+                && own
+                    .body
+                    .parts()
+                    .all(|(_, points)| points.current >= points.max)
+        }
+        PerceivedHealth::Sensed(_) => panic!("{entity:?} reads no numbers of its own"),
+    }
+}
+
+/// B33: the time, the points of the torso and its maximum of each change of
+/// numbers of `changes`. A test reads them here and leaves the change out of
+/// the list it expects: it cannot build one.
+fn torso_numbers(changes: &[PerceivedChange]) -> Vec<(u64, u32, u32)> {
+    changes
+        .iter()
+        .filter_map(|change| match change.kind {
+            ChangeKind::Health(own) => {
+                let points = own.body.part(Part::Torso).expect("a biped has a torso");
+                Some((change.time.units(), points.current, points.max))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// `changes` without the changes of numbers that `torso_numbers` reads.
+fn signs(changes: &[PerceivedChange]) -> Vec<PerceivedChange> {
+    changes
+        .iter()
+        .filter(|change| !matches!(change.kind, ChangeKind::Health(_)))
+        .copied()
+        .collect()
 }
 
 /// Submits `choose` for the awaited entity, turn after turn, until `done`.
@@ -165,8 +226,9 @@ fn duel(seed: u64) -> Duel {
 
 #[test]
 fn a_character_struck_to_death_leaves_a_character_corpse_and_a_stranger_on_the_start_tile() {
-    // The four strikes of the striker hit: 10, 7, 4, 1, then 0 hit points.
-    let seed = seed_of_hits(duel(0).striker, 4);
+    // The three strikes of the striker hit one torso: 8, 5, 2, then 0 points
+    // (B8, B13).
+    let seed = seed_of_hits(duel(0).striker);
     let Duel {
         mut world,
         victim,
@@ -179,40 +241,55 @@ fn a_character_struck_to_death_leaves_a_character_corpse_and_a_stranger_on_the_s
 
     // A6, A9 to A11, R8: the victim waits for 50 and the striker strikes for
     // 100. At a tie, the entity due first acts first. Each hit the victim
-    // survives is followed by its hit points, then its condition. The lethal
-    // hit is followed by the death. D10, D19: the striker waits through the
+    // survives is followed by the numbers of its body, then by the state the
+    // part reached and the condition the body shows. The lethal hit is
+    // followed by the death. D10, D19: the striker waits through the
     // ellipsis, then the stranger arrives 10 000 after the death, and
     // nothing comes after.
-    let hit = ChangeKind::Act(Outcome::Hit(victim));
+    let hit = ChangeKind::Act(Outcome::Hit {
+        target: victim,
+        part: Part::Torso,
+    });
     let waited = ChangeKind::Act(Outcome::Waited);
-    let hit_points = |current| ChangeKind::HitPoints { current, max: 10 };
-    let through_the_ellipsis = (400..10_300)
+    let through_the_ellipsis = (300..10_200)
         .step_by(50)
         .map(|time| change(time, striker, waited));
+    // B9: twice 5 is more than 8, so the first hit leaves the torso unhurt;
+    // twice 2 is 8 or less, so the second leaves it hurt. B35: the body is
+    // wounded from the first hit on, so the condition changes once. H6: the
+    // victim waits three times before it dies and accumulates 150 of the
+    // 200 that one point costs a character, so it regains none.
     let expected: Vec<PerceivedChange> = [
         change(0, victim, waited),
         change(0, striker, hit),
-        change(0, victim, hit_points(7)),
         change(0, victim, ChangeKind::Condition(Condition::Wounded)),
         change(50, victim, waited),
         change(100, striker, hit),
-        change(100, victim, hit_points(4)),
-        change(100, victim, ChangeKind::Condition(Condition::BadlyWounded)),
+        change(
+            100,
+            victim,
+            ChangeKind::PartState {
+                part: Part::Torso,
+                state: PartState::Hurt,
+            },
+        ),
         change(100, victim, waited),
         change(150, victim, waited),
         change(200, striker, hit),
-        change(200, victim, hit_points(1)),
-        change(200, victim, ChangeKind::Condition(Condition::Dying)),
-        change(200, victim, waited),
-        change(250, victim, waited),
-        change(300, striker, hit),
-        change(300, victim, ChangeKind::Death),
+        change(200, victim, ChangeKind::Death),
     ]
     .into_iter()
     .chain(through_the_ellipsis)
-    .chain([change(10_300, stranger, ChangeKind::Arrival(START))])
+    .chain([change(10_200, stranger, ChangeKind::Arrival(START))])
     .collect();
-    assert_eq!(world.perceived_changes(), expected, "seed {seed}");
+    let changes = world.perceived_changes().to_vec();
+    assert_eq!(signs(&changes), expected, "seed {seed}");
+    // B6, B8, B33: the torso of a biped holds 8 points and a hit takes 3.
+    assert_eq!(
+        torso_numbers(&changes),
+        [(0, 5, 8), (100, 2, 8)],
+        "seed {seed}"
+    );
 
     // D6, F2, D9: the world awaits a stranger, at the time of the arrival,
     // after the striker due then, with an id it never issued before.
@@ -220,7 +297,7 @@ fn a_character_struck_to_death_leaves_a_character_corpse_and_a_stranger_on_the_s
     assert_eq!(world.submit(Action::Wait), Ok(()));
     assert_eq!(world.awaited(), stranger);
     assert!(![victim, striker].contains(&stranger), "{stranger:?}");
-    assert_eq!(world.clock(), Time::new(10_300));
+    assert_eq!(world.clock(), Time::new(10_200));
 
     // D2, D4: the corpse of the victim says a character, in the snapshot of
     // the striker. D8: the victim died on the start tile and left it free,
@@ -231,35 +308,20 @@ fn a_character_struck_to_death_leaves_a_character_corpse_and_a_stranger_on_the_s
         [corpse(Died::Character, victim, START)]
     );
     assert_eq!(
-        seen_by_striker.entities,
-        [
-            PerceivedEntity {
-                entity: striker,
-                position: at(2, 1),
-                disposition: None,
-                health: PerceivedHealth::HitPoints {
-                    current: 10,
-                    max: 10
-                },
-            },
-            unhurt_character(stranger, START),
-        ]
+        seen_by_striker
+            .entities
+            .iter()
+            .map(|perceived| (perceived.entity, perceived.position, perceived.disposition))
+            .collect::<Vec<_>>(),
+        [(striker, at(2, 1), None), (stranger, START, None)]
     );
-    // A7: the stranger has 10 hit points of 10. R6: at speed 1, its wait
-    // costs 50.
-    let own = world
-        .snapshot(stranger)
-        .entities
-        .into_iter()
-        .find(|perceived| perceived.entity == stranger)
-        .map(|perceived| perceived.health);
-    assert_eq!(
-        own,
-        Some(PerceivedHealth::HitPoints {
-            current: 10,
-            max: 10
-        })
-    );
+    // B33, B34, R18: the striker reads the numbers of its own body, whole as
+    // the world began, and of the stranger the signs alone. A7, B35, D6: the
+    // stranger arrives unhurt, and reads its own body whole. R6: at speed 1,
+    // its wait costs 50.
+    assert!(reads_itself_whole(&world, striker));
+    assert_eq!(condition_of(&world, striker, stranger), Condition::Unhurt);
+    assert!(reads_itself_whole(&world, stranger));
     assert!(
         world.offers().contains(&Offer {
             action: Action::Wait,
@@ -275,7 +337,7 @@ fn the_entities_due_at_the_time_of_the_arrival_act_before_the_stranger() {
     // The first character strikes at speed 2, for 50. The victim, east of
     // it, bumps into it for 100. A third character waits for 50. All are due
     // at time zero in creation order (R8).
-    let seed = seed_of_hits(World::new(0, Speed::new(2)).awaited(), 4);
+    let seed = seed_of_hits(World::new(0, Speed::new(2)).awaited());
     let mut world = Setup::new(seed, Speed::new(2));
     let striker = world.awaited();
     let victim = world.create_entity(
@@ -304,14 +366,21 @@ fn the_entities_due_at_the_time_of_the_arrival_act_before_the_stranger() {
         |world| deaths(world).contains(&victim),
     );
 
-    // The fourth hit lands at 150. The victim last bumped at 100, so its
-    // own entry is due at 200: a stranger that took that entry would come
-    // early.
+    // The third hit lands at 100, after the bump the victim is due for then.
+    // The victim bumped last at 100, so its own entry is due at 200: a
+    // stranger that took that entry would come early.
     assert_eq!(
         world.perceived_changes()[seen..],
         [
-            change(150, striker, ChangeKind::Act(Outcome::Hit(victim))),
-            change(150, victim, ChangeKind::Death),
+            change(
+                100,
+                striker,
+                ChangeKind::Act(Outcome::Hit {
+                    target: victim,
+                    part: Part::Torso,
+                })
+            ),
+            change(100, victim, ChangeKind::Death),
         ]
     );
     assert!(
@@ -337,9 +406,9 @@ fn the_entities_due_at_the_time_of_the_arrival_act_before_the_stranger() {
     assert_eq!(
         world.perceived_changes()[seen..],
         [
-            change(10_150, stranger, ChangeKind::Arrival(at(2, 1))),
-            change(10_150, third, waited),
-            change(10_150, striker, waited),
+            change(10_100, stranger, ChangeKind::Arrival(at(2, 1))),
+            change(10_100, third, waited),
+            change(10_100, striker, waited),
         ]
     );
 
@@ -347,16 +416,16 @@ fn the_entities_due_at_the_time_of_the_arrival_act_before_the_stranger() {
     // arrival.
     assert_eq!(
         (world.awaited(), world.clock()),
-        (stranger, Time::new(10_150))
+        (stranger, Time::new(10_100))
     );
 }
 
 #[test]
 fn with_no_other_entity_due_at_the_time_of_the_arrival_the_world_awaits_the_stranger_at_once() {
     // The striker strikes at speed 2, for 50. The victim, east of it, bumps
-    // into it for 100. After the fourth hit, at 150, the striker and the
-    // entry of the victim are both due at 200.
-    let seed = seed_of_hits(World::new(0, Speed::new(2)).awaited(), 4);
+    // into it for 100. After the third hit, at 100, the striker is due at
+    // 150 and the entry of the victim at 200.
+    let seed = seed_of_hits(World::new(0, Speed::new(2)).awaited());
     let mut world = Setup::new(seed, Speed::new(2));
     let striker = world.awaited();
     let victim = world.create_entity(
@@ -380,7 +449,7 @@ fn with_no_other_entity_due_at_the_time_of_the_arrival_the_world_awaits_the_stra
     let changes = world.perceived_changes();
     assert_eq!(
         changes[changes.len() - 1..],
-        [change(150, victim, ChangeKind::Death)]
+        [change(100, victim, ChangeKind::Death)]
     );
 
     // R6: the striker waits for 25 up to 25 before the arrival, then moves
@@ -389,7 +458,7 @@ fn with_no_other_entity_due_at_the_time_of_the_arrival_the_world_awaits_the_stra
     play(
         &mut world,
         |_| Action::Wait,
-        |world| world.clock() == Time::new(10_125),
+        |world| world.clock() == Time::new(10_075),
     );
     assert_eq!(world.submit(Action::Move(Direction::South)), Ok(()));
     let stranger = stranger_after(&world, victim);
@@ -398,11 +467,11 @@ fn with_no_other_entity_due_at_the_time_of_the_arrival_the_world_awaits_the_stra
         changes[changes.len() - 2..],
         [
             change(
-                10_125,
+                10_075,
                 striker,
                 ChangeKind::Act(Outcome::Stepped(Direction::South))
             ),
-            change(10_150, stranger, ChangeKind::Arrival(START)),
+            change(10_100, stranger, ChangeKind::Arrival(START)),
         ]
     );
 
@@ -410,14 +479,14 @@ fn with_no_other_entity_due_at_the_time_of_the_arrival_the_world_awaits_the_stra
     // striker, and before the entry of the victim at 200 would have been.
     assert_eq!(
         (world.awaited(), world.clock()),
-        (stranger, Time::new(10_150))
+        (stranger, Time::new(10_100))
     );
 }
 
 #[test]
 fn a_stranger_has_the_speed_of_a_character_whatever_the_speed_of_the_dead_or_the_striker() {
     // The victim and the striker both have speed 2.
-    let (mut world, victim, striker) = on_four_hits(|seed| {
+    let (mut world, victim, striker) = on_lethal_hits(|seed| {
         let mut world = Setup::new(seed, Speed::new(2));
         let victim = world.awaited();
         let striker = world.create_entity(
@@ -545,9 +614,13 @@ fn crowd_to_the_death(seed: u64) -> Option<(Crowd, Before)> {
         ..
     } = crowd;
     let living = |world: &World, entity| !deaths(world).contains(&entity);
-    let struck = |world: &World, by, target| {
+    let struck = |world: &World, by, struck| {
         world.perceived_changes().iter().any(|change| {
-            (change.entity, change.kind) == (by, ChangeKind::Act(Outcome::Hit(target)))
+            change.entity == by
+                && matches!(
+                    change.kind,
+                    ChangeKind::Act(Outcome::Hit { target, .. }) if target == struck
+                )
         })
     };
     let ready = |world: &World| {
@@ -663,16 +736,25 @@ fn the_death_of_a_character_changes_nothing_else() {
     let time = world.perceived_changes()[seen].time;
 
     // The lethal hit and the death, then only the waits of the walled-in
-    // creatures due at that time. D7: no stranger has arrived yet.
+    // creatures due at that time. D7: no stranger has arrived yet. The seed
+    // of this crowd leaves the location of a hit free, so the part the
+    // lethal one names is not a claim here (B25).
     let after = &world.perceived_changes()[seen..];
+    let lethal = after.first().copied();
+    assert!(
+        matches!(
+            lethal,
+            Some(PerceivedChange {
+                time: at,
+                entity,
+                kind: ChangeKind::Act(Outcome::Hit { target, .. }),
+            }) if (at, entity, target) == (time, striker, victim)
+        ),
+        "{lethal:?}"
+    );
     assert_eq!(
-        after.get(..2),
-        Some(
-            &[
-                change(time.units(), striker, ChangeKind::Act(Outcome::Hit(victim))),
-                change(time.units(), victim, ChangeKind::Death),
-            ][..]
-        )
+        after.get(1),
+        Some(&change(time.units(), victim, ChangeKind::Death))
     );
     assert!(
         after[2..].iter().all(|change| {
@@ -683,8 +765,8 @@ fn the_death_of_a_character_changes_nothing_else() {
     );
     assert_eq!(world.stranger_of(victim), None);
 
-    // D12: the clock, every other entity, its hit points or its condition,
-    // its disposition and the earlier corpse stay as each character
+    // D12: the clock, every other entity, the numbers of its body or its
+    // signs, its disposition and the earlier corpse stay as each character
     // perceived them.
     assert_eq!(world.clock(), time);
     let viewers: Vec<EntityId> = before.iter().map(|&(viewer, _)| viewer).collect();
@@ -713,39 +795,26 @@ fn the_death_of_a_character_changes_nothing_else() {
         seen_by_striker.corpses[0],
         corpse(Died::Creature, first, at(5, 1))
     );
-    let health = |entity| {
+    let disposition = |entity| {
         seen_by_striker
             .entities
             .iter()
             .find(|perceived| perceived.entity == entity)
-            .map(|perceived| (perceived.disposition, perceived.health))
+            .map(|perceived| perceived.disposition)
     };
-    assert_eq!(
-        health(striker),
-        Some((
-            None,
-            PerceivedHealth::HitPoints {
-                current: 7,
-                max: 10
-            }
-        ))
-    );
-    // C5: the striker is not the target of the wounded creature, so it
-    // perceives it neutral; its condition is not what it began with.
-    assert_eq!(
-        health(second),
-        Some((
-            Some(Disposition::Neutral),
-            PerceivedHealth::Condition(Condition::Wounded)
-        ))
-    );
-    assert_eq!(
-        health(third),
-        Some((
-            Some(Disposition::Neutral),
-            PerceivedHealth::Condition(Condition::Unhurt)
-        ))
-    );
+    // B33, R18: the striker reads the numbers of its own body. The victim
+    // hit it once, so that body is no longer whole.
+    assert_eq!(disposition(striker), Some(None));
+    assert!(!reads_itself_whole(&world, striker));
+    // C5: the striker is not the target of the creature that killed two
+    // characters, so it perceives it neutral. H6, B38: a creature heals 2
+    // points on each wait, so the one hit it took is long filled when the
+    // victim dies, and the striker perceives it unhurt, as it does the
+    // creature no blow touched.
+    for creature in [second, third] {
+        assert_eq!(disposition(creature), Some(Some(Disposition::Neutral)));
+        assert_eq!(condition_of(&world, striker, creature), Condition::Unhurt);
+    }
 
     // D6: no other entity has a stranger, living or dead.
     for other in viewers.into_iter().chain([first, second, third]) {
@@ -793,7 +862,7 @@ fn the_stranger_takes_the_nearest_free_floor_tile_in_row_order() {
     for held in 0..=held_around_the_start.len() {
         // The first character holds the start tile. The victim dies far
         // from it, south of the striker.
-        let (mut world, victim, striker) = on_four_hits(|seed| {
+        let (mut world, victim, striker) = on_lethal_hits(|seed| {
             let mut world = Setup::new(seed, Speed::new(1));
             for &tile in &held_around_the_start[..held] {
                 world.create_entity(Species::Character.parameters(), tile, Controller::Player);
@@ -834,7 +903,7 @@ fn the_stranger_takes_the_tile_of_the_death_when_it_is_the_nearest_free_one() {
     // The first character holds the start tile. The victim stands east of
     // it, the first tile one move away in row order, and is struck from
     // the east.
-    let (mut world, victim, striker) = on_four_hits(|seed| {
+    let (mut world, victim, striker) = on_lethal_hits(|seed| {
         let mut world = Setup::new(seed, Speed::new(1));
         let victim = world.create_entity(
             Species::Character.parameters(),
@@ -863,7 +932,7 @@ fn the_stranger_arrives_on_the_start_tile_after_the_first_character_walked_away(
     // From (3, 1), the first free tile one move away in row order would be
     // (2, 1).
     let away = at(3, 1);
-    let (mut world, victim, striker) = on_four_hits(|seed| {
+    let (mut world, victim, striker) = on_lethal_hits(|seed| {
         let mut world = Setup::new(seed, Speed::new(1));
         let victim = world.create_entity(
             Species::Character.parameters(),
@@ -928,7 +997,7 @@ fn the_stranger_takes_the_tile_fewest_moves_away_not_the_nearest_in_a_straight_l
         at(4, 5),
         at(4, 6),
     ];
-    let (mut world, victim, striker) = on_four_hits(|seed| {
+    let (mut world, victim, striker) = on_lethal_hits(|seed| {
         let mut world = Setup::new(seed, Speed::new(1));
         for tile in within_five_moves {
             world.create_entity(Species::Character.parameters(), tile, Controller::Player);
@@ -958,7 +1027,7 @@ fn the_stranger_takes_the_tile_fewest_moves_away_not_the_nearest_in_a_straight_l
 
 #[test]
 fn a_stranger_dies_in_turn_and_a_second_stranger_arrives() {
-    let seed = seed_of_hits(duel(0).striker, 4);
+    let seed = seed_of_hits(duel(0).striker);
     let run = || {
         let Duel {
             mut world,
@@ -979,26 +1048,32 @@ fn a_stranger_dies_in_turn_and_a_second_stranger_arrives() {
     // by its death, the waits of the striker through the ellipsis, then the
     // arrival of its own stranger, 10 000 after the death.
     let second = stranger_after(&world, first);
+    // B25: the strikes that kill a stranger come after the three the seed
+    // pins, so their location is free: the lethal hit is the last one the
+    // striker landed on the stranger, whatever part it named.
     let lethal = world
         .perceived_changes()
         .iter()
-        .rposition(|change| change.kind == ChangeKind::Act(Outcome::Hit(first)))
+        .rposition(|change| {
+            change.entity == striker
+                && matches!(
+                    change.kind,
+                    ChangeKind::Act(Outcome::Hit { target, .. }) if target == first
+                )
+        })
         .expect("the striker hit the stranger");
     let time = world.perceived_changes()[lethal].time.units();
     let waited = ChangeKind::Act(Outcome::Waited);
-    let expected: Vec<PerceivedChange> = [
-        change(time, striker, ChangeKind::Act(Outcome::Hit(first))),
-        change(time, first, ChangeKind::Death),
-    ]
-    .into_iter()
-    .chain(
-        (time + 100..time + 10_000)
-            .step_by(50)
-            .map(|at| change(at, striker, waited)),
-    )
-    .chain([change(time + 10_000, second, ChangeKind::Arrival(START))])
-    .collect();
-    assert_eq!(world.perceived_changes()[lethal..], expected);
+    let expected: Vec<PerceivedChange> = [change(time, first, ChangeKind::Death)]
+        .into_iter()
+        .chain(
+            (time + 100..time + 10_000)
+                .step_by(50)
+                .map(|at| change(at, striker, waited)),
+        )
+        .chain([change(time + 10_000, second, ChangeKind::Arrival(START))])
+        .collect();
+    assert_eq!(world.perceived_changes()[lethal + 1..], expected);
     assert!(lethal >= seen);
     assert_eq!(deaths(&world), [victim, first]);
 

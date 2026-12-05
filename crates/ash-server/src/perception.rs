@@ -5,24 +5,29 @@
 use ash_core::entity::EntityId;
 use ash_core::time::Time;
 use ash_protocol::message::{
-    ChangeKind, Condition, Died, Disposition, Offer, Outcome, PerceivedChange, PerceivedCorpse,
-    PerceivedEntity, PerceivedHealth, ServerMessage, Snapshot,
+    BodyPlan, Carried, ChangeKind, Condition, Died, Disposition, Function, Offer, Outcome,
+    OwnHealth, Part, PartPoints, PartSigns, PartState, PerceivedBody, PerceivedChange,
+    PerceivedCorpse, PerceivedEntity, PerceivedHealth, SensedHealth, ServerMessage, Snapshot,
 };
+use ash_sim::body::PartState as SimPartState;
+use ash_sim::body::function::Function as SimFunction;
+use ash_sim::body::plan::{BodyPlan as SimPlan, Part as SimPart};
 use ash_sim::combat::Condition as SimCondition;
 use ash_sim::death::Died as SimDied;
 use ash_sim::perception::Disposition as SimDisposition;
 use ash_sim::perception::{
-    ChangeKind as SimKind, Outcome as SimOutcome, PerceivedChange as SimChange,
-    PerceivedHealth as SimHealth, Turn,
+    ChangeKind as SimKind, Outcome as SimOutcome, OwnHealth as SimOwnHealth,
+    PerceivedChange as SimChange, PerceivedHealth as SimHealth, SensedHealth as SimSensedHealth,
+    Turn,
 };
 use ash_sim::world::{ChangeCount, World};
 
 use crate::action;
 
-/// R16: what `character` perceives, as a protocol message. Hit points for
-/// `character` alone (A9): every other entity shows a condition (A10). Every
-/// corpse shows what died, and the dead entity when `character` recognizes
-/// it (D4).
+/// R16: what `character` perceives, as a protocol message. The numbers of a
+/// body for `character` alone (B33): every other entity shows the signs of
+/// B34 and B35. Every corpse shows what died, and the dead entity when
+/// `character` recognizes it (D4).
 pub fn snapshot(world: &World, character: EntityId) -> ServerMessage {
     let snapshot = world.snapshot(character);
     ServerMessage::Snapshot(Snapshot {
@@ -73,7 +78,7 @@ fn turn_to_wire(time: Time, character: EntityId, turn: Turn) -> ServerMessage {
             .collect(),
         healing_time: turn.healing_time,
         waiting_time: turn.waiting_time,
-        time_to_full_hit_points: turn.time_to_full_hit_points,
+        time_to_a_whole_body: turn.time_to_a_whole_body,
     }
 }
 
@@ -128,7 +133,11 @@ fn change_to_wire(change: SimChange) -> PerceivedChange {
                 ChangeKind::Disposition(disposition_to_wire(disposition))
             }
             SimKind::Arrival(position) => ChangeKind::Arrival(position),
-            SimKind::HitPoints { current, max } => ChangeKind::HitPoints { current, max },
+            SimKind::Health(own) => ChangeKind::Health(own_to_wire(own)),
+            SimKind::PartState { part, state } => ChangeKind::PartState {
+                part: part_to_wire(part),
+                state: part_state_to_wire(state),
+            },
         },
     }
 }
@@ -138,7 +147,10 @@ fn outcome_to_wire(outcome: SimOutcome) -> Outcome {
         SimOutcome::Stepped(direction) => Outcome::Stepped(direction),
         SimOutcome::Waited => Outcome::Waited,
         SimOutcome::Bumped(target) => Outcome::Bumped(target),
-        SimOutcome::Hit(target) => Outcome::Hit(target),
+        SimOutcome::Hit { target, part } => Outcome::Hit {
+            target,
+            part: part_to_wire(part),
+        },
         SimOutcome::Missed(target) => Outcome::Missed(target),
         SimOutcome::Warned(target) => Outcome::Warned(target),
     }
@@ -146,9 +158,108 @@ fn outcome_to_wire(outcome: SimOutcome) -> Outcome {
 
 fn health_to_wire(health: SimHealth) -> PerceivedHealth {
     match health {
-        SimHealth::HitPoints { current, max } => PerceivedHealth::HitPoints { current, max },
-        SimHealth::Condition(condition) => PerceivedHealth::Condition(condition_to_wire(condition)),
+        SimHealth::Own(own) => PerceivedHealth::Own(own_to_wire(own)),
+        SimHealth::Sensed(sensed) => PerceivedHealth::Sensed(sensed_to_wire(sensed)),
     }
+}
+
+/// B33: the numbers of a character's own body, part by part of its plan.
+fn own_to_wire(own: SimOwnHealth) -> OwnHealth {
+    OwnHealth {
+        body: PerceivedBody::of_plan(plan_to_wire(own.body.plan()), |part| {
+            match own.body.part(part_from_wire(part)) {
+                Some(points) => PartPoints {
+                    current: points.current,
+                    max: points.max,
+                },
+                None => ash_core::invariant!("the plans disagree on {part:?}"),
+            }
+        }),
+        blood: own.blood.current,
+        blood_max: own.blood.max,
+    }
+}
+
+/// B34, B35: the signs another body shows, part by part of its plan.
+fn sensed_to_wire(sensed: SimSensedHealth) -> SensedHealth {
+    SensedHealth {
+        body: PerceivedBody::of_plan(plan_to_wire(sensed.body.plan()), |part| {
+            match sensed.body.part(part_from_wire(part)) {
+                Some(signs) => PartSigns {
+                    state: part_state_to_wire(signs.state),
+                    carries: carried_to_wire(signs.carries),
+                },
+                None => ash_core::invariant!("the plans disagree on {part:?}"),
+            }
+        }),
+        condition: condition_to_wire(sensed.condition),
+    }
+}
+
+fn plan_to_wire(plan: SimPlan) -> BodyPlan {
+    match plan {
+        SimPlan::Biped => BodyPlan::Biped,
+        SimPlan::Quadruped => BodyPlan::Quadruped,
+    }
+}
+
+fn part_to_wire(part: SimPart) -> Part {
+    match part {
+        SimPart::Head => Part::Head,
+        SimPart::Eyes => Part::Eyes,
+        SimPart::Torso => Part::Torso,
+        SimPart::RightArm => Part::RightArm,
+        SimPart::LeftArm => Part::LeftArm,
+        SimPart::RightLeg => Part::RightLeg,
+        SimPart::LeftLeg => Part::LeftLeg,
+        SimPart::Jaws => Part::Jaws,
+        SimPart::FrontRightLeg => Part::FrontRightLeg,
+        SimPart::FrontLeftLeg => Part::FrontLeftLeg,
+        SimPart::RearRightLeg => Part::RearRightLeg,
+        SimPart::RearLeftLeg => Part::RearLeftLeg,
+    }
+}
+
+fn part_from_wire(part: Part) -> SimPart {
+    match part {
+        Part::Head => SimPart::Head,
+        Part::Eyes => SimPart::Eyes,
+        Part::Torso => SimPart::Torso,
+        Part::RightArm => SimPart::RightArm,
+        Part::LeftArm => SimPart::LeftArm,
+        Part::RightLeg => SimPart::RightLeg,
+        Part::LeftLeg => SimPart::LeftLeg,
+        Part::Jaws => SimPart::Jaws,
+        Part::FrontRightLeg => SimPart::FrontRightLeg,
+        Part::FrontLeftLeg => SimPart::FrontLeftLeg,
+        Part::RearRightLeg => SimPart::RearRightLeg,
+        Part::RearLeftLeg => SimPart::RearLeftLeg,
+    }
+}
+
+fn part_state_to_wire(state: SimPartState) -> PartState {
+    match state {
+        SimPartState::Unhurt => PartState::Unhurt,
+        SimPartState::Hurt => PartState::Hurt,
+        SimPartState::OutOfUse => PartState::OutOfUse,
+    }
+}
+
+/// B34: the functions a part carries, in the order of B3. The two sets index
+/// their slots the same way, and this translation holds them to it.
+fn carried_to_wire(carried: ash_sim::body::function::Carried) -> Carried {
+    let mut held = [false; ash_protocol::message::FUNCTIONS];
+    for (slot, function) in Function::ALL.into_iter().enumerate() {
+        held[slot] = carried.holds(match function {
+            Function::Live => SimFunction::Live,
+            Function::Walk => SimFunction::Walk,
+            Function::Strike => SimFunction::Strike,
+            Function::See => SimFunction::See,
+            Function::Think => SimFunction::Think,
+            Function::Retain => SimFunction::Retain,
+        });
+    }
+    Carried::of(held)
 }
 
 fn condition_to_wire(condition: SimCondition) -> Condition {

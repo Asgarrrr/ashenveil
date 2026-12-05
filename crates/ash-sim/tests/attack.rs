@@ -85,7 +85,7 @@ fn fight(seed: u64) -> (World, EntityId, EntityId) {
         let outcomes = attacks(&world);
         let hit = outcomes
             .iter()
-            .any(|outcome| matches!(outcome, Outcome::Hit(_)));
+            .any(|outcome| matches!(outcome, Outcome::Hit { .. }));
         let missed = outcomes
             .iter()
             .any(|outcome| matches!(outcome, Outcome::Missed(_)));
@@ -208,7 +208,7 @@ fn explicit_attacks_on_the_creature_are_perceived_hits_and_misses() {
     assert_eq!(outcomes.len(), attacks, "{outcomes:?}");
     for outcome in outcomes {
         assert!(
-            matches!(outcome, Outcome::Hit(target) | Outcome::Missed(target) if target == creature),
+            matches!(outcome, Outcome::Hit { target, .. } | Outcome::Missed(target) if target == creature),
             "{outcome:?}"
         );
     }

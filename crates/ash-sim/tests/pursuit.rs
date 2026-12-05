@@ -60,6 +60,33 @@ fn moves_in_the_open(from: TilePosition, to: TilePosition) -> u32 {
     from.x.abs_diff(to.x).max(from.y.abs_diff(to.y))
 }
 
+/// `changes` without the two a hit makes to a body that `ANY_SEEDS` leaves
+/// open: the numbers, which no test builds and which reach the struck
+/// character alone (B33, R18), and the state of the part, which depends on
+/// the location its draw named (B36). The condition stays: a whole body
+/// shows one condition whatever the part (B35).
+fn without_the_body(changes: &[PerceivedChange]) -> Vec<PerceivedChange> {
+    changes
+        .iter()
+        .filter(|change| {
+            !matches!(
+                change.kind,
+                ChangeKind::Health(_) | ChangeKind::PartState { .. }
+            )
+        })
+        .copied()
+        .collect()
+}
+
+/// B33: the time of each change of numbers of `entity` in `changes`.
+fn times_of_the_numbers(changes: &[PerceivedChange], entity: EntityId) -> Vec<u64> {
+    changes
+        .iter()
+        .filter(|change| change.entity == entity && matches!(change.kind, ChangeKind::Health(_)))
+        .map(|change| change.time.units())
+        .collect()
+}
+
 /// The changes of disposition `character` perceived, in order.
 fn dispositions_perceived(world: &World, character: EntityId) -> Vec<PerceivedChange> {
     world
@@ -270,15 +297,11 @@ fn adjacent_it_attacks_and_a_character_that_flees_in_a_straight_line_at_speed_1_
             1,
             "seed {seed}"
         );
-        let hit_points = |changes: &[PerceivedChange]| {
-            changes
-                .iter()
-                .filter(|change| matches!(change.kind, ChangeKind::HitPoints { .. }))
-                .count()
-        };
+        // B33: the flight took no further hit, so the character perceived no
+        // further change of its numbers.
         assert_eq!(
-            hit_points(&perceived_by(&world, character)),
-            hit_points(&struck),
+            times_of_the_numbers(&perceived_by(&world, character), character),
+            times_of_the_numbers(&struck, character),
             "seed {seed}"
         );
     }
@@ -365,7 +388,7 @@ fn a_struck_neutral_creature_turns_hostile_and_strikes_at_its_next_turn_and_warn
         // the watcher waits and the creature acts at 100. A warn at 100 lets
         // it act again at 125, which the claim does not read.
         assert_eq!(world.submit(Action::Wait), Ok(()));
-        let seen = perceived_by(&world, character).len();
+        let seen = without_the_body(&perceived_by(&world, character)).len();
         assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
         assert_eq!(world.submit(Action::Wait), Ok(()));
         assert_eq!(world.awaited(), character);
@@ -379,16 +402,7 @@ fn a_struck_neutral_creature_turns_hostile_and_strikes_at_its_next_turn_and_warn
         assert!(attacks(own, creature), "seed {seed}: {own:?}");
         assert!(attacks(first, character), "seed {seed}: {first:?}");
         assert!(attacks(second, character), "seed {seed}: {second:?}");
-        let hit = |outcome| matches!(outcome, Outcome::Hit(_));
-        let mut hit_points = 10;
-        let mut lost = |outcome| {
-            hit(outcome).then(|| {
-                hit_points -= 3;
-                hit_points
-            })
-        };
-        let after_first = lost(first);
-        let after_second = lost(second);
+        let hit = |outcome| matches!(outcome, Outcome::Hit { .. });
 
         // C7: no change at the attack. C6: the change comes at the
         // creature's next turn, right before its strike. C32: it turns
@@ -403,12 +417,8 @@ fn a_struck_neutral_creature_turns_hostile_and_strikes_at_its_next_turn_and_warn
         }
         expected.push(turned(0, creature, character, Disposition::Hostile));
         expected.push(change(0, creature, ChangeKind::Act(first)));
-        let own_hit_points =
-            |time, current| change(time, character, ChangeKind::HitPoints { current, max: 10 });
-        expected.extend(after_first.map(|current| own_hit_points(0, current)));
         expected.push(change(50, watcher, ChangeKind::Act(Outcome::Waited)));
         expected.push(change(50, creature, ChangeKind::Act(second)));
-        expected.extend(after_second.map(|current| own_hit_points(50, current)));
         expected.extend([
             change(
                 100,
@@ -419,10 +429,22 @@ fn a_struck_neutral_creature_turns_hostile_and_strikes_at_its_next_turn_and_warn
             turned(100, creature, character, Disposition::Warning),
             change(100, creature, ChangeKind::Act(warn)),
         ]);
-        let changes = perceived_by(&world, character);
+        let perceived = perceived_by(&world, character);
+        let changes = without_the_body(&perceived);
         assert_eq!(
             changes[seen..changes.len().min(seen + expected.len())],
             expected,
+            "seed {seed}"
+        );
+        // B33: each hit of the creature gave the character the numbers of its
+        // body, at the time of that hit.
+        assert_eq!(
+            times_of_the_numbers(&perceived, character),
+            [(0, first), (50, second)]
+                .into_iter()
+                .filter(|&(_, outcome)| hit(outcome))
+                .map(|(time, _)| time)
+                .collect::<Vec<_>>(),
             "seed {seed}"
         );
         // Spec 0005, S6: each of its later turns warns: none roams or steps.
@@ -731,14 +753,14 @@ fn a_struck_neutral_creature_shows_no_change_between_the_attack_and_its_next_tur
         let creature = world.create_entity(neutral, at(4, 1), Controller::Simulation);
         let mut world = world.start();
         assert_eq!(world.submit(Action::Wait), Ok(()));
-        let seen = perceived_by(&world, striker).len();
+        let seen = without_the_body(&perceived_by(&world, striker)).len();
 
         assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
 
         assert_eq!(world.awaited(), second, "seed {seed}");
         let own = outcomes_of(&world, striker)[0];
         let mut expected = vec![change(0, striker, ChangeKind::Act(own))];
-        if matches!(own, Outcome::Hit(_)) {
+        if matches!(own, Outcome::Hit { .. }) {
             expected.push(change(
                 0,
                 creature,
@@ -746,7 +768,7 @@ fn a_struck_neutral_creature_shows_no_change_between_the_attack_and_its_next_tur
             ));
         }
         assert_eq!(
-            perceived_by(&world, striker)[seen..],
+            without_the_body(&perceived_by(&world, striker))[seen..],
             expected,
             "seed {seed}"
         );
@@ -811,24 +833,28 @@ fn when_its_target_leaves_as_another_character_comes_next_to_it_it_turns_neutral
             turned(100, creature, other, Disposition::Hostile),
             change(100, creature, ChangeKind::Act(strike)),
         ];
-        if matches!(strike, Outcome::Hit(_)) {
-            expected.extend([
-                change(
-                    100,
-                    other,
-                    ChangeKind::HitPoints {
-                        current: 7,
-                        max: 10,
-                    },
-                ),
-                change(
-                    100,
-                    other,
-                    ChangeKind::Condition(ash_sim::combat::Condition::Wounded),
-                ),
-            ]);
+        if matches!(strike, Outcome::Hit { .. }) {
+            expected.push(change(
+                100,
+                other,
+                ChangeKind::Condition(ash_sim::combat::Condition::Wounded),
+            ));
         }
-        assert_eq!(world.perceived_changes()[seen..], expected, "seed {seed}");
+        assert_eq!(
+            without_the_body(&world.perceived_changes()[seen..]),
+            expected,
+            "seed {seed}"
+        );
+        // B33: the hit gave the struck character the numbers of its body.
+        assert_eq!(
+            times_of_the_numbers(&world.perceived_changes()[seen..], other),
+            if matches!(strike, Outcome::Hit { .. }) {
+                vec![100]
+            } else {
+                Vec::new()
+            },
+            "seed {seed}"
+        );
         assert_eq!(
             dispositions_perceived(&world, striker),
             [

@@ -14,15 +14,22 @@ use ash_core::entity::EntityId;
 use ash_core::tile::Direction;
 use ash_core::time::Time;
 use ash_protocol::message::{
-    Action, ChangeKind, ClientMessage, Outcome, PerceivedChange, ResumeToken, ServerMessage,
+    Action, ChangeKind, ClientMessage, Outcome, Part, PerceivedChange, ResumeToken, ServerMessage,
 };
+use ash_sim::body::plan::{BodyPlan, Part as SimPart};
 
 use connection::{Socket, send};
+use location::lands_on;
 use reply_or_refusal::reply;
 use struck::start_struck_server;
 
+#[path = "websocket/body.rs"]
+#[expect(dead_code, reason = "the test pins one hurt part: only `with`")]
+mod body;
 #[path = "websocket/connection.rs"]
 mod connection;
+#[path = "websocket/location.rs"]
+mod location;
 #[path = "websocket/message.rs"]
 mod message;
 #[path = "websocket/reply_or_refusal.rs"]
@@ -38,9 +45,15 @@ mod token;
 const SECOND: EntityId = EntityId::new(1);
 
 /// The token of a world where the first strike of the second character
-/// hits (A6).
+/// hits (A6) and lands on the torso of the client's character (B25), so
+/// the points the test pins are literal. A strike hits at 0.7 and a torso
+/// weighs 7 of the 20 weights of a biped, so a token serves at about one
+/// in four.
 fn token() -> ResumeToken {
-    token::token_where(|seed| strike::strikes(seed, SECOND, 0))
+    token::token_where(|seed| {
+        strike::strikes(seed, SECOND, 0)
+            && lands_on(seed, SECOND, 0, BodyPlan::Biped) == SimPart::Torso
+    })
 }
 
 fn start_server() -> SocketAddr {
@@ -54,7 +67,7 @@ fn connect(address: SocketAddr, received: usize) -> Socket {
 
 /// A reply split into its perceived changes and the turn that ends it: its
 /// time, its entity, then its healing time, its waiting time and its time
-/// to full hit points.
+/// to a whole body.
 fn split(messages: &[ServerMessage]) -> (Vec<PerceivedChange>, (Time, EntityId, [u64; 3])) {
     let Some((
         ServerMessage::Awaited {
@@ -62,7 +75,7 @@ fn split(messages: &[ServerMessage]) -> (Vec<PerceivedChange>, (Time, EntityId, 
             entity,
             healing_time,
             waiting_time,
-            time_to_full_hit_points,
+            time_to_a_whole_body,
             ..
         },
         rest,
@@ -77,7 +90,7 @@ fn split(messages: &[ServerMessage]) -> (Vec<PerceivedChange>, (Time, EntityId, 
             other => panic!("expected a perceived change, got {other:?}"),
         })
         .collect();
-    let numbers = [*healing_time, *waiting_time, *time_to_full_hit_points];
+    let numbers = [*healing_time, *waiting_time, *time_to_a_whole_body];
     (changes, (*time, *entity, numbers))
 }
 
@@ -92,7 +105,7 @@ struct Session {
 
 impl Session {
     /// A first connection: its greeting is the snapshot of the client's
-    /// character, then its turn at full hit points.
+    /// character, then its turn with a whole body.
     fn open() -> Self {
         let address = start_server();
         let mut socket = connect(address, 0);
@@ -101,8 +114,8 @@ impl Session {
             panic!("expected a snapshot and a turn, got {greeting:?}");
         };
         let (_, (time, character, numbers)) = split(std::slice::from_ref(turn));
-        // H2, H5: the healing time of a character, at full hit points.
-        assert_eq!((time, numbers), (Time::ZERO, [1000, 0, 0]));
+        // H2, H5, B38: the healing time of a character, whose body is whole.
+        assert_eq!((time, numbers), (Time::ZERO, [200, 0, 0]));
         Self {
             address,
             socket,
@@ -135,29 +148,30 @@ fn waited(time: u64, entity: EntityId) -> PerceivedChange {
 }
 
 #[test]
-fn a_struck_client_heals_on_its_20th_wait_and_each_turn_carries_its_healing_numbers() {
+fn a_struck_client_heals_on_its_4th_wait_and_each_turn_carries_its_healing_numbers() {
     let mut session = Session::open();
     let character = session.character;
 
-    // The client waits at full hit points; the second character strikes it
-    // to 7 of 10 at the same time (A6, A9). 3 hit points lack, at 1000 each.
+    // The client waits with a whole body; the second character strikes its
+    // torso to 5 of 8 at the same time (A6, B6, B8, B33). 3 points lack, at
+    // 200 each (B38, B41).
     let (changes, turn) = session.command(Action::Wait);
     assert_eq!(
         changes,
         [
             waited(0, character),
-            change(0, SECOND, ChangeKind::Act(Outcome::Hit(character))),
             change(
                 0,
-                character,
-                ChangeKind::HitPoints {
-                    current: 7,
-                    max: 10
-                }
+                SECOND,
+                ChangeKind::Act(Outcome::Hit {
+                    target: character,
+                    part: Part::Torso,
+                })
             ),
+            change(0, character, ChangeKind::Health(body::with(Part::Torso, 5))),
         ]
     );
-    assert_eq!(turn, (Time::new(50), character, [1000, 0, 3000]));
+    assert_eq!(turn, (Time::new(50), character, [200, 0, 600]));
 
     // H1: the client steps off the start tile. The move adds no waiting
     // time, and the second character has nothing left to strike: it waits.
@@ -173,11 +187,11 @@ fn a_struck_client_heals_on_its_20th_wait_and_each_turn_carries_its_healing_numb
             waited(100, SECOND),
         ]
     );
-    assert_eq!(turn, (Time::new(150), character, [1000, 0, 3000]));
+    assert_eq!(turn, (Time::new(150), character, [200, 0, 600]));
 
     // H3, H4: each wait adds 50 to the waiting time, and each turn carries
     // it. The client's wait comes first at each time: it became due first.
-    for wait in 1..20 {
+    for wait in 1..4 {
         let time = 100 + 50 * wait;
         let (changes, turn) = session.command(Action::Wait);
         assert_eq!(
@@ -191,11 +205,11 @@ fn a_struck_client_heals_on_its_20th_wait_and_each_turn_carries_its_healing_numb
             (
                 Time::new(time + 50),
                 character,
-                [1000, waiting, 3000 - waiting]
+                [200, waiting, 600 - waiting]
             ),
             "wait {wait}"
         );
-        if wait == 10 {
+        if wait == 2 {
             // A greeting ends with the turn as it is now: the numbers so
             // far, and no change the client holds.
             session.socket = connect(session.address, session.received);
@@ -205,29 +219,27 @@ fn a_struck_client_heals_on_its_20th_wait_and_each_turn_carries_its_healing_numb
             };
             assert_eq!(
                 split(std::slice::from_ref(turn)).1,
-                (Time::new(650), character, [1000, 500, 2500])
+                (Time::new(250), character, [200, 100, 500])
             );
         }
     }
 
-    // H4, H6, A9: the 20th wait brings the waiting time to 1000. Its reply
-    // holds the wait, then 8 of 10, at its time. The next turn carries a
-    // waiting time of zero, and 2 hit points to regain.
+    // H4, H6, B33, B39: the 4th wait brings the waiting time to 200. Its
+    // reply holds the wait, then the torso at 6 of 8, the only part that
+    // misses a point, at its time. The next turn carries a waiting time of
+    // zero, and 2 points to regain.
     let (changes, turn) = session.command(Action::Wait);
     assert_eq!(
         changes,
         [
-            waited(1100, character),
+            waited(300, character),
             change(
-                1100,
+                300,
                 character,
-                ChangeKind::HitPoints {
-                    current: 8,
-                    max: 10
-                }
+                ChangeKind::Health(body::with(Part::Torso, 6))
             ),
-            waited(1100, SECOND),
+            waited(300, SECOND),
         ]
     );
-    assert_eq!(turn, (Time::new(1150), character, [1000, 0, 2000]));
+    assert_eq!(turn, (Time::new(350), character, [200, 0, 400]));
 }

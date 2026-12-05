@@ -14,8 +14,10 @@ use ash_core::tile::Direction;
 use ash_core::time::Time;
 use ash_protocol::message::{
     Action, ChangeKind as WireKind, ClientMessage, Died, Offer, Outcome as WireOutcome,
-    PerceivedCorpse, PerceivedEntity, ResumeToken, ServerMessage, Snapshot,
+    Part as WirePart, PerceivedChange as WireChange, PerceivedCorpse, PerceivedEntity, ResumeToken,
+    ServerMessage, Snapshot,
 };
+use ash_sim::body::plan::Part;
 use ash_sim::death::Died as SimDied;
 use ash_sim::perception::{ChangeKind, Outcome, PerceivedChange};
 use ash_sim::world::World;
@@ -29,6 +31,9 @@ use server::start_server;
 mod action;
 #[path = "websocket/approach.rs"]
 mod approach;
+#[path = "websocket/body.rs"]
+#[expect(dead_code, reason = "the test pins one hurt part: only `with`")]
+mod body;
 #[path = "websocket/change.rs"]
 mod change;
 #[path = "websocket/chase.rs"]
@@ -74,8 +79,9 @@ struct Play {
 }
 
 /// The play of the test on the skeleton world of `seed`. `None` on a world
-/// where the character does not die, or where the stranger's turn is not
-/// the one the token asks for.
+/// where the character does not die, where the first hit on it lands
+/// anywhere but its torso, or where the stranger's turn is not the one the
+/// token asks for.
 fn play(seed: u64) -> Option<Play> {
     let mut world = World::skeleton(seed);
     let first = world.awaited();
@@ -109,20 +115,33 @@ fn play(seed: u64) -> Option<Play> {
                     }
                     _ => None,
                 })?;
-            return ordered.then_some(Play {
+            // B25: the first hit lands on the torso, so the numbers the
+            // test pins are literal.
+            let (first_hit, part) = first_hit?;
+            return (ordered && part == Part::Torso).then_some(Play {
                 commands,
-                first_hit: first_hit?,
+                first_hit,
                 step,
             });
         }
         let seen = world.perceived_changes_of(first).count();
         let action = approach::toward_the_hostile(&world, first, hostile);
         assert_eq!(world.submit(action::to_sim(action)), Ok(()), "{action:?}");
-        let hit = world.perceived_changes_of(first).skip(seen).any(|change| {
-            (change.entity, change.kind) == (hostile, ChangeKind::Act(Outcome::Hit(first)))
-        });
-        if hit && first_hit.is_none() {
-            first_hit = Some(commands.len());
+        let hit = world
+            .perceived_changes_of(first)
+            .skip(seen)
+            .find_map(|change| match change.kind {
+                ChangeKind::Act(Outcome::Hit { target, part })
+                    if (change.entity, target) == (hostile, first) =>
+                {
+                    Some(part)
+                }
+                _ => None,
+            });
+        if let Some(part) = hit
+            && first_hit.is_none()
+        {
+            first_hit = Some((commands.len(), part));
         }
         commands.push(action);
     }
@@ -261,19 +280,22 @@ impl Session {
                 .collect(),
             healing_time: turn.healing_time,
             waiting_time: turn.waiting_time,
-            time_to_full_hit_points: turn.time_to_full_hit_points,
+            time_to_a_whole_body: turn.time_to_a_whole_body,
         }
     }
 }
 
 #[test]
-fn a_reply_holds_a_hit_by_the_creature_then_the_hit_points_of_the_character() {
+fn a_reply_holds_a_hit_by_the_creature_then_the_numbers_of_the_body_of_the_character() {
     let (mut session, play) = Session::open(start_server());
     let (character, hostile) = (session.first, session.hostile);
+    // B36: a hit names the part its draw landed on; the play requires the
+    // torso for the first one.
     let is_hit = |message: &ServerMessage| {
         matches!(message, ServerMessage::Perceived(change)
             if change.entity == hostile
-                && change.kind == WireKind::Act(WireOutcome::Hit(character)))
+                && matches!(change.kind, WireKind::Act(WireOutcome::Hit { target, .. })
+                    if target == character))
     };
 
     let mut reply = Vec::new();
@@ -286,20 +308,18 @@ fn a_reply_holds_a_hit_by_the_creature_then_the_hit_points_of_the_character() {
     let hit = reply.iter().position(is_hit);
     assert!(hit.is_some(), "the creature did not hit the character");
     let hit = hit.expect("asserted above");
-    // A9, A11: right after the first hit, its 7 hit points of 10, at the
-    // time of the hit.
+    // A11, B6, B8, B33: right after the first hit, the numbers of its own
+    // body, at the time of the hit: its torso at 5 of 8, every other part
+    // whole.
     let ServerMessage::Perceived(hit_change) = reply[hit] else {
         unreachable!("the position matched a perceived change");
     };
     assert_eq!(
         reply[hit + 1],
-        perceived(PerceivedChange {
+        ServerMessage::Perceived(WireChange {
             time: hit_change.time,
             entity: character,
-            kind: ChangeKind::HitPoints {
-                current: 7,
-                max: 10
-            },
+            kind: WireKind::Health(body::with(WirePart::Torso, 5)),
         }),
         "{reply:?}"
     );
@@ -332,14 +352,19 @@ fn the_lethal_reply_holds_the_act_of_the_neutral_creature_before_the_turn_of_the
     let [.., hit, death, arrived, neutral_act, snapshot, turn] = &reply[..] else {
         panic!("{reply:?}");
     };
+    // B36: the lethal hit names the part its draw landed on, whichever it
+    // is: no play of this test pins the last one.
+    assert!(
+        matches!(hit, ServerMessage::Perceived(change)
+            if change.time == died
+                && change.entity == session.hostile
+                && matches!(change.kind, WireKind::Act(WireOutcome::Hit { target, .. })
+                    if target == character)),
+        "{hit:?}"
+    );
     assert_eq!(
-        [hit, death, arrived],
+        [death, arrived],
         [
-            &perceived(PerceivedChange {
-                time: died,
-                entity: session.hostile,
-                kind: ChangeKind::Act(Outcome::Hit(character)),
-            }),
             &perceived(PerceivedChange {
                 time: died,
                 entity: character,

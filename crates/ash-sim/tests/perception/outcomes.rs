@@ -17,7 +17,8 @@ pub fn outcomes_of(world: &World, entity: EntityId) -> Vec<Outcome> {
             | ChangeKind::Condition(_)
             | ChangeKind::Disposition { .. }
             | ChangeKind::Arrival(_)
-            | ChangeKind::HitPoints { .. } => None,
+            | ChangeKind::PartState { .. }
+            | ChangeKind::Health(_) => None,
         })
         .collect()
 }

@@ -5,8 +5,8 @@
 import { type PerceivedWorld, STEPS } from "./model.js";
 import type { PerceivedEntity } from "./protocol.js";
 
-/** Why no rest is open at a turn (H10). */
-type Closed = "full_hit_points" | "within_reach";
+/** Why no rest is open at a turn (H10, B41). */
+type Closed = "whole_body" | "within_reach";
 
 /** Why a rest stopped before a wait (H9). */
 export type Stop = Closed | "attacked" | "disposition";
@@ -19,19 +19,22 @@ export interface Rest {
 }
 
 /**
- * H10: at a turn of the awaited character, `"open"`, or why no rest is
- * open. `undefined` with no such turn: no wait offered (R14), or no hit
- * points of its own in the model. It reads the hit points the model holds,
+ * H10, B41: at a turn of the awaited character, `"open"`, or why no rest is
+ * open. `undefined` with no such turn: no wait offered (R14), or no body
+ * numbers of its own in the model. It reads the numbers the model holds,
  * never a rule of healing.
  */
 export function openness(world: PerceivedWorld): "open" | Closed | undefined {
   const perceived = world.controlled === undefined ? undefined : world.entities.get(world.controlled);
-  if (world.costOf({ kind: "wait" }) === undefined || perceived?.health.kind !== "hit_points") {
+  if (world.costOf({ kind: "wait" }) === undefined || perceived?.health.kind !== "own") {
     return undefined;
   }
   const { health } = perceived;
-  if (health.current >= health.max) {
-    return "full_hit_points";
+  // B38: a body is whole when its blood and every part are at their maximum.
+  const whole =
+    health.blood >= health.blood_max && health.parts.every(({ current, max }) => current >= max);
+  if (whole) {
+    return "whole_body";
   }
   return withinReach(world, perceived) ? "within_reach" : "open";
 }

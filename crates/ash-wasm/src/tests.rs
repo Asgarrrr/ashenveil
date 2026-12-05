@@ -1,6 +1,36 @@
-use ash_protocol::message::TilePosition;
+use ash_protocol::message::{PartSigns, PerceivedBody, TilePosition};
 
 use super::*;
+
+/// B6, B33: the bytes of a character's own biped body: the tag of its plan,
+/// the count of its parts, then its seven parts in plan order, each its own
+/// tag, its points — its tag plus one — and a maximum of 10; then its
+/// blood, 15 of 20. The points pin the plan order against the part tags.
+fn own_body_bytes() -> Vec<u8> {
+    let mut bytes = vec![0];
+    bytes.extend(7_u32.to_le_bytes());
+    for tag in 0..7_u8 {
+        bytes.push(tag);
+        bytes.extend(u32::from(tag + 1).to_le_bytes());
+        bytes.extend(10_u32.to_le_bytes());
+    }
+    bytes.extend(15_u32.to_le_bytes());
+    bytes.extend(20_u32.to_le_bytes());
+    bytes
+}
+
+/// The JSON `own_body_bytes` crosses as.
+const OWN_BODY_JSON: &str = concat!(
+    r#"{"kind":"own","plan":"biped","parts":["#,
+    r#"{"part":"head","current":1,"max":10},"#,
+    r#"{"part":"eyes","current":2,"max":10},"#,
+    r#"{"part":"torso","current":3,"max":10},"#,
+    r#"{"part":"right_arm","current":4,"max":10},"#,
+    r#"{"part":"left_arm","current":5,"max":10},"#,
+    r#"{"part":"right_leg","current":6,"max":10},"#,
+    r#"{"part":"left_leg","current":7,"max":10}"#,
+    r#"],"blood":15,"blood_max":20}"#,
+);
 
 #[test]
 fn each_direction_name_encodes_the_move_and_the_attack_it_names() {
@@ -76,7 +106,7 @@ fn the_web_client_steps_each_direction_by_the_same_offset() {
     assert_eq!(steps, expected);
 }
 
-/// A10: the web shows the condition a snapshot names for each entity.
+/// B35: the web shows the condition a snapshot names for each entity.
 #[test]
 fn the_snapshot_json_names_each_condition() {
     let names = [
@@ -101,7 +131,13 @@ fn the_snapshot_json_names_each_condition() {
                 entity: EntityId::new(7),
                 position: TilePosition { x: 0, y: 0, z: 0 },
                 disposition: None,
-                health: PerceivedHealth::Condition(condition),
+                health: PerceivedHealth::Sensed(SensedHealth {
+                    body: PerceivedBody::of_plan(BodyPlan::Quadruped, |_| PartSigns {
+                        state: PartState::Unhurt,
+                        carries: Carried::of([true, false, false, false, false, false]),
+                    }),
+                    condition,
+                }),
             })
             .collect(),
         ..empty
@@ -153,8 +189,8 @@ fn an_awaited_message_crosses_as_its_json() {
         &100_u64.to_le_bytes(),
         &[2, 6],
         &100_u64.to_le_bytes(),
-        // H7, H10: a healing time of 1000, a waiting time of 50, and
-        // 2950 to full hit points.
+        // H7, H10, B41: a healing time of 1000, a waiting time of 50, and
+        // 2950 to a whole body.
         &1000_u64.to_le_bytes(),
         &50_u64.to_le_bytes(),
         &2950_u64.to_le_bytes(),
@@ -166,7 +202,7 @@ fn an_awaited_message_crosses_as_its_json() {
             r#"{"action":{"kind":"wait"},"cost":50},"#,
             r#"{"action":{"kind":"move","direction":"northeast"},"cost":100},"#,
             r#"{"action":{"kind":"attack","direction":"west"},"cost":100}],"#,
-            r#""healing_time":1000,"waiting_time":50,"time_to_full_hit_points":2950}"#,
+            r#""healing_time":1000,"waiting_time":50,"time_to_a_whole_body":2950}"#,
         )
     );
 }
@@ -182,8 +218,9 @@ fn each_perceived_change_crosses_as_its_json() {
     );
     let tile = [3_u32, 4, 1].map(u32::to_le_bytes).concat();
     // Tag 2 is a perceived change; its next tag is the kind of change.
-    let hit_points = [7_u32, 10].map(u32::to_le_bytes).concat();
-    let changes: [(&[&[u8]], &str); 13] = [
+    let own_body = own_body_bytes();
+    let health = format!(r#"{{"kind":"health","time":25,"entity":2,"health":{OWN_BODY_JSON}}}"#);
+    let changes: [(&[&[u8]], &str); 15] = [
         (
             &[&[2, 0], &time, &entity, &[0, 4]],
             r#"{"kind":"act","time":25,"entity":2,"outcome":{"kind":"stepped","direction":"south"}}"#,
@@ -197,8 +234,12 @@ fn each_perceived_change_crosses_as_its_json() {
             r#"{"kind":"act","time":25,"entity":2,"outcome":{"kind":"bumped","target":5}}"#,
         ),
         (
-            &[&[2, 0], &time, &entity, &[3], &other],
-            r#"{"kind":"act","time":25,"entity":2,"outcome":{"kind":"hit","target":5}}"#,
+            &[&[2, 0], &time, &entity, &[3], &other, &[2]],
+            r#"{"kind":"act","time":25,"entity":2,"outcome":{"kind":"hit","target":5,"part":"torso"}}"#,
+        ),
+        (
+            &[&[2, 0], &time, &entity, &[3], &other, &[11]],
+            r#"{"kind":"act","time":25,"entity":2,"outcome":{"kind":"hit","target":5,"part":"rear_left_leg"}}"#,
         ),
         (
             &[&[2, 0], &time, &entity, &[4], &other],
@@ -232,9 +273,10 @@ fn each_perceived_change_crosses_as_its_json() {
             &[&[2, 4], &time, &entity, &tile],
             r#"{"kind":"arrival","time":25,"entity":2,"position":{"x":3,"y":4,"z":1}}"#,
         ),
+        (&[&[2, 5], &time, &entity, &own_body], &health),
         (
-            &[&[2, 5], &time, &entity, &hit_points],
-            r#"{"kind":"hit_points","time":25,"entity":2,"current":7,"max":10}"#,
+            &[&[2, 6], &time, &entity, &[2, 1]],
+            r#"{"kind":"part_state","time":25,"entity":2,"part":"torso","state":"hurt"}"#,
         ),
     ];
     for (fields, change) in changes {

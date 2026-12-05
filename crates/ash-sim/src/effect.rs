@@ -8,7 +8,7 @@ use ash_core::tile::TilePosition;
 use ash_core::time::Time;
 
 use crate::belief::Belief;
-use crate::combat::Health;
+use crate::body::Body;
 use crate::controller::Controller;
 use crate::death::Corpse;
 use crate::intention::Intention;
@@ -35,13 +35,13 @@ pub(crate) enum Effect {
         entity: EntityId,
         position: TilePosition,
     },
-    /// A hit leaves `entity` these hit points (A6).
-    Damage { entity: EntityId, health: Health },
-    /// The wait of `entity` leaves it these hit points, often unchanged, and
-    /// this waiting time (H3 to H5).
+    /// A hit leaves `entity` this body (B7, B8).
+    Damage { entity: EntityId, body: Body },
+    /// The wait of `entity` leaves it this body, often unchanged, and this
+    /// waiting time (H3 to H5, B38, B39).
     Wait {
         entity: EntityId,
-        health: Health,
+        body: Body,
         waiting_time: u64,
     },
     /// `entity` leaves the world: it is no longer embodied (A8). Its id

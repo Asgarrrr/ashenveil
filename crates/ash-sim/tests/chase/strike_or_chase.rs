@@ -9,11 +9,20 @@ use ash_sim::world::World;
 use crate::chase::chase;
 
 /// The attack toward `target` once it stands next to the awaited character
-/// (A3); before that, `chase`.
+/// and that attack is offered (A3, R9); otherwise `chase`. A diagonal across
+/// a wall corner is adjacent and still refused (R11), so the offers decide,
+/// never the adjacency alone.
 pub fn strike_or_chase(world: &World, target: TilePosition) -> Action {
     let from = world.position(world.awaited());
+    let offered: Vec<Action> = world
+        .offers()
+        .into_iter()
+        .map(|offer| offer.action)
+        .collect();
     Direction::ALL
         .into_iter()
-        .find(|&direction| from.step(direction) == target)
-        .map_or_else(|| chase(world, target), Action::Attack)
+        .filter(|&direction| from.step(direction) == target)
+        .map(Action::Attack)
+        .find(|attack| offered.contains(attack))
+        .unwrap_or_else(|| chase(world, target))
 }

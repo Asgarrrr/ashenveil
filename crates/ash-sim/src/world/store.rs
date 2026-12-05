@@ -13,7 +13,6 @@ use ash_core::time::Time;
 use crate::belief::Belief;
 use crate::body::Body;
 use crate::body::plan::BodyPlan;
-use crate::combat::Health;
 use crate::controller::Controller;
 use crate::death::Corpse;
 use crate::intention::Intention;
@@ -32,11 +31,9 @@ pub(super) struct Entity {
     /// C2, F6: its own copy of the parameters of its species, set at the
     /// creation and never changed after it, its healing time included (H2).
     pub(super) parameters: Parameters,
-    /// A7: its hit points. The swap commit takes them (S2, amendment 1).
-    pub(super) health: Health,
     /// B2, B19: the current points of each part of its plan, and its blood.
     pub(super) body: Body,
-    /// H3, H4: the time units waited since the last hit point regained.
+    /// H3, H4: the time units waited since the last point regained.
     pub(super) waiting_time: u64,
     /// C11, F6: at most one memory of a harm per species, written by the
     /// attacks it receives (C39).
@@ -251,29 +248,15 @@ impl Store {
         &self.entity(entity).contacts
     }
 
-    /// The hit points of `entity` (A7). Only its own controller may learn
-    /// them (R18). The swap commit takes them (S2, amendment 1).
-    pub(crate) fn health(&self, entity: EntityId) -> Health {
-        self.entity(entity).health
-    }
-
     /// The body of `entity` (B2, B19): the points of each part of its plan
     /// and its blood. Only its own controller may learn the numbers (B33,
     /// R18); every other character reads the signs of B34.
-    #[expect(
-        dead_code,
-        reason = "the swap commit of S2 gives it its callers; this commit only adds it"
-    )]
     pub(crate) fn body(&self, entity: EntityId) -> Body {
         self.entity(entity).body
     }
 
     /// The body plan of `entity` (B1). Its species gives it, and no rule
     /// changes it (C2).
-    #[expect(
-        dead_code,
-        reason = "the swap commit of S2 gives it its callers; this commit only adds it"
-    )]
     pub(crate) fn body_plan(&self, entity: EntityId) -> BodyPlan {
         self.entity(entity).parameters.body_plan
     }

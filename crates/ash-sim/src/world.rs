@@ -9,7 +9,6 @@ use ash_core::time::Time;
 
 use crate::action::{self, Action, Offer, Refused};
 use crate::body::Body;
-use crate::combat::Health;
 use crate::controller::{self, Choice, Controller};
 use crate::death;
 use crate::effect::{Effect, Effects};
@@ -161,9 +160,9 @@ impl Setup {
     }
 
     /// Creates an entity at `position` with its own copy of `parameters`
-    /// and all its hit points and a whole body, due at time zero: after
-    /// every entity created before it (C2, R8). A position off the floor,
-    /// or already occupied, crashes through `invariant!`.
+    /// and a whole body, due at time zero: after every entity created
+    /// before it (C2, R8). A position off the floor, or already occupied,
+    /// crashes through `invariant!`.
     pub fn create_entity(
         &mut self,
         parameters: Parameters,
@@ -283,13 +282,16 @@ impl World {
 
     /// R16: the whole map, every entity it senses and every corpse as
     /// `character` perceives them, stamped with the clock. A character
-    /// senses every entity (C17). Hit points for `character`
-    /// alone (A9); a position, a disposition and a condition for the
-    /// others: no speed, cost, next turn or hit points (R18).
+    /// senses every entity (C17). The numbers of its body for `character`
+    /// alone (B33); a position, a disposition and the signs of a body for
+    /// the others: no speed, cost, next turn or number (R18, B34).
     pub fn snapshot(&self, character: EntityId) -> Snapshot {
         // Read first: a `character` that is not embodied crashes here (F3),
-        // instead of leaving a snapshot with no hit points.
-        let Health { current, max } = self.store().health(character);
+        // instead of leaving a snapshot with no body.
+        let own = perception::own_health(
+            self.store().body_plan(character),
+            self.store().body(character),
+        );
         let perception = Perception::of(self.store(), character);
         Snapshot {
             time: self.clock(),
@@ -302,9 +304,9 @@ impl World {
                     position: perception.position(entity),
                     disposition: perception.disposition(entity),
                     health: if entity == character {
-                        PerceivedHealth::HitPoints { current, max }
+                        PerceivedHealth::Own(own)
                     } else {
-                        PerceivedHealth::Condition(perception.condition(entity))
+                        PerceivedHealth::Sensed(perception.sensed_health(entity))
                     },
                 })
                 .collect(),
@@ -343,7 +345,7 @@ impl World {
             offers: self.offers(),
             healing_time: self.store().healing_time(character).get(),
             waiting_time: self.store().waiting_time(character),
-            time_to_full_hit_points: healing::time_to_full_hit_points(self.store(), character),
+            time_to_a_whole_body: healing::time_to_a_whole_body(self.store(), character),
         })
     }
 
@@ -591,14 +593,14 @@ impl World {
                 Effect::ScheduleArrival { dead, due } => {
                     self.store.scheduler.schedule(Entry::Arrival { dead }, due);
                 }
-                Effect::Damage { entity, health } => self.entity_mut(entity).health = health,
+                Effect::Damage { entity, body } => self.entity_mut(entity).body = body,
                 Effect::Wait {
                     entity,
-                    health,
+                    body,
                     waiting_time,
                 } => {
                     let waiting = self.entity_mut(entity);
-                    waiting.health = health;
+                    waiting.body = body;
                     waiting.waiting_time = waiting_time;
                 }
                 // C11: a new harm by a species sets the time again.
@@ -648,7 +650,6 @@ impl World {
                             position,
                             controller,
                             parameters,
-                            health: Health::full(parameters.hit_points),
                             body: Body::whole(parameters.body_plan, parameters.blood),
                             waiting_time: 0,
                             memories: Vec::new(),
@@ -674,7 +675,6 @@ impl World {
                             position,
                             controller: Controller::Player,
                             parameters,
-                            health: Health::full(parameters.hit_points),
                             body: Body::whole(parameters.body_plan, parameters.blood),
                             waiting_time: 0,
                             memories: Vec::new(),

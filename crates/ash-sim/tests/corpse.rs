@@ -17,6 +17,7 @@
 use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::{Direction, TilePosition};
 use ash_sim::action::Action;
+use ash_sim::body::plan::{BodyPlan, Part};
 use ash_sim::controller::Controller;
 use ash_sim::death::Died;
 use ash_sim::perception::{ChangeKind, Outcome, PerceivedChange, PerceivedCorpse};
@@ -27,6 +28,8 @@ use ash_sim::world::{Setup, World};
 mod chase;
 #[path = "perception/deaths.rs"]
 mod deaths;
+#[path = "draw/location.rs"]
+mod location;
 #[path = "draw/seed.rs"]
 mod seed;
 #[path = "perception/standing.rs"]
@@ -39,6 +42,7 @@ mod strike_or_chase;
 mod tile;
 
 use deaths::deaths;
+use location::lands_on;
 use seed::seed_where;
 use standing::standing;
 use strike::strikes;
@@ -47,6 +51,21 @@ use tile::at;
 
 /// Turns after which a fight that has not ended fails.
 const MOST_TURNS: usize = 2_000;
+
+/// B8, B13: the hits on the torso of a creature that kill it. A quadruped
+/// torso holds 6 points and a hit takes 3, and a body whose torso holds
+/// nothing is dead.
+const HITS: u64 = 2;
+
+/// Whether the first `HITS` strikes of `striker` all hit the torso of the
+/// quadruped it strikes: the location of a hit is drawn (B25), so a seed
+/// that leaves it free leaves the hits to a death free as well.
+fn kills_a_creature(seed: u64, striker: EntityId) -> bool {
+    (0..HITS).all(|index| {
+        strikes(seed, striker, index)
+            && lands_on(seed, striker, index, BodyPlan::Quadruped) == Part::Torso
+    })
+}
 
 /// The corpses `viewer` perceives, in the order of the snapshot.
 fn corpses(world: &World, viewer: EntityId) -> Vec<PerceivedCorpse> {
@@ -95,9 +114,10 @@ fn the_killed_hostile_creature_leaves_its_corpse_where_it_died_and_a_move_onto_i
             .map(|perceived| perceived.entity)
             .expect("the skeleton world holds a being hostile by nature")
     };
-    // A6: the first two strikes of the character hit and kill the creature.
-    // The first strike of the creature misses: of its at most four strikes
-    // before then, three hit at most, and leave the character alive.
+    // A6, B25: the first two strikes of the character hit the torso of the
+    // creature and kill it. B13, B37: three hits on one part of the
+    // character could kill it in turn, so every one of the at most four
+    // strikes the creature lands before then misses.
     let start = World::skeleton(0);
     let (character, hostile) = (start.awaited(), hostile_of(&start));
     // The character strikes the creature until it dies. The tile of the
@@ -131,9 +151,8 @@ fn the_killed_hostile_creature_leaves_its_corpse_where_it_died_and_a_move_onto_i
             })
     };
     let seed = seed_where(|seed| {
-        strikes(seed, character, 0)
-            && strikes(seed, character, 1)
-            && !strikes(seed, hostile, 0)
+        kills_a_creature(seed, character)
+            && (0..4).all(|index| !strikes(seed, hostile, index))
             && ends_beside_a_move(seed)
     });
     let world_at_start = World::skeleton(seed);
@@ -360,11 +379,12 @@ fn corners(seed: u64) -> Corners {
     }
 }
 
-/// A6: each striker kills its creature with its first two strikes. The
-/// first creature, a being hostile by nature, turns hostile at its first
-/// turn toward a character next to it (C25). It strikes three times before
-/// it dies and misses the first two, so it hits at most once, and no
-/// character it can reach dies of the second, provoked later.
+/// A6, B25: each striker kills its creature with its first two strikes,
+/// both on its torso. The first creature, a being hostile by nature, turns
+/// hostile at its first turn toward a character next to it (C25). It strikes
+/// three times before it dies and misses the first two, so it hits at most
+/// once, and B13 leaves no character dead of one hit; nor of the second
+/// creature, provoked later.
 fn corners_seed() -> u64 {
     let Corners {
         first_striker,
@@ -375,7 +395,7 @@ fn corners_seed() -> u64 {
     seed_where(|seed| {
         [first_striker, second_striker]
             .into_iter()
-            .all(|striker| strikes(seed, striker, 0) && strikes(seed, striker, 1))
+            .all(|striker| kills_a_creature(seed, striker))
             && !strikes(seed, first, 0)
             && !strikes(seed, first, 1)
     })

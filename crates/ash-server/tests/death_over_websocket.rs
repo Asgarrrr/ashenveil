@@ -125,10 +125,11 @@ fn change_names(change: &PerceivedChange, entity: EntityId) -> bool {
             | ChangeKind::Condition(_)
             | ChangeKind::Disposition(_)
             | ChangeKind::Arrival(_)
-            | ChangeKind::HitPoints { .. } => false,
+            | ChangeKind::Health(_)
+            | ChangeKind::PartState { .. } => false,
             ChangeKind::Act(
                 Outcome::Bumped(target)
-                | Outcome::Hit(target)
+                | Outcome::Hit { target, .. }
                 | Outcome::Missed(target)
                 | Outcome::Warned(target),
             ) => target == entity,
@@ -162,7 +163,7 @@ fn names(message: &ServerMessage, entity: EntityId) -> bool {
             // H7: its own healing numbers, never another entity's.
             healing_time: _,
             waiting_time: _,
-            time_to_full_hit_points: _,
+            time_to_a_whole_body: _,
         } => {
             // An offer names no entity: an action and its cost.
             for offer in offers {
@@ -255,14 +256,14 @@ fn the_client_perceives_the_death_and_never_the_dead_creature_again() {
     };
     let PerceivedChange { time, entity, .. } = received[died];
     assert_eq!(entity, hostile);
-    assert_eq!(
-        received[died - 1],
-        PerceivedChange {
-            time,
-            entity: character,
-            kind: ChangeKind::Act(Outcome::Hit(hostile)),
-        }
+    // B36: the lethal hit names the part its draw landed on, whichever it
+    // is: no play of this test pins it.
+    let lethal = received[died - 1];
+    assert!(
+        matches!(lethal.kind, ChangeKind::Act(Outcome::Hit { target, .. }) if target == hostile),
+        "{lethal:?}"
     );
+    assert_eq!((lethal.time, lethal.entity), (time, character));
 
     // A8: no later message shows the dead creature as an entity or as
     // acting: no turn, no change.

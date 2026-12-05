@@ -4,8 +4,10 @@
 //! built from any seed names the entities a predicate reads.
 
 /// The seeds a search tries. A predicate that too few of them accept fails
-/// the test by name instead of hanging it.
-const SEARCHED: u64 = 1_000;
+/// the test by name instead of hanging it. A hit draws its location as well
+/// as its outcome (B25, B46), so a predicate that pins both over several
+/// blows accepts one seed in a few thousand.
+const SEARCHED: u64 = 10_000;
 
 /// The first `N` seeds that `wanted` accepts, in order.
 #[track_caller]

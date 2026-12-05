@@ -14,6 +14,7 @@ use ash_core::draw::Purpose;
 use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::{Direction, TilePosition};
 use ash_sim::action::Action;
+use ash_sim::body::plan::{BodyPlan, Part};
 use ash_sim::controller::Controller;
 use ash_sim::perception::{ChangeKind, Disposition, Outcome, PerceivedChange};
 use ash_sim::regard::Regard;
@@ -26,6 +27,8 @@ use Direction::{East, South, West};
 mod attacks;
 #[path = "perception/change.rs"]
 mod change;
+#[path = "draw/location.rs"]
+mod location;
 #[path = "draw/seed.rs"]
 #[expect(dead_code, reason = "this test needs several seeds, never one")]
 mod seed;
@@ -36,6 +39,7 @@ mod tile;
 
 use attacks::attacks;
 use change::change;
+use location::lands_on;
 use seed::seeds_where;
 use strike::strikes;
 use tile::at;
@@ -223,6 +227,39 @@ fn struck_at_50(
     (world, [creature, a, b])
 }
 
+/// The acts of the creature that the two claims of the take await: its
+/// strike at `a` at zero, then one at `b` at 100, 200 and 300.
+const ACTS: usize = 4;
+
+/// B6, B8, B13: whether `b` of `struck_at_50` keeps the value of live
+/// through the strikes of `creature` at 100, 200 and 300. Two hits empty the
+/// head of a biped and three its torso, and no other of its parts carries
+/// live, so `b` acts again at 300 unless the hits gather on one of the two.
+fn the_striker_lives(seed: u64, creature: EntityId) -> bool {
+    let acts = u64::try_from(ACTS).expect("a count of acts");
+    // B25: the index of a hit location counts the hits of the attacker, not
+    // its attacks, and the first strike of the creature answers `a`.
+    let on_the_striker: Vec<Part> = (0..acts)
+        .filter(|&attack| strikes(seed, creature, attack))
+        .enumerate()
+        .filter(|&(_, attack)| attack > 0)
+        .map(|(hit, _)| {
+            let hit = u64::try_from(hit).expect("a count of hits");
+            lands_on(seed, creature, hit, BodyPlan::Biped)
+        })
+        .collect();
+    let landed = |part| on_the_striker.iter().filter(|&&on| on == part).count();
+    landed(Part::Head) < 2 && landed(Part::Torso) < 3
+}
+
+/// The seeds of the two claims that await `ACTS` acts: those where `b`
+/// stands next to the creature at the last of them. Ids do not depend on the
+/// seed, so any world names the creature a predicate reads.
+fn seeds_of_the_take<const N: usize>() -> [u64; N] {
+    let (_, creature, ..) = world_with(0, (hostile(), at(13, 6)), (1, at(14, 6)), (2, at(11, 6)));
+    seeds_where(|seed| the_striker_lives(seed, creature))
+}
+
 #[test]
 fn the_being_hostile_by_nature_attacks_the_character_that_struck_it_over_its_target() {
     // C27, C28: both stand 1 move away, in the critical zone; `b` struck
@@ -258,9 +295,13 @@ fn the_being_hostile_by_nature_attacks_the_character_that_struck_it_over_its_tar
 #[test]
 fn after_the_take_it_keeps_attacking_the_character_that_struck_it_when_neither_strikes() {
     // C28: at 200 and 300 `a` and `b` stand 1 move away and neither struck
-    // it since its last turn. The distance alone never takes the target.
-    for seed in ANY_SEEDS {
-        let (world, [creature, a, b]) = struck_at_50(seed, Action::Wait, Action::Attack(East), 4);
+    // it since its last turn. The distance alone never takes the target. The
+    // claim needs `b` to stand there at 300, so the seeds are those where
+    // the strikes of the creature leave it alive.
+    let seeds: [u64; 16] = seeds_of_the_take();
+    for seed in seeds {
+        let (world, [creature, a, b]) =
+            struck_at_50(seed, Action::Wait, Action::Attack(East), ACTS);
 
         assert_eq!(world.position(a), at(14, 6), "seed {seed}");
         let acts = acts_of(&world, creature);
@@ -307,9 +348,9 @@ fn a_kept_warn_keeps_its_target_when_another_character_steps_nearer_in_the_band(
 #[test]
 fn when_both_characters_strike_it_keeps_its_target() {
     // C27, C28: `a` and `b` strike at 50, both 1 move away. The target is as
-    // urgent as `b`, so it keeps it. Two hits leave the creature none of its
-    // 6 hit points (A7), so the claim holds on the seeds where one strike
-    // at least misses.
+    // urgent as `b`, so it keeps it. B8, B13: two hits can empty a carrier
+    // of live and kill the creature, and one never does, so the claim holds
+    // on the seeds where one strike at least misses.
     let (_, _, a, b) = world_with(0, (hostile(), at(13, 6)), (1, at(14, 6)), (2, at(11, 6)));
     let seeds: [u64; 8] = seeds_where(|seed| !(strikes(seed, a, 0) && strikes(seed, b, 0)));
     for seed in seeds {
@@ -465,7 +506,7 @@ fn with_no_intention_it_attacks_the_one_that_struck_it_and_draws_no_target() {
         );
     }
 
-    // Two hits leave the creature none of its 6 hit points (A7), so it acts
+    // B8, B13: two hits can kill the creature and one never does, so it acts
     // on the seeds where one strike at least misses.
     let (_, [_, a, b]) = between(0, Action::Wait);
     let seeds: [u64; 8] = seeds_where(|seed| !(strikes(seed, a, 0) && strikes(seed, b, 0)));
@@ -525,8 +566,9 @@ fn a_striker_sensed_only_by_its_strike_takes_the_target_and_the_creature_steps_o
 
 #[test]
 fn a_take_by_a_striker_replays_identically() {
-    for seed in ANY_SEEDS {
-        let (world, _) = struck_at_50(seed, Action::Wait, Action::Attack(East), 4);
+    let seeds: [u64; 16] = seeds_of_the_take();
+    for seed in seeds {
+        let (world, _) = struck_at_50(seed, Action::Wait, Action::Attack(East), ACTS);
 
         let (mut replay, ..) =
             world_with(seed, (hostile(), at(13, 6)), (1, at(14, 6)), (2, at(11, 6)));
