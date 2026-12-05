@@ -16,14 +16,14 @@ Seeded from the product decisions in `docs/plans/0000-methodology.md`.
 | Entity | A thing of a world that acts when it is due, at its own speed, under the same rules whatever its controller. Today, a character or a creature. | |
 | Action | What an entity does when it is due. It takes effect at once, and its cost is the time the entity spends before it acts again. Today, move, wait, attack or warn. | |
 | Action cost | The number of time units an action takes: the time its entity spends before it is due again. | |
-| Scheduler | What orders entities and pending arrivals by the time they are due. Of two due at the same time, the one that became due first acts first. | |
+| Scheduler | What orders entities, pending arrivals and the events of the bodies by the time they are due. Of two due at the same time, the one that became due first acts first. The events of the bodies at one time come before the turns and the arrivals due at that time. | |
 | Controller | What drives an entity: a player connection or the simulation. It chooses among the offers of its entity, from that entity's perception and own state. One simulation controller drives every creature. The player is an entity with a controller, never a global. | |
 | Catch-up | Lazy simulation of the time a world spent unloaded, run when the player returns. | |
 | Quarantine | The state of a world whose simulation violated an invariant. Only that world stops. | |
 | Character | The entity a player controls. | |
 | Creature | An entity whose controller is the simulation. | monster |
 | Speed | The divisor of an entity's base costs. Never perceived by another entity. | |
-| Base cost | An action's cost at speed 1. | |
+| Base cost | An action's cost at speed 1, before any factor of the body. | |
 | Bump | A move into a tile another entity holds that is not an attack: the mover stays, pays the move, and both perceive it. | |
 | Refusal | The rules turning down a move or an attack, judged on what the entity perceives. A refused move or attack is not an action: it costs nothing, changes nothing and advances no clock. | |
 | Offer | An action the rules allow the awaited entity, with the cost it would pay. A controller chooses only among its offers; a wait is always one. | available action |
@@ -42,24 +42,36 @@ Seeded from the product decisions in `docs/plans/0000-methodology.md`.
 | Rule | A function that returns effects, or a refusal. It reads the store and holds no world. An action rule also reads the perception of its actor and draws through the handle the world lends it (ADR 0008). | |
 | Total lookup | A lookup by id that returns "embodied here" or "issued but not embodied here", never a bare absence. | |
 | Combat | The system of attacks between entities. | |
-| Attack | An action that strikes an adjacent entity: it hits or it misses. A character's move into a tile held by a creature it perceives as hostile is an attack on that creature. | |
-| Hit | An attack that lowers its target's health. | |
+| Attack | An action that strikes an adjacent entity: it hits or it misses. Offered to an entity with strike. A character's move into a tile held by a creature it perceives as hostile is an attack on that creature. | |
+| Aimed attack | An attack that names a part of its target. It costs more time than a plain attack. When it hits, it lands on the named part. | called shot |
+| Hit | An attack that lands on one part of the body of its target. It removes points from that part, never below zero, and opens a wound. | |
 | Miss | An attack that does not hit. The attacker still pays the action cost. | |
-| Damage | How much a hit lowers its target's health. Today, a fixed number of hit points. | |
-| Health | The bodily state of an entity. A character knows its own in numbers and perceives another entity's only as a condition. | |
-| Hit points | Today's measure of health: a current and a maximum number. A hit lowers the current number; healing raises it, never above the maximum. At zero the entity dies. A character perceives its own as numbers, right after each hit it survives and each time it regains one. | HP |
-| Healing | An entity regaining hit points. Today, only by waiting. | regen |
-| Healing time | The time units of waiting that give an entity one hit point. Set when the entity is created; a change of controller never changes it. | recovery time |
-| Waiting time | The time units an entity has spent waiting since its last regained hit point. | |
-| Rest | A repetition of the wait that the player orders and the web page carries out, until a danger or full hit points stops it. Not an action. | sleep |
-| Condition | An entity's health as a kind, never a number: unhurt, wounded, badly wounded or dying. All a character perceives of another entity's health. | |
+| Damage | How many points a hit removes from the part it lands on. Today, 3. | |
+| Health | The state of the body of an entity: the points of its parts and its blood. A character knows its own in numbers. It perceives another entity's only through signs: its condition, the state of each part, whether it bleeds. | hit points, HP |
+| Body | What a hit lands on: the parts of an entity and its blood. A body is whole when its blood and every part are at their maximum. | |
+| Body plan | The list of the parts of a body: for each part, its name, the functions it carries, its weight and its maximum of points. A species holds it; an entity receives its own copy when it is created. | anatomy |
+| Part | One row of a body plan, with its current points in a body. Addressed by a stable id, never by its position in the plan. | limb, organ |
+| Part state | A part as a kind, read from its points: unhurt, hurt or out of use. | |
+| Function | What a body allows: live, walk, strike, see, think or retain. Parts carry it. Its value comes from the states of its carriers and from its combine. | |
+| Combine | How the carriers of a function give its value: all of them, any of them, or a share each. | |
+| Weight | The share of a part in the draw that decides where a plain hit lands. The weights of a plan add up to a fixed total. | |
+| Wound | What a hit opens on the part it lands on. It bleeds for a time, then stops by itself. | injury |
+| Blood | A reserve of an entity: a current and a maximum number. Bleeding lowers it; healing raises it first. At zero the entity dies. | |
+| Bleeding | The blood an entity loses per 100 time units: one for each wound that bleeds, divided by its value of retain. | |
+| Blood mark | What an entity that bleeds leaves on each tile it leaves. Not an entity: at most one per tile. | |
+| Aim | The function whose carriers a creature names when it attacks. A parameter of its species; none is allowed. | |
+| Healing | An entity regaining points: its blood first, then the points of its parts. Today, only by waiting. | regen |
+| Healing time | The time units of waiting that give an entity one point. Set when the entity is created; a change of controller never changes it. | recovery time |
+| Waiting time | The time units an entity has spent waiting since its last regained point. | |
+| Rest | A repetition of the wait that the player orders and the web page carries out, until a danger or a whole body stops it. Not an action. | sleep |
+| Condition | The sign of an entity's blood as a kind, never a number: unhurt, wounded, badly wounded or dying. Unhurt also needs a whole body. Derived, never stored. Provisional (body, rule 35). | |
 | Disposition | What a character perceives of a creature's intention toward it: neutral, warning or hostile. Derived from the intention, never stored. | |
-| Death | The end of an entity's embodiment for good: the entity leaves the world and leaves a corpse. Today, at zero hit points. | |
+| Death | The end of an entity's embodiment for good: the entity leaves the world and leaves a corpse. Today, when the entity loses the function live or when its blood reaches zero. | |
 | Corpse | What a death leaves on the tile where the entity died. Not an entity: it never acts and never blocks. It names the entity that died. | body, remains |
-| Stranger | The new character a controller drives after the character it drove died: a new identity, full hit points, the speed of a character. It knows nothing of the past. | respawn |
+| Stranger | The new character a controller drives after the character it drove died: a new identity, a whole body, the speed of a character. It knows nothing of the past. | respawn |
 | Arrival | The entry of a stranger into a world, at the end of the ellipsis that follows a death. Every character embodied then perceives it. It is the stranger's first perceived change. | spawn |
 | Ellipsis | The time between a character's death and the moment its controller drives the next character. The world runs; that controller drives nothing and perceives nothing. | respawn timer, cooldown |
-| Outcome | What an action did: today stepped, waited, bumped, hit, missed or warned. A character perceives the outcome, never the action submitted. | |
+| Outcome | What an action did: today stepped, waited, bumped, hit, missed or warned. A hit names the part it lands on. A character perceives the outcome, never the action submitted. | |
 | Species | A kind of entity. It holds the parameters that an entity receives when it is created; an individual can deviate later. The characters are one species. | |
 | Regard | How an entity stands toward a species: indifferent, threat, prey or rival. Indifferent is the default. Today, only indifferent and threat act. | |
 | Memory of a harm | What an entity keeps of an attack on it: the species of the attacker and the time. While it lasts, the entity regards that species as a threat. It fades after a duration that the species of its holder sets. | |
