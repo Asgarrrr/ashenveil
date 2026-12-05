@@ -18,24 +18,29 @@ use ash_core::draw::{self, Purpose};
 use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::Direction;
 use ash_sim::action::Action;
+use ash_sim::body::PartState;
+use ash_sim::body::plan::{BodyPlan, Part};
 use ash_sim::combat::Condition;
 use ash_sim::controller::Controller;
 use ash_sim::death::Died;
 use ash_sim::perception::{
-    ChangeKind, Disposition, Outcome, PerceivedChange, PerceivedCorpse, PerceivedEntity,
-    PerceivedHealth,
+    ChangeKind, Disposition, Outcome, OwnHealth, PerceivedChange, PerceivedCorpse, PerceivedHealth,
 };
 use ash_sim::species::Species;
 use ash_sim::world::{Setup, World};
 
 #[path = "perception/act.rs"]
 mod act;
+#[path = "perception/attacks.rs"]
+mod attacks;
 #[path = "perception/change.rs"]
 mod change;
 #[path = "chase/chase.rs"]
 mod chase;
 #[path = "perception/is_attack.rs"]
 mod is_attack;
+#[path = "draw/location.rs"]
+mod location;
 #[path = "chase/move_toward.rs"]
 mod move_toward;
 #[path = "perception/outcomes.rs"]
@@ -50,8 +55,10 @@ mod strike;
 mod tile;
 
 use act::act;
+use attacks::attacks;
 use change::change;
 use is_attack::is_attack;
+use location::lands_on;
 use move_toward::{direction_to, move_toward};
 use outcomes::outcomes_of;
 use perceived::perceived;
@@ -62,12 +69,76 @@ use tile::at;
 /// Turns after which a fight that has not ended fails.
 const MOST_TURNS: usize = 2_000;
 
-fn hit_points(time: u64, character: EntityId, current: u32) -> PerceivedChange {
-    change(time, character, ChangeKind::HitPoints { current, max: 10 })
+/// B6, B33: the points of the torso of `own` and its maximum. Every hit of
+/// this target lands on a torso, pinned by its seed: a torso of 8 points
+/// stays unhurt under one hit (B9), so a list of changes holds the condition
+/// alone and no state of a part.
+fn torso(own: OwnHealth) -> (u32, u32) {
+    let points = own.body.part(Part::Torso).expect("a plan with a torso");
+    (points.current, points.max)
+}
+
+/// B33: the time and the torso of each change of numbers of `changes`. No
+/// test builds an `OwnHealth`: the perception alone fills it, for the
+/// character it belongs to (R18), so a test reads the numbers here and
+/// leaves the change out of the list it expects.
+fn torso_numbers(changes: &[PerceivedChange]) -> Vec<(u64, u32, u32)> {
+    changes
+        .iter()
+        .filter_map(|change| match change.kind {
+            ChangeKind::Health(own) => {
+                let (current, max) = torso(own);
+                Some((change.time.units(), current, max))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// `changes` without the changes of numbers that `torso_numbers` reads.
+fn signs(changes: &[PerceivedChange]) -> Vec<PerceivedChange> {
+    changes
+        .iter()
+        .filter(|change| !matches!(change.kind, ChangeKind::Health(_)))
+        .copied()
+        .collect()
+}
+
+/// B33: the torso of `character` as its own controller reads it (R18).
+fn torso_of(world: &World, character: EntityId) -> (u32, u32) {
+    match perceived(world, character, character).health {
+        PerceivedHealth::Own(own) => torso(own),
+        PerceivedHealth::Sensed(_) => panic!("{character:?} reads no numbers of its own"),
+    }
 }
 
 fn condition(time: u64, entity: EntityId, condition: Condition) -> PerceivedChange {
     change(time, entity, ChangeKind::Condition(condition))
+}
+
+/// B36: the state `part` of `entity` reached, which every other character
+/// perceives.
+fn part_state(time: u64, entity: EntityId, part: Part, state: PartState) -> PerceivedChange {
+    change(time, entity, ChangeKind::PartState { part, state })
+}
+
+/// B25, B36: the hit of `attacker` on the torso of `target`, the location
+/// every seed of this target pins.
+fn hit_the_torso(time: u64, attacker: EntityId, target: EntityId) -> PerceivedChange {
+    act(
+        time,
+        attacker,
+        Outcome::Hit {
+            target,
+            part: Part::Torso,
+        },
+    )
+}
+
+/// B25: whether the hit number `index` of `attacker` lands on the torso of
+/// `plan`. Only a hit draws a location, so `index` counts the hits.
+fn on_the_torso(seed: u64, attacker: EntityId, index: u64, plan: BodyPlan) -> bool {
+    lands_on(seed, attacker, index, plan) == Part::Torso
 }
 
 /// C6: `creature` turns hostile toward `character` at its turn at `time`.
@@ -128,9 +199,13 @@ fn a_hostile_creature_next_to_the_character_strikes_on_each_of_its_turns() {
             );
             (world.start(), creature)
         };
-        // Its first attack hits, its second misses (A6).
+        // Its first attack hits a torso, its second misses (A6, B25).
         let (_, creature) = next_to_the_character(0);
-        let seed = seed_where(|seed| strikes(seed, creature, 0) && !strikes(seed, creature, 1));
+        let seed = seed_where(|seed| {
+            strikes(seed, creature, 0)
+                && !strikes(seed, creature, 1)
+                && on_the_torso(seed, creature, 0, BodyPlan::Biped)
+        });
         let (mut world, creature) = next_to_the_character(seed);
         let character = world.awaited();
 
@@ -138,16 +213,17 @@ fn a_hostile_creature_next_to_the_character_strikes_on_each_of_its_turns() {
             assert_eq!(world.submit(Action::Wait), Ok(()));
         }
 
-        // A6: the hit removes 3 of 10 hit points; the miss changes nothing
-        // else. The creature acts at zero, then once its cost has passed. C6:
-        // it turns hostile at its first turn, right before its strike.
+        // B8, B37: the hit removes 3 of the 8 points of the torso; the miss
+        // changes nothing else. B35: the body is no longer whole, so the
+        // condition becomes wounded. The creature acts at zero, then once its
+        // cost has passed. C6: it turns hostile at its first turn, right
+        // before its strike.
         assert_eq!(
-            world.perceived_changes(),
+            signs(world.perceived_changes()),
             [
                 act(0, character, Outcome::Waited),
                 turned_hostile(0, creature, character),
-                act(0, creature, Outcome::Hit(character)),
-                hit_points(0, character, 7),
+                hit_the_torso(0, creature, character),
                 condition(0, character, Condition::Wounded),
                 act(50, character, Outcome::Waited),
                 act(cost, creature, Outcome::Missed(character)),
@@ -155,12 +231,11 @@ fn a_hostile_creature_next_to_the_character_strikes_on_each_of_its_turns() {
             "speed {speed}"
         );
         assert_eq!(
-            perceived(&world, character, character).health,
-            PerceivedHealth::HitPoints {
-                current: 7,
-                max: 10
-            }
+            torso_numbers(world.perceived_changes()),
+            [(0, 5, 8)],
+            "speed {speed}"
         );
+        assert_eq!(torso_of(&world, character), (5, 8), "speed {speed}");
 
         // The miss costs as much as the hit: the next act of the creature
         // comes `cost` after it.
@@ -189,9 +264,10 @@ fn times_of_the_acts_of(world: &World, entity: EntityId) -> Vec<u64> {
 }
 
 /// C22, C25, C27: a pick among one attack draws nothing. The attack takes
-/// the first draw of the creature for its purpose.
+/// the first draw of the creature for its purpose, and its hit the first for
+/// the hit location (B46).
 #[test]
-fn next_to_one_character_a_turn_of_the_creature_draws_the_attack_alone() {
+fn next_to_one_character_a_turn_of_the_creature_draws_the_attack_and_its_location() {
     let next_to_the_character = |seed| {
         let mut world = Setup::new(seed, Speed::new(1));
         let creature = world.create_entity(
@@ -202,16 +278,28 @@ fn next_to_one_character_a_turn_of_the_creature_draws_the_attack_alone() {
         (world.start(), creature)
     };
     // Its first draw for the purpose attack hits, its second misses (A6).
+    // B25: its first draw for the hit location lands on a torso.
     let (_, creature) = next_to_the_character(0);
-    let seed = seed_where(|seed| strikes(seed, creature, 0) && !strikes(seed, creature, 1));
+    let seed = seed_where(|seed| {
+        strikes(seed, creature, 0)
+            && !strikes(seed, creature, 1)
+            && on_the_torso(seed, creature, 0, BodyPlan::Biped)
+    });
     let (mut world, creature) = next_to_the_character(seed);
     let character = world.awaited();
 
     assert_eq!(world.submit(Action::Wait), Ok(()));
 
-    assert_eq!(outcomes_of(&world, creature), [Outcome::Hit(character)]);
+    assert_eq!(
+        outcomes_of(&world, creature),
+        [Outcome::Hit {
+            target: character,
+            part: Part::Torso
+        }]
+    );
     assert_eq!(world.draw_count(creature, Purpose::Target), 0);
     assert_eq!(world.draw_count(creature, Purpose::Attack), 1);
+    assert_eq!(world.draw_count(creature, Purpose::HitLocation), 1);
 }
 
 /// Two characters stand west and east of a hostile creature.
@@ -232,15 +320,17 @@ fn two_characters_around_a_creature(seed: u64) -> (World, [EntityId; 2], EntityI
 }
 
 /// For each character of `two_characters_around_a_creature`, a seed whose
-/// draw for the target designates it and whose attack hits (A6, C27), with
-/// its rank among the characters. Both stand one move from the creature;
-/// the west one, created first, is the first of the two.
+/// draw for the target designates it and whose attack hits a torso (A6,
+/// B25, C27), with its rank among the characters. Both stand one move from
+/// the creature; the west one, created first, is the first of the two.
 fn seeds_of_each_pick() -> [(u64, usize); 2] {
     let (_, _, creature) = two_characters_around_a_creature(0);
     [0, 1].map(|character| {
         let rank = u64::try_from(character).expect("a rank");
         let seed = seed_where(|seed| {
-            first_pick_of_two(seed, creature) == rank && strikes(seed, creature, 0)
+            first_pick_of_two(seed, creature) == rank
+                && strikes(seed, creature, 0)
+                && on_the_torso(seed, creature, 0, BodyPlan::Biped)
         });
         (seed, character)
     })
@@ -267,15 +357,19 @@ fn among_two_nearest_characters_the_draw_for_the_target_designates_the_one_it_st
         let [west, east] = characters;
 
         assert_eq!(
-            world.perceived_changes(),
+            signs(world.perceived_changes()),
             [
                 act(0, west, Outcome::Waited),
                 act(0, east, Outcome::Waited),
                 turned_hostile(0, creature, struck),
-                act(0, creature, Outcome::Hit(struck)),
-                hit_points(0, struck, 7),
+                hit_the_torso(0, creature, struck),
                 condition(0, struck, Condition::Wounded),
             ],
+            "seed {seed}"
+        );
+        assert_eq!(
+            torso_numbers(world.perceived_changes()),
+            [(0, 5, 8)],
             "seed {seed}"
         );
 
@@ -287,7 +381,7 @@ fn among_two_nearest_characters_the_draw_for_the_target_designates_the_one_it_st
         }
         let outcomes = outcomes_of(&world, creature);
         assert!(
-            matches!(outcomes[..], [_, Outcome::Hit(second) | Outcome::Missed(second)] if second == struck),
+            matches!(outcomes[..], [_, Outcome::Hit { target: second, .. } | Outcome::Missed(second)] if second == struck),
             "seed {seed}: {outcomes:?}"
         );
         assert_eq!(
@@ -332,8 +426,11 @@ fn its_target_pick_ranks_the_nearest_threats_in_creation_order() {
         (world.start(), east, north, creature)
     };
     let (.., creature) = cast(0);
-    let seed =
-        seed_where(|seed| first_pick_of_two(seed, creature) == 0 && strikes(seed, creature, 0));
+    let seed = seed_where(|seed| {
+        first_pick_of_two(seed, creature) == 0
+            && strikes(seed, creature, 0)
+            && on_the_torso(seed, creature, 0, BodyPlan::Biped)
+    });
     let (mut world, east, north, creature) = cast(seed);
     let watcher = world.awaited();
 
@@ -342,51 +439,42 @@ fn its_target_pick_ranks_the_nearest_threats_in_creation_order() {
     }
 
     assert_eq!(
-        world.perceived_changes(),
+        signs(world.perceived_changes()),
         [
             act(0, watcher, Outcome::Waited),
             act(0, east, Outcome::Waited),
             act(0, north, Outcome::Waited),
             turned_hostile(0, creature, east),
-            act(0, creature, Outcome::Hit(east)),
-            hit_points(0, east, 7),
+            hit_the_torso(0, creature, east),
             condition(0, east, Condition::Wounded),
         ]
     );
+    assert_eq!(torso_numbers(world.perceived_changes()), [(0, 5, 8)]);
 }
 
 #[test]
-fn the_character_it_does_not_strike_perceives_the_condition_and_the_struck_one_its_hit_points() {
+fn the_character_it_does_not_strike_perceives_the_condition_and_the_struck_one_its_numbers() {
     // Each seed strikes the other character: each one is a witness once.
     for (seed, pick) in seeds_of_each_pick() {
         let (world, characters, creature) = between_two_characters(seed);
         let [west, east] = characters;
         let (struck, witness) = (characters[pick], characters[1 - pick]);
         let waits = [act(0, west, Outcome::Waited), act(0, east, Outcome::Waited)];
-        let strike = act(0, creature, Outcome::Hit(struck));
+        let strike = hit_the_torso(0, creature, struck);
 
-        // A10: the witness perceives the condition, and no hit points. C5: it
-        // perceives no change of disposition toward the struck one.
-        let mut witnessed = waits.to_vec();
-        witnessed.extend([strike, condition(0, struck, Condition::Wounded)]);
-        assert_eq!(
-            world.perceived_changes_of(witness).collect::<Vec<_>>(),
-            witnessed,
-            "seed {seed}"
-        );
-        // A9: the struck character perceives its hit points, and no
+        // A10, B34: the witness perceives the condition, and no number. C5:
+        // it perceives no change of disposition toward the struck one.
+        let witnessed: Vec<PerceivedChange> = world.perceived_changes_of(witness).collect();
+        let mut expected = waits.to_vec();
+        expected.extend([strike, condition(0, struck, Condition::Wounded)]);
+        assert_eq!(witnessed, expected, "seed {seed}");
+        // A9, B33: the struck character perceives its numbers, and no
         // condition.
-        let mut felt = waits.to_vec();
-        felt.extend([
-            turned_hostile(0, creature, struck),
-            strike,
-            hit_points(0, struck, 7),
-        ]);
-        assert_eq!(
-            world.perceived_changes_of(struck).collect::<Vec<_>>(),
-            felt,
-            "seed {seed}"
-        );
+        let felt: Vec<PerceivedChange> = world.perceived_changes_of(struck).collect();
+        let mut expected = waits.to_vec();
+        expected.extend([turned_hostile(0, creature, struck), strike]);
+        assert_eq!(signs(&felt), expected, "seed {seed}");
+        assert_eq!(torso_numbers(&felt), [(0, 5, 8)], "seed {seed}");
     }
 }
 
@@ -467,19 +555,35 @@ fn a_neutral_creature_next_to_a_character_never_attacks_until_provoked() {
     // turns, at 0 and 50, before the character's next turn at 100, it picks
     // the character and strikes it.
     // The strike of the character hits, then the first two of the creature
-    // (A6).
+    // (A6). B25: each of the three lands on a torso.
     let (_, character, creature) = provoked_neighbour(0);
     let seed = seed_where(|seed| {
-        strikes(seed, character, 0) && strikes(seed, creature, 0) && strikes(seed, creature, 1)
+        strikes(seed, character, 0)
+            && on_the_torso(seed, character, 0, BodyPlan::Quadruped)
+            && (0..2).all(|index| {
+                strikes(seed, creature, index)
+                    && on_the_torso(seed, creature, index, BodyPlan::Biped)
+            })
     });
     let (mut world, character, creature) = provoked_neighbour(seed);
 
     assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
 
+    // B9, B37: the torso of the quadruped holds 6 points, so the hit of the
+    // character leaves it hurt; the torso of the biped holds 8, so the first
+    // hit of the creature leaves it unhurt and the second hurt.
     assert_eq!(
-        world.perceived_changes(),
+        signs(world.perceived_changes()),
         [
-            act(0, character, Outcome::Hit(creature)),
+            act(
+                0,
+                character,
+                Outcome::Hit {
+                    target: creature,
+                    part: Part::Torso
+                }
+            ),
+            part_state(0, creature, Part::Torso, PartState::Hurt),
             condition(0, creature, Condition::Wounded),
             change(
                 0,
@@ -489,13 +593,15 @@ fn a_neutral_creature_next_to_a_character_never_attacks_until_provoked() {
                     disposition: Disposition::Hostile,
                 },
             ),
-            act(0, creature, Outcome::Hit(character)),
-            hit_points(0, character, 7),
+            hit_the_torso(0, creature, character),
             condition(0, character, Condition::Wounded),
-            act(50, creature, Outcome::Hit(character)),
-            hit_points(50, character, 4),
-            condition(50, character, Condition::BadlyWounded),
+            hit_the_torso(50, creature, character),
+            part_state(50, character, Part::Torso, PartState::Hurt),
         ]
+    );
+    assert_eq!(
+        torso_numbers(world.perceived_changes()),
+        [(0, 5, 8), (50, 2, 8)]
     );
 }
 
@@ -541,9 +647,9 @@ fn a_hostile_creature_does_not_strike_on_the_diagonal_across_a_wall_corner() {
 fn wait_for_a_strike(world: &mut World, creature: EntityId) {
     let character = world.awaited();
     let struck = |world: &World| {
-        outcomes_of(world, creature).iter().any(|&outcome| {
-            outcome == Outcome::Hit(character) || outcome == Outcome::Missed(character)
-        })
+        outcomes_of(world, creature)
+            .iter()
+            .any(|&outcome| attacks(outcome, character))
     };
     for _ in 0..MOST_TURNS {
         if struck(world) {
@@ -587,7 +693,9 @@ fn in_the_skeleton_world_the_creature_kills_the_character_and_strikes_the_strang
         let from = world.position(character);
         assert_eq!(world.submit(action), Ok(()), "{action:?}");
         let outcomes = outcomes_of(&world, character);
-        hit |= outcomes.contains(&Outcome::Hit(creature));
+        hit |= outcomes
+            .iter()
+            .any(|&outcome| matches!(outcome, Outcome::Hit { target, .. } if target == creature));
         if world.stranger_of(character).is_some() {
             died_on = Some(match outcomes.last() {
                 Some(&Outcome::Stepped(direction)) => from.step(direction),
@@ -605,16 +713,19 @@ fn in_the_skeleton_world_the_creature_kills_the_character_and_strikes_the_strang
     let stranger = stranger.expect("asserted above");
 
     // A8, D2: the lethal hit, then the death, ends the changes of the
-    // character. Its corpse lies on its tile.
+    // character. Its corpse lies on its tile. B36: the part of the lethal
+    // hit is the one its location draw named, which this target does not
+    // pin.
     let lived: Vec<PerceivedChange> = world.perceived_changes_of(character).collect();
-    let time = lived.last().expect("the character lived").time.units();
-    assert_eq!(
-        lived[lived.len() - 2..],
-        [
-            act(time, creature, Outcome::Hit(character)),
-            change(time, character, ChangeKind::Death),
-        ]
+    let last = lived.last().expect("the character lived");
+    let time = last.time.units();
+    let lethal = lived[lived.len() - 2];
+    assert!(
+        (lethal.time, lethal.entity) == (last.time, creature)
+            && matches!(lethal.kind, ChangeKind::Act(Outcome::Hit { target, .. }) if target == character),
+        "{lethal:?}"
     );
+    assert_eq!(last, &change(time, character, ChangeKind::Death));
     assert_eq!(
         world.snapshot(stranger).corpses,
         died_on
@@ -632,8 +743,8 @@ fn in_the_skeleton_world_the_creature_kills_the_character_and_strikes_the_strang
     // disposition toward the stranger is neutral by C5: a disposition is
     // toward one character. The end of its intention is proved in
     // `pursuit.rs::the_death_of_its_target_ends_the_intention_at_its_next_turn_where_it_chooses_again`.
-    // H4: during the ellipsis it healed the hit points the character's hit
-    // took.
+    // H4, B38: during the ellipsis it healed the points the character's hit
+    // took, so its body is whole again and its condition unhurt.
     let (from, to_stranger) = (world.position(creature), world.position(stranger));
     assert!(
         from.x
@@ -641,22 +752,31 @@ fn in_the_skeleton_world_the_creature_kills_the_character_and_strikes_the_strang
             .max(from.y.abs_diff(to_stranger.y))
             > 6
     );
+    let seen = perceived(&world, stranger, creature);
+    let PerceivedHealth::Sensed(sensed) = seen.health else {
+        panic!("{stranger:?} reads the numbers of {creature:?}")
+    };
     assert_eq!(
-        perceived(&world, stranger, creature),
-        PerceivedEntity {
-            entity: creature,
-            position: world.position(creature),
-            disposition: Some(Disposition::Neutral),
-            health: PerceivedHealth::Condition(Condition::Unhurt),
-        }
+        (
+            seen.entity,
+            seen.position,
+            seen.disposition,
+            sensed.condition
+        ),
+        (
+            creature,
+            world.position(creature),
+            Some(Disposition::Neutral),
+            Condition::Unhurt
+        )
     );
 
     // A13: it strikes the stranger too.
     to(&mut world, stranger);
     wait_for_a_strike(&mut world, creature);
 
-    // D12, A6, A8: of its 6 hit points, the stranger's first hit leaves 3,
-    // and its second kills it.
+    // D12, A8, B13: the stranger strikes the creature until a carrier of
+    // live runs out of points. Its first hit wounds it, its last kills it.
     for _ in 0..MOST_TURNS {
         if !world.is_embodied(creature) {
             break;
@@ -666,21 +786,31 @@ fn in_the_skeleton_world_the_creature_kills_the_character_and_strikes_the_strang
             .map_or_else(|| move_toward(&world, creature_at), Action::Attack);
         assert_eq!(world.submit(action), Ok(()), "{action:?}");
     }
-    let seen: Vec<PerceivedChange> = world.perceived_changes_of(stranger).collect();
+    // B36: a single hit leaves every part of a quadruped hurt or out of use,
+    // so each hit changes the state of the part its draw named. Those states
+    // are the claim of `body.rs`; the condition and the death are the claim
+    // here.
+    let seen: Vec<PerceivedChange> = world
+        .perceived_changes_of(stranger)
+        .filter(|change| !matches!(change.kind, ChangeKind::PartState { .. }))
+        .collect();
     let hits: Vec<usize> = seen
         .iter()
         .enumerate()
-        .filter(|(_, change)| change.kind == ChangeKind::Act(Outcome::Hit(creature)))
+        .filter(|(_, change)| {
+            matches!(change.kind, ChangeKind::Act(Outcome::Hit { target, .. }) if target == creature)
+        })
         .map(|(index, _)| index)
         .collect();
-    let [first_hit, second_hit] = hits[..] else {
-        panic!(
+    let (&first_hit, &lethal) = match (hits.first(), hits.last()) {
+        (Some(first), Some(last)) if first < last => (first, last),
+        _ => panic!(
             "the stranger hit the creature {} times: {seen:?}",
             hits.len()
-        );
+        ),
     };
     assert_eq!(
-        [seen.get(first_hit + 1), seen.get(second_hit + 1)],
+        [seen.get(first_hit + 1), seen.get(lethal + 1)],
         [
             Some(&condition(
                 seen[first_hit].time.units(),
@@ -688,7 +818,7 @@ fn in_the_skeleton_world_the_creature_kills_the_character_and_strikes_the_strang
                 Condition::Wounded
             )),
             Some(&change(
-                seen[second_hit].time.units(),
+                seen[lethal].time.units(),
                 creature,
                 ChangeKind::Death
             )),
@@ -720,20 +850,24 @@ fn provoked_until_the_arrival(seed: u64) -> (World, EntityId, EntityId) {
 
 #[test]
 fn a_neutral_creature_that_a_character_provoked_kills_it_and_strikes_its_stranger() {
-    // The strike of the character hits. The first four strikes of the
-    // creature hit and kill it; its fifth and sixth hit the stranger (A6).
+    // The strike of the character hits. The first three strikes of the
+    // creature hit the torso of the character and kill it (B13, B37); its
+    // fourth and fifth hit the stranger, wherever their draws land (A6).
     // The creature roams through the ellipsis: a predicate on the run keeps
     // it off the start tile and its neighbours at the arrival, so beyond
     // its critical zone of 1 (C25, C34).
     let (_, character, creature) = provoked_neighbour(0);
     let seed = seed_where(|seed| {
-        strikes(seed, character, 0) && (0..6).all(|index| strikes(seed, creature, index)) && {
-            let (world, _, creature) = provoked_until_the_arrival(seed);
-            world.is_embodied(creature) && {
-                let at = world.position(creature);
-                at.x.abs_diff(1).max(at.y.abs_diff(1)) > 1
+        strikes(seed, character, 0)
+            && (0..5).all(|index| strikes(seed, creature, index))
+            && (0..3).all(|index| on_the_torso(seed, creature, index, BodyPlan::Biped))
+            && {
+                let (world, _, creature) = provoked_until_the_arrival(seed);
+                world.is_embodied(creature) && {
+                    let at = world.position(creature);
+                    at.x.abs_diff(1).max(at.y.abs_diff(1)) > 1
+                }
             }
-        }
     });
     let (mut world, character, creature) = provoked_until_the_arrival(seed);
     let stranger = world.stranger_of(character);
@@ -751,12 +885,13 @@ fn a_neutral_creature_that_a_character_provoked_kills_it_and_strikes_its_strange
         perceived(&world, stranger, creature).disposition,
         Some(Disposition::Neutral)
     );
-    // The character dies at 150. The stranger arrives on the start tile,
-    // 10 000 after it (D18), and walks after the creature. D12: the creature
-    // holds the harm against the stranger. Next to it, it turns hostile
-    // (C6) and strikes it twice, 50 apart, each hit giving the stranger its
-    // hit points (A9, C25).
-    let (died, arrived) = (150, 10_150);
+    // The character dies at 100, at the third hit of the creature. The
+    // stranger arrives on the start tile, 10 000 after it (D18), and walks
+    // after the creature. D12: the creature holds the harm against the
+    // stranger. Next to it, it turns hostile (C6) and strikes it twice, 50
+    // apart, each hit giving the stranger the numbers of its body (A9, B33,
+    // C25).
+    let (died, arrived) = (100, 10_100);
     assert_eq!(
         world.perceived_changes_of(character).last(),
         Some(change(died, character, ChangeKind::Death))
@@ -771,7 +906,7 @@ fn a_neutral_creature_that_a_character_provoked_kills_it_and_strikes_its_strange
                     && matches!(change.kind, ChangeKind::Act(outcome) if is_attack(outcome)))
                     || matches!(
                         change.kind,
-                        ChangeKind::HitPoints { .. } | ChangeKind::Disposition { .. }
+                        ChangeKind::Health(_) | ChangeKind::Disposition { .. }
                     )
             })
             .collect()
@@ -805,15 +940,51 @@ fn a_neutral_creature_that_a_character_provoked_kills_it_and_strikes_its_strange
             disposition: Disposition::Warning,
         },
     );
+    // B36: each hit names the part its location draw landed on, which this
+    // target does not pin: `body.rs` holds the locations.
+    let parts: Vec<Part> = felt
+        .iter()
+        .filter_map(|change| match change.kind {
+            ChangeKind::Act(Outcome::Hit { part, .. }) => Some(part),
+            _ => None,
+        })
+        .collect();
+    let [one, two] = parts[..] else {
+        panic!(
+            "the creature hit the stranger {} times: {felt:?}",
+            parts.len()
+        )
+    };
     assert_eq!(
-        felt[..],
+        signs(&felt),
         [
             turned_warning,
             turned_hostile(first, creature, stranger),
-            act(first, creature, Outcome::Hit(stranger)),
-            hit_points(first, stranger, 7),
-            act(first + 50, creature, Outcome::Hit(stranger)),
-            hit_points(first + 50, stranger, 4),
+            act(
+                first,
+                creature,
+                Outcome::Hit {
+                    target: stranger,
+                    part: one
+                }
+            ),
+            act(
+                first + 50,
+                creature,
+                Outcome::Hit {
+                    target: stranger,
+                    part: two
+                }
+            ),
         ]
+    );
+    // B33: each hit gave the stranger the numbers of its body, right after
+    // it.
+    assert_eq!(
+        torso_numbers(&felt)
+            .iter()
+            .map(|&(time, ..)| time)
+            .collect::<Vec<_>>(),
+        [first, first + 50]
     );
 }

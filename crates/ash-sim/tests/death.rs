@@ -19,6 +19,8 @@ use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::Direction;
 use ash_core::time::Time;
 use ash_sim::action::Action;
+use ash_sim::body::PartState;
+use ash_sim::body::plan::{BodyPlan, Part};
 use ash_sim::combat::Condition;
 use ash_sim::controller::Controller;
 use ash_sim::perception::{ChangeKind, Disposition, Outcome, PerceivedChange};
@@ -29,6 +31,8 @@ use ash_sim::world::{Setup, World};
 mod chase;
 #[path = "perception/deaths.rs"]
 mod deaths;
+#[path = "draw/location.rs"]
+mod location;
 #[path = "draw/seed.rs"]
 mod seed;
 #[path = "perception/standing.rs"]
@@ -43,6 +47,7 @@ mod tile;
 mod world_with_creatures;
 
 use deaths::deaths;
+use location::lands_on;
 use seed::{seed_where, seeds_where};
 use standing::standing;
 use strike::strikes;
@@ -80,18 +85,20 @@ fn names(change: PerceivedChange, entity: EntityId) -> bool {
             | ChangeKind::Condition(_)
             | ChangeKind::Disposition { .. }
             | ChangeKind::Arrival(_)
-            | ChangeKind::HitPoints { .. } => false,
+            | ChangeKind::PartState { .. }
+            | ChangeKind::Health(_) => false,
             ChangeKind::Act(
                 Outcome::Bumped(target)
-                | Outcome::Hit(target)
+                | Outcome::Hit { target, .. }
                 | Outcome::Missed(target)
                 | Outcome::Warned(target),
             ) => target == entity,
         }
 }
 
-/// A10: the change the first hit on `entity` makes at time zero: it comes
-/// from unhurt to wounded.
+/// B35, B38: the change of condition the first hit on `entity` makes at
+/// time zero: its body is no longer whole, so it comes from unhurt to
+/// wounded.
 fn wounded(entity: EntityId) -> PerceivedChange {
     PerceivedChange {
         time: Time::ZERO,
@@ -145,9 +152,17 @@ fn seeds_of_hunts<const N: usize>(prey: &[usize]) -> [u64; N] {
 }
 
 /// The first `N` seeds where the first strike of `first` and of `second`
-/// both hit.
+/// both hit the same carrier of live of a quadruped, so the second takes it
+/// out of use and the creature dies (B13). Its head holds 4 points and its
+/// torso 6, so two hits empty either.
 fn seeds_of_two_hits<const N: usize>(first: EntityId, second: EntityId) -> [u64; N] {
-    seeds_where(|seed| strikes(seed, first, 0) && strikes(seed, second, 0))
+    seeds_where(|seed| {
+        let part = lands_on(seed, first, 0, BodyPlan::Quadruped);
+        strikes(seed, first, 0)
+            && strikes(seed, second, 0)
+            && matches!(part, Part::Head | Part::Torso)
+            && lands_on(seed, second, 0, BodyPlan::Quadruped) == part
+    })
 }
 
 /// The first `N` seeds of `ambush` whose two strikes hit: the creature dies
@@ -218,13 +233,30 @@ fn strike_twice(world: &mut World, cast: &Ambush, lethal: Action) {
     assert_eq!(world.submit(lethal), Ok(()));
 }
 
+/// The speed at which an attack costs 10 time units: the target waits in
+/// steps far below its healing time of 200, so it regains no point between
+/// the blows (R6, B38).
+const STRIKER_SPEED: u64 = 10;
+
+/// The first `N` seeds whose `hits` first hits of the first character of
+/// `strike_a_character` all land on the torso of the second (B25). Ids do
+/// not depend on the seed.
+fn seeds_of_hits_on_a_torso<const N: usize>(hits: u64) -> [u64; N] {
+    let attacker = strike_a_character(0, 0).0.awaited();
+    seeds_where(|seed| {
+        (0..hits).all(|index| lands_on(seed, attacker, index, BodyPlan::Biped) == Part::Torso)
+    })
+}
+
 /// The first character strikes the second, which stands east of it and
 /// waits, until `hits` strikes have hit.
 fn strike_a_character(seed: u64, hits: usize) -> (World, EntityId) {
-    let mut world = Setup::new(seed, Speed::new(1));
+    let mut world = Setup::new(seed, Speed::new(STRIKER_SPEED));
     let attacker = world.awaited();
     let target = world.create_entity(
-        Species::Character.parameters().with_speed(Speed::new(2)),
+        Species::Character
+            .parameters()
+            .with_speed(Speed::new(STRIKER_SPEED)),
         at(2, 1),
         Controller::Player,
     );
@@ -234,7 +266,11 @@ fn strike_a_character(seed: u64, hits: usize) -> (World, EntityId) {
             .perceived_changes()
             .iter()
             .filter(|change| {
-                (change.entity, change.kind) == (attacker, ChangeKind::Act(Outcome::Hit(target)))
+                change.entity == attacker
+                    && matches!(
+                        change.kind,
+                        ChangeKind::Act(Outcome::Hit { target: struck, .. }) if struck == target
+                    )
             })
             .count()
     };
@@ -256,11 +292,11 @@ fn strike_a_character(seed: u64, hits: usize) -> (World, EntityId) {
 }
 
 #[test]
-fn a_creature_dies_at_its_second_hit_and_its_death_is_perceived_right_after() {
+fn a_creature_dies_when_live_is_nothing_and_its_death_is_perceived_right_after() {
     let mut misses_per_hunt = Vec::new();
     for seed in seeds_of_hunts::<24>(&[0, 1]) {
         // The hostile creature, then the neutral one: an attack strikes
-        // either (A3), and both have 6 hit points (A7).
+        // either (A3), and both follow the quadruped plan (B6).
         for prey in 0..2 {
             let (mut world, character, creatures) = world_with_creatures(seed);
             let target = creatures[prey];
@@ -269,24 +305,29 @@ fn a_creature_dies_at_its_second_hit_and_its_death_is_perceived_right_after() {
             hunt(&mut world, target);
 
             let changes = world.perceived_changes();
-            let strike = |outcome| {
+            let strike = |wanted: &dyn Fn(Outcome) -> bool| {
                 changes
                     .iter()
                     .enumerate()
-                    .filter(move |(_, change)| {
-                        (change.entity, change.kind) == (character, ChangeKind::Act(outcome))
+                    .filter(|(_, change)| {
+                        change.entity == character
+                            && matches!(change.kind, ChangeKind::Act(outcome) if wanted(outcome))
                     })
                     .map(|(index, _)| index)
                     .collect::<Vec<_>>()
             };
-            // A6, A7: 6 hit points, less 3 at each hit. A miss removes none.
-            let hits = strike(Outcome::Hit(target));
-            assert_eq!(hits.len(), 2, "seed {seed}, prey {prey}: {changes:?}");
-            misses_per_hunt.push(strike(Outcome::Missed(target)).len());
+            // B5, B13: no single hit kills a whole body, and the creature
+            // dies only once a carrier of live is out of use, so more than
+            // one hit lands. A miss removes nothing.
+            let hits = strike(
+                &|outcome| matches!(outcome, Outcome::Hit { target: struck, .. } if struck == target),
+            );
+            assert!(hits.len() > 1, "seed {seed}, prey {prey}: {changes:?}");
+            misses_per_hunt.push(strike(&|outcome| outcome == Outcome::Missed(target)).len());
 
-            // A8, A11: the death is the change right after the lethal hit,
+            // D1, B36: the death is the change right after the lethal hit,
             // at the same time, and the only death.
-            let lethal = hits[1];
+            let lethal = *hits.last().expect("a lethal hit");
             let time = changes[lethal].time;
             let deaths: Vec<(usize, PerceivedChange)> = changes
                 .iter()
@@ -306,8 +347,8 @@ fn a_creature_dies_at_its_second_hit_and_its_death_is_perceived_right_after() {
                 )],
                 "seed {seed}, prey {prey}"
             );
-            // The first hit left the creature in the world: the second hit
-            // names it.
+            // The earlier hits left the creature in the world: the lethal
+            // one comes last.
             assert!(hits[0] < lethal);
 
             // A8: it left the world. The others are perceived as before.
@@ -399,7 +440,8 @@ fn the_world_runs_on_past_the_scheduler_entry_of_the_dead_creature() {
                 | ChangeKind::Condition(_)
                 | ChangeKind::Disposition { .. }
                 | ChangeKind::Arrival(_)
-                | ChangeKind::HitPoints { .. } => None,
+                | ChangeKind::PartState { .. }
+                | ChangeKind::Health(_) => None,
             })
             .collect();
         assert!(turns.len() > 30, "seed {seed}: {} turns", turns.len());
@@ -422,15 +464,28 @@ fn at_a_tie_the_entry_of_the_dead_creature_acts_nothing_and_draws_nothing() {
         let (mut world, cast) = ambush(seed, Action::Attack(Direction::West), true);
         let third = cast.third.expect("the ambush has a third character");
 
-        // A8, A10, A11: both strikes hit at time zero. The first wounds the
-        // creature, the second is lethal.
+        // B13, B36: both strikes hit one carrier of live at time zero. The
+        // first leaves it hurt and the body short of whole, the second takes
+        // it out of use.
+        let part = lands_on(seed, cast.first, 0, BodyPlan::Quadruped);
         let hit_by = |entity| PerceivedChange {
             time: Time::ZERO,
             entity,
-            kind: ChangeKind::Act(Outcome::Hit(cast.creature)),
+            kind: ChangeKind::Act(Outcome::Hit {
+                target: cast.creature,
+                part,
+            }),
         };
         let killed = [
             hit_by(cast.first),
+            PerceivedChange {
+                time: Time::ZERO,
+                entity: cast.creature,
+                kind: ChangeKind::PartState {
+                    part,
+                    state: PartState::Hurt,
+                },
+            },
             wounded(cast.creature),
             hit_by(cast.second),
             PerceivedChange {
@@ -452,37 +507,37 @@ fn at_a_tie_the_entry_of_the_dead_creature_acts_nothing_and_draws_nothing() {
 
         // Nothing drew either: the creature consumed no index, and the
         // strike of the third character, on the second, takes its first
-        // index. A hit leaves the second character 7 of its 10 hit points
-        // (A9), and wounded (A10).
+        // index. A hit gives the second character its own numbers (B33) and
+        // leaves it wounded (B35); which part it lands on is the business of
+        // `body.rs`.
         assert!(never_drew(&world, cast.creature), "seed {seed}");
         assert_eq!(world.submit(Action::Attack(Direction::West)), Ok(()));
         let (first_strike, second_strike) = (strikes(seed, third, 0), strikes(seed, third, 1));
-        let struck = |outcome| PerceivedChange {
-            time: Time::ZERO,
-            entity: third,
-            kind: ChangeKind::Act(outcome),
-        };
-        let strike = if first_strike {
-            vec![
-                struck(Outcome::Hit(cast.second)),
-                PerceivedChange {
-                    time: Time::ZERO,
-                    entity: cast.second,
-                    kind: ChangeKind::HitPoints {
-                        current: 7,
-                        max: 10,
-                    },
-                },
-                wounded(cast.second),
-            ]
+        let strike = &world.perceived_changes()[killed.len()..];
+        if first_strike {
+            assert!(
+                matches!(
+                    strike[0].kind,
+                    ChangeKind::Act(Outcome::Hit { target, .. }) if target == cast.second
+                ) && (strike[0].time, strike[0].entity) == (Time::ZERO, third),
+                "seed {seed}: {strike:?}"
+            );
+            assert!(
+                matches!(strike[1].kind, ChangeKind::Health(_)) && strike[1].entity == cast.second,
+                "seed {seed}: {strike:?}"
+            );
+            assert_eq!(strike.last(), Some(&wounded(cast.second)), "seed {seed}");
         } else {
-            vec![struck(Outcome::Missed(cast.second))]
-        };
-        assert_eq!(
-            world.perceived_changes()[killed.len()..],
-            strike,
-            "seed {seed}"
-        );
+            assert_eq!(
+                strike,
+                [PerceivedChange {
+                    time: Time::ZERO,
+                    entity: third,
+                    kind: ChangeKind::Act(Outcome::Missed(cast.second)),
+                }],
+                "seed {seed}"
+            );
+        }
         first_and_second_strikes.push((first_strike, second_strike));
     }
     // The seeds tell the first index of the third character from its
@@ -533,9 +588,9 @@ fn at_a_tie_with_a_living_creature_the_entry_of_the_dead_creature_draws_nothing(
         assert_eq!(deaths(&world), [dead], "seed {seed}");
 
         // The world passed the entry of the dead creature, then the living
-        // creature took its turn: the roam drew once. Four changes come
-        // before its act: the two hits, the change of condition after the
-        // first (A10) and the death.
+        // creature took its turn: the roam drew once. Five changes come
+        // before its act: the two hits, the state of the part and the change
+        // of condition after the first (B35, B36), and the death.
         assert_eq!(
             (world.awaited(), world.clock()),
             (third, Time::ZERO),
@@ -544,7 +599,7 @@ fn at_a_tie_with_a_living_creature_the_entry_of_the_dead_creature_draws_nothing(
         let changes = world.perceived_changes();
         assert!(
             matches!(
-                changes[4..],
+                changes[5..],
                 [PerceivedChange { entity, kind: ChangeKind::Act(_), .. }] if entity == living
             ),
             "seed {seed}: {changes:?}"
@@ -558,20 +613,27 @@ fn at_a_tie_with_a_living_creature_the_entry_of_the_dead_creature_draws_nothing(
         assert!(never_drew(&world, dead), "seed {seed}");
         assert_eq!(world.submit(Action::Attack(Direction::West)), Ok(()));
         let (first_strike, second_strike) = (strikes(seed, third, 0), strikes(seed, third, 1));
-        let outcome = if first_strike {
-            Outcome::Hit(second)
-        } else {
-            Outcome::Missed(second)
-        };
+        let acted = world.perceived_changes()[6];
         assert_eq!(
-            world.perceived_changes()[5],
-            PerceivedChange {
-                time: Time::ZERO,
-                entity: third,
-                kind: ChangeKind::Act(outcome),
-            },
+            (acted.time, acted.entity),
+            (Time::ZERO, third),
             "seed {seed}"
         );
+        if first_strike {
+            assert!(
+                matches!(
+                    acted.kind,
+                    ChangeKind::Act(Outcome::Hit { target, .. }) if target == second
+                ),
+                "seed {seed}: {acted:?}"
+            );
+        } else {
+            assert_eq!(
+                acted.kind,
+                ChangeKind::Act(Outcome::Missed(second)),
+                "seed {seed}"
+            );
+        }
         first_and_second_strikes.push((first_strike, second_strike));
     }
     // The seeds tell the first index of the third character from its
@@ -592,9 +654,13 @@ fn a_lethal_hit_made_by_a_move_kills_like_an_explicit_attack() {
     // hostile (C5). Both strikes of the characters hit.
     let (_, cast) = ambush_cast(0, false);
     let seed = seed_where(|seed| {
+        // B13: both hits land on one carrier of live, so the second kills.
+        let part = lands_on(seed, cast.first, 0, BodyPlan::Quadruped);
         draw::draw(seed, Purpose::Target, cast.creature, 0) % 2 == 1
             && strikes(seed, cast.first, 0)
             && strikes(seed, cast.second, 0)
+            && matches!(part, Part::Head | Part::Torso)
+            && lands_on(seed, cast.second, 0, BodyPlan::Quadruped) == part
     });
     let after_the_first_turn = |lethal| {
         let (mut world, cast) = ambush_cast(seed, false);
@@ -722,15 +788,16 @@ fn an_entity_created_after_a_death_gets_an_id_never_issued_before() {
             }),
             "third {with_third}: {stranger:?} never acts"
         );
-        // The dead creature is named by the two hits, the change of
-        // condition after the first (A10) and the death, then never again.
+        // The dead creature is named by the two hits, the state of the part
+        // and the change of condition after the first (B35, B36), and the
+        // death, then never again.
         assert!(
-            world.perceived_changes()[..4]
+            world.perceived_changes()[..5]
                 .iter()
                 .all(|&change| names(change, cast.creature))
         );
         assert!(
-            world.perceived_changes()[4..]
+            world.perceived_changes()[5..]
                 .iter()
                 .all(|&change| !names(change, cast.creature))
         );
@@ -738,22 +805,24 @@ fn an_entity_created_after_a_death_gets_an_id_never_issued_before() {
 }
 
 #[test]
-fn a_character_survives_three_hits() {
-    // A7: 10 hit points, less 3 at each hit (A6).
-    for seed in 0..8 {
-        let (world, target) = strike_a_character(seed, 3);
+fn a_character_survives_two_hits_on_its_torso() {
+    // B6, B8: the torso of a biped holds 8 points, less 3 at each hit, so
+    // two hits leave it at 2 and in use.
+    for seed in seeds_of_hits_on_a_torso::<4>(2) {
+        let (world, target) = strike_a_character(seed, 2);
         assert_eq!(standing(&world, target), Some(at(2, 1)), "seed {seed}");
         assert_eq!(deaths(&world), [], "seed {seed}");
     }
 }
 
 #[test]
-fn the_fourth_hit_on_a_character_kills_it_and_a_stranger_follows_it() {
-    // A6, A7: 10 hit points, less 3 at each hit. Spec 0003, S3: a character
-    // dies under the rule of a creature (D1), and a stranger follows it (D6)
-    // at the end of the ellipsis, which the attacker waits through (D7).
-    for seed in 0..8 {
-        let (mut world, target) = strike_a_character(seed, 4);
+fn the_third_hit_on_the_torso_of_a_character_kills_it_and_a_stranger_follows_it() {
+    // B6, B8, B13: three hits take a torso of 8 points out of use, and the
+    // torso carries live. Spec 0003, S3: a character dies under the rule of
+    // a creature (D1), and a stranger follows it (D6) at the end of the
+    // ellipsis, which the attacker waits through (D7).
+    for seed in seeds_of_hits_on_a_torso::<4>(3) {
+        let (mut world, target) = strike_a_character(seed, 3);
         assert_eq!(deaths(&world), [target], "seed {seed}");
         assert_eq!(standing(&world, target), None, "seed {seed}");
         let died = world

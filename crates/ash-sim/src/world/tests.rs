@@ -5,6 +5,8 @@ use ash_core::tile::Direction;
 use ash_core::draw;
 
 use super::*;
+use crate::body::PartState;
+use crate::body::plan::{BodyPlan, Part};
 use crate::combat::Condition;
 use crate::controller::Choice;
 use crate::death::Corpse;
@@ -27,11 +29,24 @@ fn authored(species: Species, speed: u64, healing_time: u64) -> Parameters {
 /// the test by name instead of hanging it.
 const SEARCHED: u64 = 10_000;
 
-/// A6: whether the first draw of `seed` for the attacks of `attacker`
-/// hits: mapped to one of 100 values, it leaves less than 70.
-fn first_strike_hits(seed: u64, attacker: EntityId) -> bool {
+/// A6: whether the draw number `index` of `seed` for the attacks of
+/// `attacker` hits: mapped to one of 100 values, it leaves less than 70.
+fn strike_hits(seed: u64, attacker: EntityId, index: u64) -> bool {
     let percent = NonZeroU64::new(100).expect("100 is not zero");
-    draw::below(draw::draw(seed, Purpose::Attack, attacker, 0), percent) < 70
+    draw::below(draw::draw(seed, Purpose::Attack, attacker, index), percent) < 70
+}
+
+/// A6: whether the first strike of `attacker` hits on `seed`.
+fn first_strike_hits(seed: u64, attacker: EntityId) -> bool {
+    strike_hits(seed, attacker, 0)
+}
+
+/// B25: the part the hit number `index` of `attacker` lands on, in a target
+/// of `plan`, on the world of `seed`. Only a hit draws a location, so
+/// `index` counts the hits of `attacker`, never its attacks.
+fn lands_on(seed: u64, attacker: EntityId, index: u64, plan: BodyPlan) -> Part {
+    let drawn = draw::draw(seed, Purpose::HitLocation, attacker, index);
+    plan.part_of_a_hit(draw::below(drawn, plan.total_weight()))
 }
 
 /// Gives `world` the first seed that `wanted` accepts. The world has not
@@ -94,7 +109,7 @@ fn apply_installs_every_index_a_handle_consumed_for_one_purpose() {
         });
         assert_eq!(
             Purpose::ALL.map(|purpose| world.draw_count(subject, purpose)),
-            [installed, 0, 0, 0]
+            [installed, 0, 0, 0, 0]
         );
     }
 }
@@ -300,7 +315,7 @@ fn a_passed_dead_entry_acts_nothing_and_leaves_one_entry_per_embodied_entity() {
             Effect::Remove { entity: dead },
             Effect::Damage {
                 entity: wounded,
-                health: Health { current: 3, max: 6 },
+                body: struck(BodyPlan::Quadruped, 16, Part::Torso, 1),
             },
         ],
         draws: None,
@@ -326,184 +341,210 @@ fn a_passed_dead_entry_acts_nothing_and_leaves_one_entry_per_embodied_entity() {
     assert_eq!(scheduled, [character, wounded].map(Entry::Turn));
 }
 
-/// A11: a hit is followed by a change of condition only when it crosses
-/// a threshold of A10. Of 20 hit points, half is 10 and a quarter is 5;
-/// a hit removes 3 (A6). The struck character perceives its hit points
-/// first (A9).
+/// B35, B36, B38: a hit is followed by a change of condition only when it
+/// leaves a whole body. The struck character perceives its own numbers
+/// first, then the new state of the part, then the condition (B33, B36). Two
+/// hits on the torso of a biped: 8 points, then 5, which is still unhurt,
+/// then 2, which is hurt (B9).
 #[test]
-fn a_hit_changes_the_condition_only_when_it_crosses_a_threshold() {
-    let hits = [
-        (20, Some(Condition::Wounded)),
-        (17, None),
-        // To exactly half, then below it.
-        (13, None),
-        (12, Some(Condition::BadlyWounded)),
-        (9, None),
-        // To exactly a quarter, then below it.
-        (8, None),
-        (7, Some(Condition::Dying)),
-        (4, None),
-    ];
-    let east = TilePosition { x: 2, y: 1, z: 0 };
-    for (current, crossed) in hits {
-        // The target is a character, so the world stops at its turn.
-        let mut world = World::new(0, Speed::new(1));
-        let attacker = world.awaited();
-        reseed(&mut world, |seed| first_strike_hits(seed, attacker));
-        let target = create(
-            &mut world,
-            Parameters {
-                hit_points: 20,
-                ..Species::Character.parameters()
-            },
-            east,
-            Controller::Player,
-            Health { current, max: 20 },
-        );
-
-        assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
-
-        let mut expected = alloc::vec![
-            PerceivedChange {
-                time: Time::ZERO,
-                entity: attacker,
-                kind: ChangeKind::Act(Outcome::Hit(target)),
-            },
-            PerceivedChange {
-                time: Time::ZERO,
-                entity: target,
-                kind: ChangeKind::HitPoints {
-                    current: current - 3,
-                    max: 20,
-                },
-            },
-        ];
-        expected.extend(crossed.map(|condition| PerceivedChange {
-            time: Time::ZERO,
-            entity: target,
-            kind: ChangeKind::Condition(condition),
-        }));
-        assert_eq!(world.perceived_changes, expected, "{current} of 20");
-    }
-}
-
-/// A9, A11: a hit that leaves a character in the same condition adds its
-/// hit points, which it alone perceives, and no change of condition. Of
-/// 20 hit points, 17 and 14 are both below full and not below half.
-#[test]
-fn a_hit_that_keeps_the_condition_of_a_character_adds_its_hit_points_alone() {
+fn a_hit_adds_the_condition_only_when_it_leaves_a_whole_body() {
     // The target is a character, so the world stops at its turn.
     let mut world = World::new(0, Speed::new(1));
     let attacker = world.awaited();
-    reseed(&mut world, |seed| first_strike_hits(seed, attacker));
+    reseed(&mut world, |seed| {
+        (0..2).all(|index| {
+            strike_hits(seed, attacker, index)
+                && lands_on(seed, attacker, index, BodyPlan::Biped) == Part::Torso
+        })
+    });
     let east = TilePosition { x: 2, y: 1, z: 0 };
-    let target = create(
-        &mut world,
-        Parameters {
-            hit_points: 20,
-            ..Species::Character.parameters()
-        },
-        east,
-        Controller::Player,
-        Health {
-            current: 17,
-            max: 20,
-        },
+    let target = world.create_entity(Species::Character.parameters(), east, Controller::Player);
+    let hit = |time| PerceivedChange {
+        time,
+        entity: attacker,
+        kind: ChangeKind::Act(Outcome::Hit {
+            target,
+            part: Part::Torso,
+        }),
+    };
+    let of_target = |time, kind| PerceivedChange {
+        time,
+        entity: target,
+        kind,
+    };
+
+    // B38, B40: a character heals one point every 200 time units of
+    // waiting, so the two waits of 50 the target takes between the blows
+    // leave it short, and the second hit reads the first.
+    let mut times = alloc::vec![];
+    for _ in 0..2 {
+        while world.awaited() != attacker {
+            assert_eq!(world.submit(Action::Wait), Ok(()));
+        }
+        times.push(world.clock());
+        assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
+    }
+
+    let own = |time| {
+        world
+            .perceived_changes
+            .iter()
+            .filter(|change| change.time == time && change.entity == target)
+            .find_map(|change| match change.kind {
+                ChangeKind::Health(own) => Some(own),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("the target perceives no numbers at {time:?}"))
+    };
+    let (first, second) = (times[0], times[1]);
+    assert_ne!(first, second);
+    let waited = ChangeKind::Act(Outcome::Waited);
+    assert_eq!(
+        world.perceived_changes,
+        [
+            hit(first),
+            of_target(first, ChangeKind::Health(own(first))),
+            of_target(first, ChangeKind::Condition(Condition::Wounded)),
+            // The two waits of the target, which leave it short of a point.
+            of_target(first, waited),
+            of_target(Time::new(50), waited),
+            hit(second),
+            of_target(second, ChangeKind::Health(own(second))),
+            of_target(
+                second,
+                ChangeKind::PartState {
+                    part: Part::Torso,
+                    state: PartState::Hurt,
+                }
+            ),
+        ]
     );
+    // B33: the numbers each hit left, which the target alone perceives.
+    let points = |time| {
+        own(time)
+            .body
+            .part(Part::Torso)
+            .map(|points| (points.current, points.max))
+    };
+    assert_eq!(
+        (points(first), points(second)),
+        (Some((5, 8)), Some((2, 8)))
+    );
+}
+
+/// B33, R18: the numbers of a hit reach the struck character alone, and the
+/// state of the part and the condition reach every other character.
+#[test]
+fn a_hit_shows_its_numbers_to_the_struck_character_alone() {
+    // The target is a character, so the world stops at its turn.
+    let mut world = World::new(0, Speed::new(1));
+    let attacker = world.awaited();
+    reseed(&mut world, |seed| {
+        first_strike_hits(seed, attacker)
+            && lands_on(seed, attacker, 0, BodyPlan::Biped) == Part::Torso
+    });
+    let east = TilePosition { x: 2, y: 1, z: 0 };
+    let target = world.create_entity(Species::Character.parameters(), east, Controller::Player);
 
     assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
 
     let hit = PerceivedChange {
         time: Time::ZERO,
         entity: attacker,
-        kind: ChangeKind::Act(Outcome::Hit(target)),
+        kind: ChangeKind::Act(Outcome::Hit {
+            target,
+            part: Part::Torso,
+        }),
     };
-    let hit_points = PerceivedChange {
+    let numbers = world.perceived_changes[1];
+    let condition = PerceivedChange {
         time: Time::ZERO,
         entity: target,
-        kind: ChangeKind::HitPoints {
-            current: 14,
-            max: 20,
-        },
+        kind: ChangeKind::Condition(Condition::Wounded),
     };
-    assert_eq!(world.perceived_changes, [hit, hit_points]);
+    assert!(
+        matches!(numbers.kind, ChangeKind::Health(_)) && numbers.entity == target,
+        "{numbers:?}"
+    );
+    assert_eq!(world.perceived_changes, [hit, numbers, condition]);
     assert_eq!(
         world.perceived_changes_of(target).collect::<Vec<_>>(),
-        [hit, hit_points]
+        [hit, numbers]
     );
     assert_eq!(
         world.perceived_changes_of(attacker).collect::<Vec<_>>(),
-        [hit]
+        [hit, condition]
     );
 }
 
-/// A10, A11: a hit that crosses two thresholds at once changes the
-/// condition to the one the hit points left show, not to the next worse
-/// one. Of 4 hit points, a hit leaves 1 (A6): below half, and not below
-/// a quarter.
+/// B9, B36: a hit that takes a part from unhurt to out of use shows the
+/// state it reached, never the hurt it skipped. The eyes of a biped hold 2
+/// points, and a hit removes 3.
 #[test]
-fn a_hit_across_two_thresholds_changes_the_condition_to_the_one_reached() {
+fn a_hit_across_two_states_shows_the_state_the_part_reached() {
     // The target is a character, so the world stops at its turn.
     let mut world = World::new(0, Speed::new(1));
     let attacker = world.awaited();
-    reseed(&mut world, |seed| first_strike_hits(seed, attacker));
-    let east = TilePosition { x: 2, y: 1, z: 0 };
-    world.apply(Effects {
-        in_order: alloc::vec![Effect::Create {
-            parameters: Parameters {
-                hit_points: 4,
-                ..Species::Character.parameters()
-            },
-            position: east,
-            controller: Controller::Player,
-        }],
-        draws: None,
+    reseed(&mut world, |seed| {
+        first_strike_hits(seed, attacker)
+            && lands_on(seed, attacker, 0, BodyPlan::Biped) == Part::Eyes
     });
-    let target = world
-        .store()
-        .occupant(east)
-        .expect("the target stands east");
+    let east = TilePosition { x: 2, y: 1, z: 0 };
+    let target = world.create_entity(Species::Character.parameters(), east, Controller::Player);
 
     assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
 
+    let of_target = |kind| PerceivedChange {
+        time: Time::ZERO,
+        entity: target,
+        kind,
+    };
+    let numbers = world.perceived_changes[1];
+    assert!(
+        matches!(numbers.kind, ChangeKind::Health(_)) && numbers.entity == target,
+        "{numbers:?}"
+    );
     assert_eq!(
         world.perceived_changes,
         [
             PerceivedChange {
                 time: Time::ZERO,
                 entity: attacker,
-                kind: ChangeKind::Act(Outcome::Hit(target)),
+                kind: ChangeKind::Act(Outcome::Hit {
+                    target,
+                    part: Part::Eyes,
+                }),
             },
-            PerceivedChange {
-                time: Time::ZERO,
-                entity: target,
-                kind: ChangeKind::HitPoints { current: 1, max: 4 },
-            },
-            PerceivedChange {
-                time: Time::ZERO,
-                entity: target,
-                kind: ChangeKind::Condition(Condition::BadlyWounded),
-            },
+            numbers,
+            of_target(ChangeKind::PartState {
+                part: Part::Eyes,
+                state: PartState::OutOfUse,
+            }),
+            of_target(ChangeKind::Condition(Condition::Wounded)),
         ]
     );
 }
 
 /// A11: a creature that dies of the attack does not change disposition.
 /// No play reaches this case: the first attack on a neutral creature
-/// provokes it, and one hit cannot kill a creature at full hit points.
+/// provokes it, and no single hit kills a whole body (B5).
 #[test]
 fn a_neutral_creature_that_the_hit_kills_changes_no_disposition() {
-    // A hit removes 3 hit points (A6).
+    // B6, B13: the head of a quadruped holds 4 points, so a hit on a head
+    // already at 1 takes it out of use and live becomes nothing.
     let mut world = World::new(0, Speed::new(1));
     let attacker = world.awaited();
-    reseed(&mut world, |seed| first_strike_hits(seed, attacker));
+    reseed(&mut world, |seed| {
+        first_strike_hits(seed, attacker)
+            && lands_on(seed, attacker, 0, BodyPlan::Quadruped) == Part::Head
+    });
     let east = TilePosition { x: 2, y: 1, z: 0 };
     let target = create(
         &mut world,
         Species::NeutralCreature.parameters(),
         east,
         Controller::Simulation,
-        Health { current: 3, max: 6 },
+        struck(BodyPlan::Quadruped, 16, Part::Head, 1),
     );
 
     assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
@@ -515,7 +556,10 @@ fn a_neutral_creature_that_the_hit_kills_changes_no_disposition() {
             PerceivedChange {
                 time: Time::ZERO,
                 entity: attacker,
-                kind: ChangeKind::Act(Outcome::Hit(target)),
+                kind: ChangeKind::Act(Outcome::Hit {
+                    target,
+                    part: Part::Head,
+                }),
             },
             PerceivedChange {
                 time: Time::ZERO,
@@ -530,29 +574,31 @@ fn a_neutral_creature_that_the_hit_kills_changes_no_disposition() {
     assert_eq!(world.awaited(), attacker);
 }
 
-/// F4: `apply` writes the health a damage carries, as carried, and
-/// decides nothing. The rule returns the change of condition.
+/// F4: `apply` writes the body a damage carries, as carried, and decides
+/// nothing. The rule returns the state of the part and the condition.
 #[test]
-fn a_damage_writes_the_health_it_carries_and_perceives_nothing() {
+fn a_damage_writes_the_body_it_carries_and_perceives_nothing() {
+    let plan = BodyPlan::Quadruped;
     let mut world = World::new(0, Speed::new(1));
     let creature = world.create_entity(
         Species::BeingHostileByNature.parameters(),
         TilePosition { x: 2, y: 1, z: 0 },
         Controller::Simulation,
     );
-    // Not what a hit leaves of 6 hit points (A6), and below every
-    // threshold (A10).
-    let health = Health { current: 1, max: 6 };
+    // Two parts short at once, which no single hit leaves (B8).
+    let body = Body::whole(plan, 16)
+        .hit(plan, Part::Head)
+        .hit(plan, Part::FrontRightLeg);
 
     world.apply(Effects {
         in_order: alloc::vec![Effect::Damage {
             entity: creature,
-            health,
+            body,
         }],
         draws: None,
     });
 
-    assert_eq!(world.store().health(creature), health);
+    assert_eq!(world.store().body(creature), body);
     assert_eq!(world.perceived_changes, []);
 }
 
@@ -602,7 +648,7 @@ fn a_damage_to_an_id_the_world_never_issued_crashes_as_never_issued() {
     world.apply(Effects {
         in_order: alloc::vec![Effect::Damage {
             entity: EntityId::new(1),
-            health: Health { current: 3, max: 6 },
+            body: struck(BodyPlan::Quadruped, 16, Part::Torso, 1),
         }],
         draws: None,
     });
@@ -703,7 +749,7 @@ fn every_offer_costs_the_time_its_submission_charges() {
                         effect,
                         Effect::Perceive(PerceivedChange {
                             entity,
-                            kind: ChangeKind::Act(Outcome::Hit(_) | Outcome::Missed(_)),
+                            kind: ChangeKind::Act(Outcome::Hit { .. } | Outcome::Missed(_)),
                             ..
                         }) if *entity == actor
                     )
@@ -862,14 +908,14 @@ fn the_move_of_a_creature_into_a_creature_hostile_toward_it_is_a_bump() {
 }
 
 /// A new entity at `position`, with `parameters`, as a creation writes
-/// it, then left `health` by a damage (A6). The maximum of `health` is
-/// the hit points of `parameters`.
+/// it, then left `body` by a damage (B7). `body` follows the plan of
+/// `parameters`.
 fn create(
     world: &mut World,
     parameters: Parameters,
     position: TilePosition,
     controller: Controller,
-    health: Health,
+    body: Body,
 ) -> EntityId {
     world.apply(Effects {
         in_order: alloc::vec![Effect::Create {
@@ -884,10 +930,17 @@ fn create(
         .occupant(position)
         .expect("the entity stands there");
     world.apply(Effects {
-        in_order: alloc::vec![Effect::Damage { entity, health }],
+        in_order: alloc::vec![Effect::Damage { entity, body }],
         draws: None,
     });
     entity
+}
+
+/// B8: the body of `plan`, with `blood` blood, that `hits` hits on `part`
+/// leave. A test that needs a body short of points builds it from the hits
+/// that lead to it: no point count is written directly.
+fn struck(plan: BodyPlan, blood: u32, part: Part, hits: usize) -> Body {
+    (0..hits).fold(Body::whole(plan, blood), |body, _| body.hit(plan, part))
 }
 
 /// The character `character` waits on its next turn, every other
@@ -904,6 +957,28 @@ fn wait_of(world: &mut World, character: EntityId) -> Vec<PerceivedChange> {
     assert_eq!(world.submit(Action::Wait), Ok(()));
     assert_eq!(world.store().draw_counts, counts, "the wait drew");
     world.perceived_changes[seen..].to_vec()
+}
+
+/// B33: the one change of `changes` that carries the numbers of a body, and
+/// the points of `part` it shows. A test builds no `OwnHealth`: the
+/// perception alone fills it, for the character it belongs to (R18).
+#[track_caller]
+fn numbers(changes: &[PerceivedChange], part: Part) -> (PerceivedChange, (u32, u32)) {
+    let carried: Vec<&PerceivedChange> = changes
+        .iter()
+        .filter(|change| matches!(change.kind, ChangeKind::Health(_)))
+        .collect();
+    let [change] = carried[..] else {
+        panic!(
+            "{} changes of {changes:?} carry numbers, not one",
+            carried.len()
+        )
+    };
+    let ChangeKind::Health(own) = change.kind else {
+        panic!("{change:?} carries no numbers")
+    };
+    let points = own.body.part(part).expect("the plan holds the part");
+    (*change, (points.current, points.max))
 }
 
 /// `entity` waits once, at its speed, its controller aside: the effects
@@ -928,7 +1003,7 @@ fn a_creature_keeps_its_healing_numbers_through_a_change_of_disposition() {
     let mut world = World::new(0, Speed::new(1));
     let character = world.awaited();
     let east = TilePosition { x: 2, y: 1, z: 0 };
-    let wounded = Health { current: 5, max: 6 };
+    let wounded = struck(BodyPlan::Quadruped, 16, Part::Torso, 1);
     let neutral = authored(Species::NeutralCreature, 2, 1000);
     let creature = create(&mut world, neutral, east, Controller::Simulation, wounded);
     for _ in 0..20 {
@@ -966,12 +1041,17 @@ fn a_creature_keeps_its_healing_numbers_through_a_change_of_disposition() {
 
     for count in 21..40 {
         heal_by_waiting(&mut world, creature);
-        assert_eq!(world.store().health(creature), wounded, "wait {count}");
+        assert_eq!(world.store().body(creature), wounded, "wait {count}");
     }
     heal_by_waiting(&mut world, creature);
+    // B39: the blood is at its maximum, so the point goes to the torso,
+    // the only part short of points.
     assert_eq!(
-        world.store().health(creature),
-        Health { current: 6, max: 6 }
+        world
+            .store()
+            .body(creature)
+            .points(BodyPlan::Quadruped, Part::Torso),
+        4
     );
     assert_eq!(world.store().waiting_time(creature), 0);
 }
@@ -1135,7 +1215,7 @@ fn two_worlds_that_differ_by_one_authored_regard_differ() {
 /// H2: a creature created hostile has the healing time of a creature,
 /// as a neutral one has.
 #[test]
-fn a_creature_created_hostile_has_a_healing_time_of_100() {
+fn a_creature_created_hostile_has_the_healing_time_of_a_creature() {
     let mut world = World::new(0, Speed::new(1));
     let east = TilePosition { x: 2, y: 1, z: 0 };
     let creature = world.create_entity(
@@ -1143,7 +1223,7 @@ fn a_creature_created_hostile_has_a_healing_time_of_100() {
         east,
         Controller::Simulation,
     );
-    assert_eq!(world.store().healing_time(creature).get(), 100);
+    assert_eq!(world.store().healing_time(creature).get(), 20);
 }
 
 /// C17, C34, C37, spec 0005, S5: "The sight reaches and the patiences are
@@ -1181,11 +1261,13 @@ fn each_species_gives_its_creations_the_sight_and_the_patience_of_c34() {
     );
 }
 
-/// H2, H4: a neutral creature, created with the healing time of a
-/// creature and struck to 5 of 6, regains its hit point on its 4th wait
-/// of 25, which keeps no remainder.
+/// H2, H4, B38, B39: a neutral creature struck on its torso regains one
+/// point at each of its waits of 25, with the healing time of 20 its
+/// species gives it, and keeps the remainder of that division. Its blood is
+/// at its maximum, so every point goes to the torso.
 #[test]
-fn a_struck_creature_regains_a_hit_point_on_its_4th_wait() {
+fn a_struck_creature_regains_a_point_at_each_wait_and_keeps_the_remainder() {
+    let plan = BodyPlan::Quadruped;
     let mut world = World::new(0, Speed::new(1));
     let east = TilePosition { x: 2, y: 1, z: 0 };
     let creature = world.create_entity(
@@ -1193,42 +1275,46 @@ fn a_struck_creature_regains_a_hit_point_on_its_4th_wait() {
         east,
         Controller::Simulation,
     );
-    let wounded = Health { current: 5, max: 6 };
     world.apply(Effects {
         in_order: alloc::vec![Effect::Damage {
             entity: creature,
-            health: wounded,
+            body: struck(plan, 16, Part::Torso, 1),
         }],
         draws: None,
     });
-    for count in 1..4 {
+
+    // B6: the torso of a quadruped holds 6 points, so a hit leaves 3.
+    for (count, points, remainder) in [(1, 4, 5), (2, 5, 10), (3, 6, 15)] {
         heal_by_waiting(&mut world, creature);
-        assert_eq!(world.store().health(creature), wounded, "wait {count}");
+        assert_eq!(
+            (
+                world.store().body(creature).points(plan, Part::Torso),
+                world.store().waiting_time(creature)
+            ),
+            (points, remainder),
+            "wait {count}"
+        );
     }
+    // H5, B40: a whole body adds up no waiting time, so the remainder of
+    // the last wait stays.
     heal_by_waiting(&mut world, creature);
-    assert_eq!(
-        world.store().health(creature),
-        Health { current: 6, max: 6 }
-    );
-    assert_eq!(world.store().waiting_time(creature), 0);
+    assert!(world.store().body(creature).is_whole(plan));
+    assert_eq!(world.store().waiting_time(creature), 15);
 }
 
-/// H2, H7, H10: the turn of a character carries the healing time of its
-/// creation, 100 here, and its time to full hit points counts with it.
+/// H2, H7, H10, B41: the turn of a character carries the healing time of
+/// its creation, 100 here, and its time to a whole body counts with it: the
+/// three points its torso misses, at 100 each.
 #[test]
 fn the_turn_of_a_character_carries_the_healing_time_of_its_creation() {
     let mut world = World::new(0, Speed::new(1));
     let east = TilePosition { x: 2, y: 1, z: 0 };
-    let health = Health {
-        current: 7,
-        max: 10,
-    };
     let character = create(
         &mut world,
         authored(Species::Character, 1, 100),
         east,
         Controller::Player,
-        health,
+        struck(BodyPlan::Biped, 20, Part::Torso, 1),
     );
     while world.awaited() != character {
         assert_eq!(world.submit(Action::Wait), Ok(()));
@@ -1238,7 +1324,7 @@ fn the_turn_of_a_character_carries_the_healing_time_of_its_creation() {
         (
             turn.healing_time,
             turn.waiting_time,
-            turn.time_to_full_hit_points
+            turn.time_to_a_whole_body
         ),
         (100, 0, 300)
     );
@@ -1264,7 +1350,7 @@ fn the_turn_of_another_entity_is_hidden_from_this_character() {
 }
 
 /// F3: a snapshot for an id the world never issued crashes as such. It
-/// never comes back whole, with hit points for no entity.
+/// never comes back whole, with the body of no entity.
 #[test]
 #[should_panic(expected = "this world never issued")]
 fn a_snapshot_for_an_id_the_world_never_issued_crashes_as_never_issued() {
@@ -1274,23 +1360,20 @@ fn a_snapshot_for_an_id_the_world_never_issued_crashes_as_never_issued() {
     let _ = world.snapshot(EntityId::new(1));
 }
 
-/// H2, H4: a character created with a healing time of 100 regains its
-/// hit point on its 2nd wait of 50, which keeps no remainder. It is then
-/// unhurt to the others (A10).
+/// H2, H4, B39: a character created with a healing time of 100 regains one
+/// point on every 2nd wait of 50, which keeps no remainder. Its eyes, which
+/// a hit took out of use, miss 2 points, so the body becomes whole on the
+/// 4th wait and the others perceive it unhurt then (B35, B38).
 #[test]
-fn a_character_created_with_a_healing_time_of_100_regains_a_hit_point_on_its_2nd_wait() {
+fn a_character_created_with_a_healing_time_of_100_regains_a_point_on_every_2nd_wait() {
     let mut world = World::new(0, Speed::new(1));
     let east = TilePosition { x: 2, y: 1, z: 0 };
-    let health = Health {
-        current: 9,
-        max: 10,
-    };
     let character = create(
         &mut world,
         authored(Species::Character, 1, 100),
         east,
         Controller::Player,
-        health,
+        struck(BodyPlan::Biped, 20, Part::Eyes, 1),
     );
     let change = |time, kind| PerceivedChange {
         time: Time::new(time),
@@ -1298,117 +1381,143 @@ fn a_character_created_with_a_healing_time_of_100_regains_a_hit_point_on_its_2nd
         kind,
     };
     let waited = ChangeKind::Act(Outcome::Waited);
+    let state = |time, state| {
+        change(
+            time,
+            ChangeKind::PartState {
+                part: Part::Eyes,
+                state,
+            },
+        )
+    };
 
+    // B6, B9: the eyes of a biped hold 2 points, so one is hurt.
     assert_eq!(wait_of(&mut world, character), [change(0, waited)]);
     assert_eq!(world.store().waiting_time(character), 50);
+    let second = wait_of(&mut world, character);
+    let (own, points) = numbers(&second, Part::Eyes);
     assert_eq!(
-        wait_of(&mut world, character),
+        second,
+        [change(50, waited), own, state(50, PartState::Hurt)]
+    );
+    assert_eq!(points, (1, 2));
+    assert_eq!(world.store().waiting_time(character), 0);
+
+    assert_eq!(wait_of(&mut world, character), [change(100, waited)]);
+    let fourth = wait_of(&mut world, character);
+    let (own, points) = numbers(&fourth, Part::Eyes);
+    assert_eq!(
+        fourth,
         [
-            change(50, waited),
-            change(
-                50,
-                ChangeKind::HitPoints {
-                    current: 10,
-                    max: 10
-                }
-            ),
-            change(50, ChangeKind::Condition(Condition::Unhurt)),
+            change(150, waited),
+            own,
+            state(150, PartState::Unhurt),
+            change(150, ChangeKind::Condition(Condition::Unhurt)),
         ]
     );
-    assert_eq!(world.store().waiting_time(character), 0);
-    // H5: at the maximum, the waiting time does not move.
-    assert_eq!(wait_of(&mut world, character), [change(100, waited)]);
+    assert_eq!(points, (2, 2));
+    // H5: at a whole body, the waiting time does not move.
+    assert_eq!(wait_of(&mut world, character), [change(200, waited)]);
     assert_eq!(world.store().waiting_time(character), 0);
 }
 
-/// H4: a wait that reaches a healing time of 20 twice gives two hit
-/// points, perceived as one change. 9 of 10 is as wounded as 7 (A10).
+/// H4, B39: a wait that reaches a healing time of 20 twice gives two
+/// points, perceived as one change of the numbers.
 #[test]
-fn a_wait_that_reaches_the_healing_time_twice_gives_two_hit_points_as_one_change() {
+fn a_wait_that_reaches_the_healing_time_twice_gives_two_points_as_one_change() {
     let mut world = World::new(0, Speed::new(1));
     let east = TilePosition { x: 2, y: 1, z: 0 };
-    let health = Health {
-        current: 7,
-        max: 10,
-    };
     let character = create(
         &mut world,
         authored(Species::Character, 1, 20),
         east,
         Controller::Player,
-        health,
+        struck(BodyPlan::Biped, 20, Part::Head, 1),
     );
 
+    // B6, B9: the head of a biped holds 4 points, so a hit leaves 1, which
+    // is hurt, and two points bring it back to unhurt.
+    let changes = wait_of(&mut world, character);
+    let (own, points) = numbers(&changes, Part::Head);
     assert_eq!(
-        wait_of(&mut world, character),
+        changes,
         [
             PerceivedChange {
                 time: Time::ZERO,
                 entity: character,
                 kind: ChangeKind::Act(Outcome::Waited),
             },
+            own,
             PerceivedChange {
                 time: Time::ZERO,
                 entity: character,
-                kind: ChangeKind::HitPoints {
-                    current: 9,
-                    max: 10
+                kind: ChangeKind::PartState {
+                    part: Part::Head,
+                    state: PartState::Unhurt,
                 },
             },
         ]
     );
+    assert_eq!(points, (3, 4));
     assert_eq!(world.store().waiting_time(character), 10);
 }
 
-/// H4, H5: a wait of 50 reaches a healing time of 20 twice, but only one
-/// hit point is lacking. Each reach takes its healing time all the same:
-/// the waiting time keeps 10, never the 30 a later hit would turn into
-/// two hit points at once.
+/// H4, H5: a wait of 50 reaches a healing time of 30 twice, but only one
+/// point is lacking. Each reach takes its healing time all the same: the
+/// waiting time keeps 10, never the 40 a later hit would turn into two
+/// points at once.
 #[test]
-fn a_wait_that_reaches_the_maximum_keeps_less_than_the_healing_time() {
+fn a_wait_that_reaches_a_whole_body_keeps_less_than_the_healing_time() {
+    let plan = BodyPlan::Biped;
     let mut world = World::new(0, Speed::new(1));
     let east = TilePosition { x: 2, y: 1, z: 0 };
-    let health = Health {
-        current: 9,
-        max: 10,
-    };
     let character = create(
         &mut world,
-        authored(Species::Character, 1, 20),
+        authored(Species::Character, 1, 30),
         east,
         Controller::Player,
-        health,
+        struck(plan, 20, Part::Eyes, 1),
     );
 
+    // The first wait of 50 gives one of the two points the eyes miss and
+    // keeps 20; the second reaches 30 twice with one point left to give.
+    wait_of(&mut world, character);
+    assert_eq!(world.store().waiting_time(character), 20);
+    let changes = wait_of(&mut world, character);
+    let (own, points) = numbers(&changes, Part::Eyes);
     let change = |kind| PerceivedChange {
-        time: Time::ZERO,
+        time: Time::new(50),
         entity: character,
         kind,
     };
     assert_eq!(
-        wait_of(&mut world, character),
+        changes,
         [
             change(ChangeKind::Act(Outcome::Waited)),
-            change(ChangeKind::HitPoints {
-                current: 10,
-                max: 10
+            own,
+            change(ChangeKind::PartState {
+                part: Part::Eyes,
+                state: PartState::Unhurt,
             }),
             change(ChangeKind::Condition(Condition::Unhurt)),
         ]
     );
+    assert_eq!(points, (2, 2));
+    assert!(world.store().body(character).is_whole(plan));
     assert_eq!(world.store().waiting_time(character), 10);
-    // H10: at the maximum, whatever the waiting time keeps.
-    assert_eq!(
-        healing::time_to_full_hit_points(world.store(), character),
-        0
-    );
+    // H10, B41: at a whole body, whatever the waiting time keeps.
+    assert_eq!(healing::time_to_a_whole_body(world.store(), character), 0);
 }
 
-/// The character `victim` at 1 hit point of 10, east of the awaited
-/// character, which strikes it: its first strike hits (A6).
+/// The character `victim`, whose head is one hit from out of use, east of
+/// the awaited character, which strikes it: its first strike hits and lands
+/// on that head (A6, B25), so live becomes nothing (B13).
 fn strike_to_death_at_zero(world: &mut World, victim: EntityId) {
     let attacker = world.awaited();
-    reseed(world, |seed| first_strike_hits(seed, attacker));
+    reseed(world, |seed| {
+        first_strike_hits(seed, attacker)
+            && lands_on(seed, attacker, 0, BodyPlan::Biped) == Part::Head
+    });
     assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
     assert!(!world.is_embodied(victim));
 }
@@ -1438,18 +1547,14 @@ fn an_entity_due_at_the_arrival_before_the_death_comes_before_the_arrival() {
         character,
         TilePosition { x: 2, y: 1, z: 0 },
         Controller::Player,
-        Health::full(character.hit_points),
+        Body::whole(character.body_plan, character.blood),
     );
-    let dying = Health {
-        current: 1,
-        max: 10,
-    };
     let victim = create(
         &mut world,
         character,
         TilePosition { x: 3, y: 1, z: 0 },
         Controller::Player,
-        dying,
+        struck(character.body_plan, character.blood, Part::Head, 1),
     );
     world.apply(Effects {
         in_order: alloc::vec![Effect::EndTurn {
@@ -1493,26 +1598,23 @@ fn an_entity_due_at_the_arrival_before_the_death_comes_before_the_arrival() {
     );
 }
 
-/// D18: the ellipsis reads the numbers of the arriving stranger, 10 hit
-/// points and a healing time of 1000, never those of the dead
-/// character: 20 hit points and a healing time of 100.
+/// D18, B42: the ellipsis reads the numbers of the arriving stranger, 20
+/// blood over 30 points of parts and a healing time of 200, never those of
+/// the dead character: 40 blood and a healing time of 100.
 #[test]
 fn the_ellipsis_lasts_10_000_whatever_the_numbers_of_the_dead_character() {
     let mut world = World::new(0, Speed::new(1));
     let east = TilePosition { x: 2, y: 1, z: 0 };
-    let dying = Health {
-        current: 1,
-        max: 20,
+    let dead = Parameters {
+        blood: 40,
+        ..authored(Species::Character, 1, 100)
     };
     let victim = create(
         &mut world,
-        Parameters {
-            hit_points: 20,
-            ..authored(Species::Character, 1, 100)
-        },
+        dead,
         east,
         Controller::Player,
-        dying,
+        struck(dead.body_plan, dead.blood, Part::Head, 1),
     );
     strike_to_death_at_zero(&mut world, victim);
 
@@ -1540,16 +1642,12 @@ fn the_changes_after_a_count_read_none_of_the_earlier_changes() {
     let mut world = World::new(0, Speed::new(1));
     let striker = world.awaited();
     let east = TilePosition { x: 2, y: 1, z: 0 };
-    let dying = Health {
-        current: 1,
-        max: 10,
-    };
     let victim = create(
         &mut world,
         Species::Character.parameters(),
         east,
         Controller::Player,
-        dying,
+        struck(BodyPlan::Biped, 20, Part::Head, 1),
     );
     for _ in 0..4 {
         assert_eq!(world.submit(Action::Wait), Ok(()));

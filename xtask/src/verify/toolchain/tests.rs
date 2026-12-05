@@ -226,7 +226,7 @@ fn a_rule_receives_the_store_and_no_world() {
              let mut draws = world.draws_of(actor);\n    \
              let _ = crate::action::resolve(world, &perception, actor, choice, &mut draws);\n    \
              let _ = crate::death::arrival(world, actor);\n    \
-             let _ = crate::healing::time_to_full_hit_points(world, actor);\n}\n",
+             let _ = crate::healing::time_to_a_whole_body(world, actor);\n}\n",
     );
     let (success, stderr) = clippy(&repo);
     assert!(!success, "{stderr}");
@@ -246,7 +246,7 @@ fn every_rule_the_crate_can_call_receives_the_store() {
              let perception = crate::perception::Perception::of(world.store(), actor);\n    \
              let mut draws = world.draws_of(actor);\n    \
              let east = ash_core::tile::Direction::East;\n    \
-             let health = world.store().health(actor);\n    \
+             let body = world.store().body(actor);\n    \
              let wait = crate::action::Action::Wait;\n    \
              let cost = wait.cost(world.store().speed(actor));\n    \
              let waited = crate::perception::Outcome::Waited;\n    \
@@ -254,7 +254,7 @@ fn every_rule_the_crate_can_call_receives_the_store() {
              let _ = crate::combat::move_attacks(world, &perception, actor, east);\n    \
              let _ = crate::combat::attack(world, actor, east, &mut draws);\n    \
              let _ = crate::combat::struck(world, actor, waited);\n    \
-             let _ = crate::combat::perceived_health(world, actor, health, health);\n    \
+             let _ = crate::combat::perceived_health(world, actor, body, body);\n    \
              let _ = crate::death::effects(world, actor);\n    \
              let _ = crate::healing::waited(world, actor, cost);\n    \
              let _ = crate::intention::written(world, actor, None);\n}\n",

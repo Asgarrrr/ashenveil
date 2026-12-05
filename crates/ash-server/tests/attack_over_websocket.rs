@@ -67,9 +67,10 @@ fn play(seed: u64) -> Option<Vec<Action>> {
     let mut commands = Vec::new();
     let mut strikes = Vec::new();
     for _ in 0..MOST_COMMANDS {
-        if strikes.contains(&SimOutcome::Hit(CREATURE))
-            && strikes.contains(&SimOutcome::Missed(CREATURE))
-        {
+        let hit = strikes
+            .iter()
+            .any(|&strike| matches!(strike, SimOutcome::Hit { target, .. } if target == CREATURE));
+        if hit && strikes.contains(&SimOutcome::Missed(CREATURE)) {
             return Some(commands);
         }
         let target = standing(&world, CREATURE)?;
@@ -196,23 +197,29 @@ fn the_client_perceives_its_strikes_as_hits_and_misses() {
         .map(change_parts)
         .filter(|&(entity, _)| entity == character)
         .filter_map(|(_, outcome)| outcome)
-        .filter(|outcome| matches!(outcome, Outcome::Hit(_) | Outcome::Missed(_)))
+        .filter(|outcome| matches!(outcome, Outcome::Hit { .. } | Outcome::Missed(_)))
         .collect();
+    // B36: a hit names the part its draw landed on, whichever it is.
+    let hits = |outcomes: &[Outcome]| {
+        outcomes
+            .iter()
+            .any(|&outcome| matches!(outcome, Outcome::Hit { target, .. } if target == creature))
+    };
     assert!(
-        strikes.contains(&Outcome::Hit(creature)) && strikes.contains(&Outcome::Missed(creature)),
+        hits(&strikes) && strikes.contains(&Outcome::Missed(creature)),
         "{received:?}"
     );
     assert!(
-        strikes
-            .iter()
-            .all(|&strike| strike == Outcome::Hit(creature) || strike == Outcome::Missed(creature)),
+        strikes.iter().all(|&strike| {
+            matches!(strike, Outcome::Hit { target, .. } if target == creature)
+                || strike == Outcome::Missed(creature)
+        }),
         "{strikes:?}"
     );
     // A3: the character strikes on purpose. Its attacks alone show the
     // client a hit and a miss, not its moves into the creature (A1).
     assert!(
-        struck_by_attacks.contains(&Outcome::Hit(creature))
-            && struck_by_attacks.contains(&Outcome::Missed(creature)),
+        hits(&struck_by_attacks) && struck_by_attacks.contains(&Outcome::Missed(creature)),
         "{struck_by_attacks:?}"
     );
 }

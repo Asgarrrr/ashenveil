@@ -14,8 +14,8 @@ use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::Direction;
 use ash_core::time::Time;
 use ash_protocol::message::{
-    Action, ClientMessage, Died, Offer, PerceivedCorpse, PerceivedEntity, ResumeToken,
-    ServerMessage, Snapshot,
+    Action, ChangeKind as WireKind, ClientMessage, Died, Offer, Outcome as WireOutcome,
+    PerceivedCorpse, PerceivedEntity, ResumeToken, ServerMessage, Snapshot,
 };
 use ash_sim::action::Action as SimAction;
 use ash_sim::death::Died as SimDied;
@@ -52,7 +52,8 @@ mod server;
 #[path = "websocket/token.rs"]
 mod token;
 
-/// D18: a stranger has 10 hit points and a healing time of 1000.
+/// D18, B42: a stranger holds 50 points over its blood and its parts, at a
+/// healing time of 200.
 const ELLIPSIS: u64 = 10_000;
 
 /// The commands after which a character that has not died fails the test.
@@ -107,7 +108,7 @@ fn cost_of(outcome: Outcome, speed: Speed) -> u64 {
         Outcome::Waited => SimAction::Wait,
         Outcome::Stepped(direction) => SimAction::Move(direction),
         Outcome::Bumped(_) => SimAction::Move(Direction::North),
-        Outcome::Hit(_) | Outcome::Missed(_) => SimAction::Attack(Direction::North),
+        Outcome::Hit { .. } | Outcome::Missed(_) => SimAction::Attack(Direction::North),
         Outcome::Warned(target) => SimAction::Warn(target),
     };
     action.cost(speed).units()
@@ -236,7 +237,7 @@ impl Session {
                 .collect(),
             healing_time: turn.healing_time,
             waiting_time: turn.waiting_time,
-            time_to_full_hit_points: turn.time_to_full_hit_points,
+            time_to_a_whole_body: turn.time_to_a_whole_body,
         }
     }
 
@@ -276,14 +277,20 @@ fn the_lethal_reply_holds_the_hit_the_death_the_arrival_10_000_later_and_the_str
     expected.push(session.snapshot(stranger));
     expected.push(session.awaited(stranger));
     assert_eq!(lethal, expected);
+    // B36: the lethal hit names the part its draw landed on, whichever it
+    // is: no play of this test pins it.
+    let hit = &lethal[lethal.len() - 5];
+    assert!(
+        matches!(hit, ServerMessage::Perceived(change)
+            if change.time == Time::new(died)
+                && change.entity == session.hostile.0
+                && matches!(change.kind, WireKind::Act(WireOutcome::Hit { target, .. })
+                    if target == first)),
+        "{hit:?}"
+    );
     assert_eq!(
-        lethal[lethal.len() - 5..lethal.len() - 2],
+        lethal[lethal.len() - 4..lethal.len() - 2],
         [
-            perceived(PerceivedChange {
-                time: Time::new(died),
-                entity: session.hostile.0,
-                kind: ChangeKind::Act(Outcome::Hit(first)),
-            }),
             perceived(PerceivedChange {
                 time: Time::new(died),
                 entity: first,
@@ -366,14 +373,18 @@ fn the_lethal_reply_holds_the_hit_the_death_the_arrival_10_000_later_and_the_str
         );
     }
     let (hostile, speed) = session.hostile;
-    let after_the_death = acts(hostile)
+    let acts = acts(hostile);
+    // B36: the lethal hit names the part its draw landed on, which no cost
+    // of this slice reads, so the test takes the outcome the world holds.
+    let &(_, lethal) = acts
+        .iter()
+        .find(|&&(time, _)| time == died)
+        .expect("the lethal hit of the hostile creature");
+    let after_the_death = acts
         .into_iter()
         .find(|&(time, _)| time > died)
         .map(|(time, _)| time);
-    assert_eq!(
-        after_the_death,
-        Some(died + cost_of(Outcome::Hit(first), speed))
-    );
+    assert_eq!(after_the_death, Some(died + cost_of(lethal, speed)));
 }
 
 #[test]

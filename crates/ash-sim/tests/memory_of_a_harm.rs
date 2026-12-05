@@ -421,11 +421,12 @@ fn second_strike() -> [(u64, Action); 7] {
 #[test]
 fn a_second_strike_at_15_000_keeps_it_warning_at_20_025_and_35_000_and_it_turns_neutral_at_35_025()
 {
-    // C11: the second harm sets the time of the memory again. The seed
-    // leaves the character alive: of the four strikes of the creature
-    // around 15 000, its third to sixth attacks, one misses at least.
+    // C11: the second harm sets the time of the memory again. B13, B37:
+    // hits on one carrier of live kill a character, so the seed leaves it
+    // alive by making every strike of the creature miss: its two at zero and
+    // the four around 15 000.
     let (_, _, creature) = provoked(0);
-    let seed = seed_where(|seed| !(2..6).all(|index| strikes(seed, creature, index)));
+    let seed = seed_where(|seed| (0..6).all(|index| !strikes(seed, creature, index)));
     let (mut world, character, creature) = provoked(seed);
     let script = second_strike();
     let last = 15_000 + DURATION;

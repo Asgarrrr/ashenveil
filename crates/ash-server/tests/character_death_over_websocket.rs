@@ -16,10 +16,11 @@ use ash_core::tile::{Direction, TilePosition};
 use ash_core::time::Time;
 
 use ash_protocol::message::{
-    Action, ClientMessage, Condition, Died, Offer, PerceivedCorpse, PerceivedEntity,
-    PerceivedHealth, ResumeToken, ServerMessage, Snapshot,
+    Action, ClientMessage, Condition, Died, Offer, OwnHealth, Part, PerceivedCorpse,
+    PerceivedEntity, PerceivedHealth, ResumeToken, ServerMessage, Snapshot,
 };
 use ash_sim::action::Action as SimAction;
+use ash_sim::body::plan::Part as SimPart;
 use ash_sim::controller::Controller;
 use ash_sim::perception::{ChangeKind, Outcome, PerceivedChange};
 use ash_sim::species::Species;
@@ -31,14 +32,14 @@ use struck::start_struck_server;
 
 #[path = "websocket/action.rs"]
 mod action;
+#[path = "websocket/body.rs"]
+mod body;
 #[path = "websocket/change.rs"]
 mod change;
 #[path = "websocket/connection.rs"]
 mod connection;
 #[path = "websocket/message.rs"]
 mod message;
-#[path = "websocket/strike.rs"]
-mod strike;
 #[path = "websocket/struck.rs"]
 mod struck;
 #[path = "websocket/token.rs"]
@@ -47,22 +48,87 @@ mod token;
 /// The second character, created after the client's (F2).
 const SECOND: EntityId = EntityId::new(1);
 
-/// The token of a world where, among the first 17 strikes of the second
-/// character, one each 100 while it finds an entity to strike (A6): its
-/// fourth hit is strike 7, at 700, and strike 8 hits the stranger at its
-/// arrival; its eighth hit, the fourth on the stranger, is strike 15, at
-/// 11 400, and strike 16 misses the second stranger at its arrival.
+/// The token of a world the test plays to its end, found by a predicate on
+/// the run (ADR 0006, Consequences). The hits a death takes now depend on
+/// the parts the location draws name (B25), so no pattern of the strike
+/// draws alone describes the world the test needs.
 fn token() -> ResumeToken {
     // Each connection of the test names it: the search runs once.
     static TOKEN: OnceLock<ResumeToken> = OnceLock::new();
-    *TOKEN.get_or_init(|| {
-        token::token_where(|seed| {
-            let hits: Vec<u64> = (0..17)
-                .filter(|&index| strike::strikes(seed, SECOND, index))
-                .collect();
-            hits.len() == 8 && hits[3] == 7 && hits[4] == 8 && hits[7] == 15
-        })
+    *TOKEN.get_or_init(|| token::token_where(|seed| play_of(seed).is_some()))
+}
+
+/// The play of the test on the world of its token.
+fn play() -> Play {
+    static PLAY: OnceLock<Play> = OnceLock::new();
+    *PLAY.get_or_init(|| {
+        play_of(ash_server::world_seed(token())).expect("the search accepted this token")
     })
+}
+
+/// What the test reads of the world its token starts.
+#[derive(Clone, Copy)]
+struct Play {
+    /// The time the client's first character died.
+    first_died: u64,
+    /// The time the stranger that followed it died in turn.
+    stranger_died: u64,
+}
+
+/// The play of the test on the world of `seed`: the client's character
+/// waits until it dies, then the stranger that follows it. `None` unless
+/// both die within `MOST_WAITS` waits, the second character hits the
+/// stranger on its torso at its arrival (D9, B25), and misses the second
+/// stranger at the second arrival. The torso keeps the numbers the test
+/// pins literal: a strike hits at 0.7 and a torso weighs 7 of the 20
+/// weights of a biped, so a token serves at about one in fourteen.
+fn play_of(seed: u64) -> Option<Play> {
+    let (mut world, first, second) = world_of(seed);
+    let (first_died, lethal) = waits_until_dead(&mut world, first, second)?;
+    let stranger = world.stranger_of(first)?;
+    let on_the_torso = ChangeKind::Act(Outcome::Hit {
+        target: stranger,
+        part: SimPart::Torso,
+    });
+    if !lethal
+        .iter()
+        .any(|change| (change.entity, change.kind) == (second, on_the_torso))
+    {
+        return None;
+    }
+    let (stranger_died, lethal) = waits_until_dead(&mut world, stranger, second)?;
+    let second_stranger = world.stranger_of(stranger)?;
+    let missed = ChangeKind::Act(Outcome::Missed(second_stranger));
+    lethal
+        .iter()
+        .any(|change| (change.entity, change.kind) == (second, missed))
+        .then_some(Play {
+            first_died,
+            stranger_died,
+        })
+}
+
+/// The character the world awaits waits until `character` dies: the time
+/// of its death, and the changes of the command during which it died.
+/// `None` when it still lives after `MOST_WAITS` waits.
+fn waits_until_dead(
+    world: &mut World,
+    character: EntityId,
+    second: EntityId,
+) -> Option<(u64, Vec<PerceivedChange>)> {
+    for _ in 0..MOST_WAITS {
+        let seen = world.perceived_changes().len();
+        world.submit(SimAction::Wait).ok()?;
+        drive_second(world, second);
+        let changes = world.perceived_changes()[seen..].to_vec();
+        let died = changes
+            .iter()
+            .find(|change| (change.entity, change.kind) == (character, ChangeKind::Death));
+        if let Some(died) = died {
+            return Some((died.time.units(), changes));
+        }
+    }
+    None
 }
 /// The waits after which a character that has not died fails the test.
 const MOST_WAITS: usize = 200;
@@ -97,10 +163,10 @@ fn reply(socket: &mut Socket) -> Vec<ServerMessage> {
     }
 }
 
-/// The world of the test entry, replayed: the client's character on the
+/// The world of the test entry on `seed`: the client's character on the
 /// start tile, then the second character east of it, both at speed 1.
-fn replay() -> (World, EntityId, EntityId) {
-    let mut world = Setup::new(ash_server::world_seed(token()), Speed::new(1));
+fn world_of(seed: u64) -> (World, EntityId, EntityId) {
+    let mut world = Setup::new(seed, Speed::new(1));
     let first = world.awaited();
     let second = world.create_entity(
         Species::Character.parameters(),
@@ -109,6 +175,11 @@ fn replay() -> (World, EntityId, EntityId) {
     );
     assert_eq!(second, SECOND);
     (world.start(), first, second)
+}
+
+/// The world of the test entry, replayed.
+fn replay() -> (World, EntityId, EntityId) {
+    world_of(ash_server::world_seed(token()))
 }
 
 /// The rule of the test entry: while the world awaits `second`, or the last
@@ -200,7 +271,7 @@ impl Session {
                 .collect(),
             healing_time: turn.healing_time,
             waiting_time: turn.waiting_time,
-            time_to_full_hit_points: turn.time_to_full_hit_points,
+            time_to_a_whole_body: turn.time_to_a_whole_body,
         }
     }
 }
@@ -226,14 +297,13 @@ fn open(address: SocketAddr) -> (Session, EntityId) {
 
 /// D10: the changes of the command during which `dead` died at `died`:
 /// its wait, the lethal hit, the death, then the arrival of `stranger` on
-/// the start tile, 10 000 later (D18). D9: the second character, due then,
-/// strikes the stranger before its turn: `struck`, at the arrival.
+/// the start tile, 10 000 later (D18). Returns the changes after the
+/// arrival: D9 puts there the acts of the second character, due then.
 fn assert_died_waiting(
     changes: &[PerceivedChange],
     died: u64,
     (dead, second, stranger): (EntityId, EntityId, EntityId),
-    struck: &[(EntityId, ChangeKind)],
-) {
+) -> Vec<PerceivedChange> {
     let Some((waited, rest)) = changes.split_first() else {
         panic!("{changes:?}");
     };
@@ -247,15 +317,37 @@ fn assert_died_waiting(
         kind,
     };
     let arrived = died + 10_000;
-    let expected: Vec<PerceivedChange> = [
-        at(died, (second, ChangeKind::Act(Outcome::Hit(dead)))),
-        at(died, (dead, ChangeKind::Death)),
-        at(arrived, (stranger, ChangeKind::Arrival(START))),
-    ]
-    .into_iter()
-    .chain(struck.iter().map(|&change| at(arrived, change)))
-    .collect();
-    assert_eq!(rest, expected);
+    // H6, B33: a wait that reaches the healing time gives a point, and the
+    // character perceives the numbers of its own body right after it, at
+    // the time of the wait.
+    let healed = rest
+        .iter()
+        .take_while(|change| matches!(change.kind, ChangeKind::Health(_)))
+        .count();
+    assert!(
+        rest[..healed]
+            .iter()
+            .all(|change| (change.time, change.entity) == (waited.time, dead)),
+        "{rest:?}"
+    );
+    let [hit, death, arrival, after @ ..] = &rest[healed..] else {
+        panic!("{rest:?}");
+    };
+    // B36: the lethal hit names the part its draw landed on, whichever it
+    // is: no play of this test pins the parts of a death.
+    assert!(
+        (hit.time, hit.entity) == (Time::new(died), second)
+            && matches!(hit.kind, ChangeKind::Act(Outcome::Hit { target, .. }) if target == dead),
+        "{hit:?}"
+    );
+    assert_eq!(
+        [*death, *arrival],
+        [
+            at(died, (dead, ChangeKind::Death)),
+            at(arrived, (stranger, ChangeKind::Arrival(START))),
+        ]
+    );
+    after.to_vec()
 }
 
 /// The snapshot `message` is.
@@ -266,22 +358,22 @@ fn snapshot(message: &ServerMessage) -> &Snapshot {
     }
 }
 
-/// D6, A7: what `stranger` perceives right after its arrival on the start
-/// tile and the strike of the second character: the unhurt second
-/// character, and its own `current` hit points of 10.
-fn arrived(stranger: EntityId, second: EntityId, current: u32) -> Vec<PerceivedEntity> {
+/// D6, B34, B38: what `stranger` perceives right after its arrival on the
+/// start tile and the strike of the second character: the second character
+/// in signs, its body whole, and `own`, the numbers of its own body.
+fn arrived(stranger: EntityId, second: EntityId, own: OwnHealth) -> Vec<PerceivedEntity> {
     vec![
         PerceivedEntity {
             entity: second,
             position: EAST_OF_START,
             disposition: None,
-            health: PerceivedHealth::Condition(Condition::Unhurt),
+            health: PerceivedHealth::Sensed(body::sensed_whole(Condition::Unhurt)),
         },
         PerceivedEntity {
             entity: stranger,
             position: START,
             disposition: None,
-            health: PerceivedHealth::HitPoints { current, max: 10 },
+            health: PerceivedHealth::Own(own),
         },
     ]
 }
@@ -302,30 +394,45 @@ fn the_reply_to_the_lethal_command_holds_the_death_the_arrival_and_the_stranger(
     let (seen, lethal) = session.wait_until_dead(first);
 
     // D10, D11: the lethal hit, the death, the arrival, the hit of the
-    // second character on the stranger and its hit points, the snapshot of
-    // the stranger and its turn, in that order, and nothing else.
+    // second character on the stranger and the numbers of its body, the
+    // snapshot of the stranger and its turn, in that order, and nothing
+    // else.
     let stranger = session.world.stranger_of(first).expect("a stranger");
-    assert_died_waiting(
+    let after = assert_died_waiting(
         &session.controller()[seen..],
-        700,
+        play().first_died,
         (first, session.second, stranger),
-        &[
-            (session.second, ChangeKind::Act(Outcome::Hit(stranger))),
-            (
-                stranger,
-                ChangeKind::HitPoints {
-                    current: 7,
-                    max: 10,
-                },
-            ),
-        ],
+    );
+    // D9, B25, B33: the hit on the torso of the stranger, then the numbers
+    // of its body, which only the stranger perceives, so no test builds
+    // them: the wire snapshot below holds them.
+    let [hit, numbers] = &after[..] else {
+        panic!("{after:?}");
+    };
+    assert_eq!(
+        (hit.entity, hit.kind),
+        (
+            session.second,
+            ChangeKind::Act(Outcome::Hit {
+                target: stranger,
+                part: SimPart::Torso,
+            })
+        )
+    );
+    assert!(
+        matches!(numbers.kind, ChangeKind::Health(_)) && numbers.entity == stranger,
+        "{numbers:?}"
     );
     let changes = session.changes_since(seen);
     assert_eq!(lethal.len(), changes.len() + 2, "{lethal:?}");
     assert_eq!(lethal[..changes.len()], changes);
     let snapshot = snapshot(&lethal[changes.len()]);
     assert_eq!(snapshot.time, session.world.clock());
-    assert_eq!(snapshot.entities, arrived(stranger, session.second, 7));
+    // B6, B8: the torso of a biped holds 8 points and the hit took 3.
+    assert_eq!(
+        snapshot.entities,
+        arrived(stranger, session.second, body::with(Part::Torso, 5))
+    );
     assert_eq!(snapshot.corpses, [UNNAMED_CHARACTER_CORPSE]);
     assert_eq!(lethal[changes.len() + 1], session.awaited(stranger));
 
@@ -404,21 +511,29 @@ fn a_command_for_the_dead_character_is_refused_and_every_count_resumes_through_t
     // stranger.
     let (seen, lethal) = session.wait_until_dead(stranger);
     let second_stranger = session.world.stranger_of(stranger).expect("a stranger");
-    assert_died_waiting(
+    let after = assert_died_waiting(
         &session.controller()[seen..],
-        11_400,
+        play().stranger_died,
         (stranger, session.second, second_stranger),
-        &[(
+    );
+    // D9: the second character, due at the arrival, misses the second
+    // stranger, which keeps a whole body (B38).
+    assert_eq!(
+        after
+            .iter()
+            .map(|change| (change.entity, change.kind))
+            .collect::<Vec<_>>(),
+        [(
             session.second,
-            ChangeKind::Act(Outcome::Missed(second_stranger)),
-        )],
+            ChangeKind::Act(Outcome::Missed(second_stranger))
+        )]
     );
     let changes = session.changes_since(seen);
     assert_eq!(lethal[..changes.len()], changes);
     let snapshot_of_second = snapshot(&lethal[changes.len()]).clone();
     assert_eq!(
         snapshot_of_second.entities,
-        arrived(second_stranger, session.second, 10)
+        arrived(second_stranger, session.second, body::whole())
     );
     assert_eq!(
         snapshot_of_second.corpses,

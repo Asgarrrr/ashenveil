@@ -268,7 +268,7 @@ fn over_5_000_time_units_of_the_skeleton_world_no_key_is_consumed_twice() {
         let hits: Vec<bool> = acts_before(&world, entity, u64::MAX)
             .into_iter()
             .filter(|&outcome| is_attack(outcome))
-            .map(|outcome| matches!(outcome, Outcome::Hit(_)))
+            .map(|outcome| matches!(outcome, Outcome::Hit { .. }))
             .collect();
         let decided: Vec<bool> = (0..)
             .zip(&hits)
@@ -284,10 +284,11 @@ fn over_5_000_time_units_of_the_skeleton_world_no_key_is_consumed_twice() {
 
 /// ADR 0006, clause 3: a count is the number of draws its subject consumed
 /// for its purpose. Over the long run, each attack consumes one draw of its
-/// attacker for the purpose attack. Each other act of a creature is a roam
-/// among the wait and at least one move: one draw for the purpose roam. With
-/// one character, no creature picks among attacks, and the character never
-/// roams.
+/// attacker for the purpose attack, and each hit one more for the purpose
+/// hit location (B25): a miss draws no location. Each other act of a
+/// creature is a roam among the wait and at least one move: one draw for the
+/// purpose roam. With one character, no creature picks among attacks, and
+/// the character never roams.
 #[test]
 fn over_the_long_run_each_count_is_the_number_of_draws_of_its_purpose() {
     let (seed, world) = long_run();
@@ -307,20 +308,34 @@ fn over_the_long_run_each_count_is_the_number_of_draws_of_its_purpose() {
         u64::try_from(acts.into_iter().filter(|&outcome| wanted(outcome)).count())
             .expect("a count of acts")
     };
+    let is_a_hit = |outcome| matches!(outcome, Outcome::Hit { .. });
     assert!(
         acts_where(character, is_attack) > 0,
         "the character never struck"
     );
+    assert!(acts_where(character, is_a_hit) > 0, "no strike hit");
     assert_eq!(
         counts(character),
-        [acts_where(character, is_attack), 0, 0, 0]
+        [
+            acts_where(character, is_attack),
+            0,
+            0,
+            0,
+            acts_where(character, is_a_hit)
+        ]
     );
     for creature in creatures {
         let roams = acts_where(creature, |outcome| !is_attack(outcome));
         assert!(roams > 0, "{creature:?} never roamed");
         assert_eq!(
             counts(creature),
-            [acts_where(creature, is_attack), roams, 0, 0],
+            [
+                acts_where(creature, is_attack),
+                roams,
+                0,
+                0,
+                acts_where(creature, is_a_hit)
+            ],
             "{creature:?}"
         );
     }

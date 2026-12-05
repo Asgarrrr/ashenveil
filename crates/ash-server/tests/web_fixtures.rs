@@ -15,6 +15,7 @@ use std::net::SocketAddr;
 use ash_core::entity::EntityId;
 use ash_core::tile::TilePosition;
 use ash_protocol::message::{Action, ClientMessage, Direction, ResumeToken, ServerMessage};
+use ash_sim::body::plan::{BodyPlan, Part};
 use ash_sim::perception::{ChangeKind, Outcome};
 use ash_sim::world::World;
 use tungstenite::Message;
@@ -22,6 +23,7 @@ use tungstenite::Message;
 use Direction::{East, North, NorthWest, South, SouthEast};
 
 use connection::{Socket, send};
+use location::lands_on;
 use near::start_near_server;
 use struck::start_struck_server;
 
@@ -29,6 +31,8 @@ use struck::start_struck_server;
 mod action;
 #[path = "websocket/connection.rs"]
 mod connection;
+#[path = "websocket/location.rs"]
+mod location;
 #[path = "websocket/near.rs"]
 mod near;
 #[path = "websocket/strike.rs"]
@@ -147,24 +151,31 @@ fn bump_and_attack_token() -> ResumeToken {
             .collect();
         let attack = Action::Attack(NorthWest);
         let attacked = played(before, &[attack, attack]);
+        // B36: a hit names the part its draw landed on, whichever it is.
+        let first_strike = first(&attacked, |outcome| {
+            matches!(outcome, Outcome::Hit { .. } | Outcome::Missed(_))
+        });
         outcomes(&bumped) == [stepped[0], stepped[1], Outcome::Bumped(NEUTRAL)]
             && first(&bumped, |outcome| matches!(outcome, Outcome::Bumped(_)))
                 == Some((CHARACTER, Outcome::Bumped(NEUTRAL)))
-            && first(&attacked, |outcome| {
-                matches!(outcome, Outcome::Hit(_) | Outcome::Missed(_))
-            }) == Some((CHARACTER, Outcome::Hit(NEUTRAL)))
+            && matches!(
+                first_strike,
+                Some((actor, Outcome::Hit { target, .. })) if (actor, target) == (CHARACTER, NEUTRAL)
+            )
             && attacks == [attack]
-            && outcomes(&attacked)
-                == [
-                    stepped[0],
-                    stepped[1],
-                    Outcome::Hit(NEUTRAL),
-                    Outcome::Missed(NEUTRAL),
-                ]
+            && matches!(
+                outcomes(&attacked)[..],
+                [
+                    Outcome::Stepped(SouthEast),
+                    Outcome::Stepped(SouthEast),
+                    Outcome::Hit { target: hit, .. },
+                    Outcome::Missed(missed),
+                ] if (hit, missed) == (NEUTRAL, NEUTRAL)
+            )
             && acts(&attacked, NEUTRAL).iter().any(|&(_, outcome)| {
                 matches!(
                     outcome,
-                    Outcome::Hit(CHARACTER) | Outcome::Missed(CHARACTER)
+                    Outcome::Hit { target, .. } | Outcome::Missed(target) if target == CHARACTER
                 )
             })
     })
@@ -186,48 +197,63 @@ const DEATH: [Action; 6] = [
 /// the second kills it (A8), it strikes the character in between (A13),
 /// then the character steps onto the tile it left, next to the neutral
 /// creature. A predicate on the run (ADR 0006, Consequences).
+///
+/// Two hits kill a quadruped only when both land on the same part that
+/// carries its life, the head of 4 points or the torso of 6, since a hit
+/// takes 3 (B8, B13): the step onto the tile the creature left asks for it.
+/// Both hits come at 0.7, and both land on one carrier at 0.1 squared plus
+/// 0.4 squared, the weights of a head and a torso among the 20 of a
+/// quadruped (B6): about 8 runs in 100, against the 10 000 tokens the
+/// search scans.
 fn death_token() -> ResumeToken {
     token::token_where(|seed| {
         let world = played(near::world(seed), &DEATH);
         let character = acts(&world, CHARACTER);
-        let outcomes: Vec<Outcome> = character.iter().map(|&(_, outcome)| outcome).collect();
+        // B36: each hit names the part its draw landed on, whichever it is.
+        let hit_the_hostile =
+            |outcome| matches!(outcome, Outcome::Hit { target, .. } if target == HOSTILE);
         let hits: Vec<u64> = character
             .iter()
-            .filter(|&&(_, outcome)| outcome == Outcome::Hit(HOSTILE))
+            .filter(|&&(_, outcome)| hit_the_hostile(outcome))
             .map(|&(time, _)| time)
             .collect();
-        outcomes
-            == [
-                Outcome::Stepped(East),
-                Outcome::Stepped(East),
-                Outcome::Waited,
-                Outcome::Hit(HOSTILE),
-                Outcome::Hit(HOSTILE),
-                Outcome::Stepped(East),
-            ]
-            && acts(&world, HOSTILE).iter().any(|&(time, outcome)| {
-                (hits[0]..hits[1]).contains(&time)
-                    && matches!(
-                        outcome,
-                        Outcome::Hit(CHARACTER) | Outcome::Missed(CHARACTER)
-                    )
-            })
-            && next_to_the_character(&world, NEUTRAL)
+        matches!(
+            character[..],
+            [
+                (_, Outcome::Stepped(East)),
+                (_, Outcome::Stepped(East)),
+                (_, Outcome::Waited),
+                (_, first),
+                (_, second),
+                (_, Outcome::Stepped(East)),
+            ] if hit_the_hostile(first) && hit_the_hostile(second)
+        ) && acts(&world, HOSTILE).iter().any(|&(time, outcome)| {
+            (hits[0]..hits[1]).contains(&time)
+                && matches!(
+                    outcome,
+                    Outcome::Hit { target, .. } | Outcome::Missed(target) if target == CHARACTER
+                )
+        }) && next_to_the_character(&world, NEUTRAL)
     })
 }
 
 /// The token of the stranger fixture, on the test entry: the second
-/// character strikes once each 100 while the client's character waits.
-/// Its first nine strikes hit, hit, miss, miss, miss, hit, miss, hit, hit
-/// (A6): the client's character falls to 7, 4, then 1 hit point at 0, 100
-/// and 500, dies at 700, and its stranger falls to 7 at its arrival.
+/// character strikes once each 100 while the client's character waits. Its
+/// first three strikes hit and land on the torso of the client's character,
+/// and its fourth hits (A6, B25). A biped torso holds 8 points and a hit
+/// takes 3 (B6, B8): the client's character perceives its torso at 5, then
+/// at 2, and the third hit takes it out of use and kills it (B13). The
+/// fourth strike then lands on the stranger, which perceives the numbers of
+/// its own body (B33). A strike hits at 0.7 and the torso weighs 7 of the
+/// 20 weights of a biped: a token serves at about one in a hundred, against
+/// the 10 000 the search scans.
 fn stranger_token() -> ResumeToken {
     let second = EntityId::new(1);
-    let pattern = [true, true, false, false, false, true, false, true, true];
     token::token_where(|seed| {
-        (0..)
-            .zip(pattern)
-            .all(|(index, hits)| strike::strikes(seed, second, index) == hits)
+        (0..3).all(|index| {
+            strike::strikes(seed, second, index)
+                && lands_on(seed, second, index, BodyPlan::Biped) == Part::Torso
+        }) && strike::strikes(seed, second, 3)
     })
 }
 
@@ -377,8 +403,9 @@ fn the_death_fixture_is_what_the_server_sends() {
 #[test]
 fn the_stranger_fixture_is_what_the_server_sends() {
     let token = stranger_token();
-    // On this world, the fourth hit lands after the fourteenth wait.
-    const WAITS: usize = 14;
+    // On this world, the third hit lands on the fourth wait and kills the
+    // client's character; the stranger then takes the move south.
+    const WAITS: usize = 4;
     let address = start_struck_server(token);
     let mut socket = connect(address, token);
     let mut commands = vec![Action::Wait; WAITS];

@@ -61,7 +61,8 @@ fn acts(world: &World) -> Vec<Act> {
             | ChangeKind::Condition(_)
             | ChangeKind::Disposition { .. }
             | ChangeKind::Arrival(_)
-            | ChangeKind::HitPoints { .. } => {
+            | ChangeKind::Health(_)
+            | ChangeKind::PartState { .. } => {
                 panic!("unexpected {change:?}")
             }
         })
@@ -165,7 +166,9 @@ fn the_creature_moves_twice_per_character_move_for_50_and_waits_for_25() {
         let paid = pair[1].0.units() - pair[0].0.units();
         let cost = match pair[0].1 {
             Outcome::Waited | Outcome::Warned(_) => 25,
-            Outcome::Stepped(_) | Outcome::Bumped(_) | Outcome::Hit(_) | Outcome::Missed(_) => 50,
+            Outcome::Stepped(_) | Outcome::Bumped(_) | Outcome::Hit { .. } | Outcome::Missed(_) => {
+                50
+            }
         };
         assert_eq!(paid, cost, "after {:?}", pair[0]);
     }

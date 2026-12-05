@@ -24,10 +24,10 @@ fn a_command_while_the_world_awaits_another_entity_is_refused() {
     assert_eq!(world, before);
 }
 
-/// A9, R18: the snapshot is for the character of the connection, also
+/// B33, R18: the snapshot is for the character of the connection, also
 /// when the world awaits another one. No hosted world does yet.
 #[test]
-fn the_greeting_gives_hit_points_to_its_character_while_the_world_awaits_another() {
+fn the_greeting_gives_the_numbers_of_a_body_to_its_character_while_the_world_awaits_another() {
     let (world, character, _) = world_awaiting_another_player();
     let received = world.perceived_changes().len();
 
@@ -40,7 +40,7 @@ fn the_greeting_gives_hit_points_to_its_character_while_the_world_awaits_another
     let given: Vec<EntityId> = snapshot
         .entities
         .iter()
-        .filter(|perceived| matches!(perceived.health, PerceivedHealth::HitPoints { .. }))
+        .filter(|perceived| matches!(perceived.health, PerceivedHealth::Own(_)))
         .map(|perceived| perceived.entity)
         .collect();
     assert_eq!(given, [character]);
@@ -109,7 +109,7 @@ fn every_reply_of_the_test_entry_ends_with_the_turn_of_the_driven_character() {
             change.entity == striker
                 && matches!(
                     change.kind,
-                    SimKind::Act(SimOutcome::Hit(_) | SimOutcome::Missed(_))
+                    SimKind::Act(SimOutcome::Hit { .. } | SimOutcome::Missed(_))
                 )
         })
     };

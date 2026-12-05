@@ -28,10 +28,11 @@ fn threefry2x64_20_gives_the_known_answers_of_random123() {
 }
 
 /// ADR 0006, clause 2, as spec 0005 reads it: attack 1, roam 2, target
-/// 3 and step 4. No code is renumbered, and no two purposes share one.
+/// 3, step 4 and hit location 5. No code is renumbered, and no two
+/// purposes share one.
 #[test]
 fn each_purpose_keeps_its_explicit_code() {
-    assert_eq!(Purpose::ALL.map(Purpose::code), [1, 2, 3, 4]);
+    assert_eq!(Purpose::ALL.map(Purpose::code), [1, 2, 3, 4, 5]);
 }
 
 /// ADR 0006, clause 7: the key is the seed, then the purpose code; the

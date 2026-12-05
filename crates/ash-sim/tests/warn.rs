@@ -15,6 +15,7 @@
 use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::{Direction, TilePosition};
 use ash_sim::action::{Action, Offer, Refused};
+use ash_sim::body::plan::{BodyPlan, Part};
 use ash_sim::combat::Condition;
 use ash_sim::controller::Controller;
 use ash_sim::perception::{ChangeKind, Disposition, Outcome, PerceivedChange};
@@ -28,6 +29,8 @@ use ash_core::time::ActionCost;
 mod attacks;
 #[path = "perception/change.rs"]
 mod change;
+#[path = "draw/location.rs"]
+mod location;
 #[path = "perception/perceived_by.rs"]
 mod perceived_by;
 #[path = "perception/perceived_disposition.rs"]
@@ -41,6 +44,7 @@ mod tile;
 
 use attacks::attacks;
 use change::change;
+use location::lands_on;
 use perceived_by::perceived_by;
 use perceived_disposition::disposition;
 use seed::{seed_where, seeds_where};
@@ -53,6 +57,21 @@ const ANY_SEEDS: core::ops::Range<u64> = 0..16;
 
 /// The commands a run may take before it fails its test.
 const COMMANDS: usize = 400;
+
+/// B8, B13, B37: the hits on one torso that kill a character. Three of them
+/// take the 8 points of a biped torso, and a body whose torso holds nothing
+/// has lost live.
+const HITS: u64 = 3;
+
+/// Whether the first `HITS` strikes of `killer` all hit, each on the torso
+/// of the biped it strikes. The location of a hit is drawn (B25), so a seed
+/// that leaves it free leaves the time of the death free as well.
+fn kills_with_torso_hits(seed: u64, killer: EntityId) -> bool {
+    (0..HITS).all(|index| {
+        strikes(seed, killer, index)
+            && lands_on(seed, killer, index, BodyPlan::Biped) == Part::Torso
+    })
+}
 
 /// The awaited character takes the action `act` gives it, until `done`.
 /// A run that `done` does not end within `COMMANDS` fails the test.
@@ -176,6 +195,20 @@ fn provoked_at(
     (world, character, creature)
 }
 
+/// `changes` without the state of the part a hit named. `ANY_SEEDS` leaves
+/// the location of a hit open (B25), and a single hit leaves every part of a
+/// quadruped hurt or out of use (B9), so the state that follows a hit here
+/// names a part no claim of this target picks. Those states are the claim of
+/// `body.rs`; the condition stays, since a whole body shows one condition
+/// whatever the part (B35).
+fn without_the_part_state(changes: &[PerceivedChange]) -> Vec<PerceivedChange> {
+    changes
+        .iter()
+        .filter(|change| !matches!(change.kind, ChangeKind::PartState { .. }))
+        .copied()
+        .collect()
+}
+
 /// The changes of `creature` that `character` perceives from the strike at
 /// zero to the step back at 100: the change of condition of a hit, then at
 /// the creature's turns at zero and 50 its change to hostile and its two
@@ -183,7 +216,7 @@ fn provoked_at(
 fn struck_back(world: &World, character: EntityId, creature: EntityId) -> Vec<PerceivedChange> {
     let acts = acts_of(world, creature);
     let mut expected = Vec::new();
-    if matches!(acts_of(world, character)[0].1, Outcome::Hit(_)) {
+    if matches!(acts_of(world, character)[0].1, Outcome::Hit { .. }) {
         expected.push(change(
             0,
             creature,
@@ -248,7 +281,7 @@ fn adjacent_it_strikes_and_when_the_character_steps_back_one_tile_it_warns_and_d
             act(175, creature, Outcome::Warned(character)),
         ]);
         assert_eq!(
-            changes_of(&world, character, creature),
+            without_the_part_state(&changes_of(&world, character, creature)),
             expected,
             "seed {seed}"
         );
@@ -419,13 +452,14 @@ fn a_roaming_creature_holds_the_offer_of_a_warn_that_it_does_not_take() {
 }
 
 #[test]
-fn a_warn_costs_25_at_speed_2_and_a_warning_creature_regains_no_hit_point() {
-    // H1, C29: the hit at zero leaves the creature 3 of 6 hit points. It
-    // warns from 100 to 600: as many waits would give it 3 hit points, and
-    // the change to unhurt.
+fn a_warn_costs_25_at_speed_2_and_a_warning_creature_regains_no_point() {
+    // H1, C29, H6: the hit at zero takes 3 points from one part of the
+    // creature. It warns from 100 to 600: as many waits, one point per 20
+    // time units of waiting, would fill that part again and turn the body
+    // unhurt. A warn is no wait, so the body stays wounded.
     let seed = seed_where(|seed| {
         let (world, character, _) = provoked(seed);
-        matches!(acts_of(&world, character)[0].1, Outcome::Hit(_))
+        matches!(acts_of(&world, character)[0].1, Outcome::Hit { .. })
     });
     let (mut world, character, creature) = provoked(seed);
     let script = [(100, Direction::West)];
@@ -483,7 +517,7 @@ fn a_character_across_a_wall_corner_is_two_moves_away_so_it_is_warned_not_struck
             act(175, creature, Outcome::Warned(character)),
         ]);
         assert_eq!(
-            changes_of(&world, character, creature),
+            without_the_part_state(&changes_of(&world, character, creature)),
             expected,
             "seed {seed}"
         );
@@ -750,9 +784,11 @@ fn a_warn_is_allowed_only_at_an_entity_that_the_rules_offer_it_at() {
     let mut world = setup.start();
     assert!(!world.in_sight(at(9, 7), at(8, 4)));
     assert!(world.in_sight(at(9, 7), at(14, 7)));
-    while world.awaited() != creature {
-        assert_eq!(world.submit(Action::Wait), Ok(()));
-    }
+    play(
+        &mut world,
+        |_, _| Action::Wait,
+        |world| world.awaited() == creature,
+    );
     let warns: Vec<Action> = world
         .offers()
         .into_iter()
@@ -849,18 +885,18 @@ fn a_warned_creature_remembers_no_harm_so_it_is_offered_no_warn_back() {
 fn a_creature_whose_warned_target_dies_within_its_senses_chooses_again_at_its_next_turn() {
     // C31, C32: the victim on (12, 7) stands 3 moves from the creature of
     // `hemmed_in_with`, which warns it. The killer on (13, 7), at speed 2, 4
-    // moves away, strikes it from zero, on seeds where its first four
-    // attacks hit: the victim dies at 150, in the sight of the creature.
-    // The killer then steps west, 3 moves away. The creature warns it at its
-    // first turn after the step, not once its belief of the victim is older
-    // than its patience.
+    // moves away, strikes it from zero, on seeds where its first `HITS`
+    // attacks all hit one torso: the victim dies at 100, in the sight of the
+    // creature. The killer then steps west, 3 moves away. The creature warns
+    // it at its first turn after the step, not once its belief of the victim
+    // is older than its patience.
     let character = Species::Character.parameters();
     let characters = [
         (character, at(12, 7)),
         (character.with_speed(Speed::new(2)), at(13, 7)),
     ];
     let (_, [_, killer], _) = hemmed_in_with(0, characters);
-    let seeds: [u64; 4] = seeds_where(|seed| (0..4).all(|index| strikes(seed, killer, index)));
+    let seeds: [u64; 4] = seeds_where(|seed| kills_with_torso_hits(seed, killer));
     for seed in seeds {
         let (mut world, [victim, killer], creature) = hemmed_in_with(seed, characters);
         let stepped = |world: &World| {
@@ -892,7 +928,7 @@ fn a_creature_whose_warned_target_dies_within_its_senses_chooses_again_at_its_ne
             .filter(|change| change.kind == ChangeKind::Death)
             .map(|change| change.time.units())
             .collect();
-        assert_eq!(died, [150], "seed {seed}");
+        assert_eq!(died, [100], "seed {seed}");
         let step = stepped(&world).expect("a step");
         let acts = acts_of(&world, creature);
         let &(back, outcome) = acts

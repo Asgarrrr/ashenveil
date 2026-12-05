@@ -18,6 +18,7 @@
 use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::Direction;
 use ash_sim::action::Action;
+use ash_sim::body::plan::{BodyPlan, Part};
 use ash_sim::controller::Controller;
 use ash_sim::perception::{ChangeKind, Disposition, Outcome};
 use ash_sim::regard::Regard;
@@ -26,6 +27,8 @@ use ash_sim::world::{Setup, World};
 
 #[path = "perception/attacks.rs"]
 mod attacks;
+#[path = "draw/location.rs"]
+mod location;
 #[path = "perception/outcomes.rs"]
 mod outcomes;
 #[path = "perception/perceived_disposition.rs"]
@@ -38,9 +41,10 @@ mod strike;
 mod tile;
 
 use attacks::attacks;
+use location::lands_on;
 use outcomes::outcomes_of;
 use perceived_disposition::disposition;
-use seed::seed_where;
+use seed::{seed_where, seeds_where};
 use strike::strikes;
 use tile::at;
 
@@ -75,6 +79,26 @@ fn wait(world: &mut World, waits: usize) {
     for _ in 0..waits {
         assert_eq!(world.submit(Action::Wait), Ok(()));
     }
+}
+
+/// The commands a run may take before it fails its test.
+const COMMANDS: usize = 400;
+
+/// Every awaited entity waits until `done`, at most `COMMANDS` times. A
+/// condition that needs an entity to act again never holds once that entity
+/// dies, so the bound fails the test by the name of what it awaited instead
+/// of hanging it.
+fn wait_until(world: &mut World, seed: u64, awaited: &str, mut done: impl FnMut(&World) -> bool) {
+    for _ in 0..COMMANDS {
+        if done(world) {
+            return;
+        }
+        assert_eq!(world.submit(Action::Wait), Ok(()), "seed {seed}");
+    }
+    assert!(
+        done(world),
+        "seed {seed}: no {awaited} within {COMMANDS} waits"
+    );
 }
 
 #[test]
@@ -177,9 +201,28 @@ fn passage(seed: u64) -> (World, [EntityId; 2], EntityId) {
     (world.start(), [hunter, second], creature)
 }
 
+/// B6, B13: whether the hunter of `passage` keeps the value of live through
+/// the strikes of `creature` at zero and 50. Of the parts of a biped only the
+/// head, which holds 4 points, runs out under two hits of 3, and no other
+/// part it carries live with does: a hunter that takes any other pair of
+/// locations acts again at 100.
+fn the_hunter_lives(seed: u64, creature: EntityId) -> bool {
+    let hits = (0..2)
+        .filter(|&attack| strikes(seed, creature, attack))
+        .count();
+    (0..u64::try_from(hits).expect("a count of hits"))
+        .filter(|&hit| lands_on(seed, creature, hit, BodyPlan::Biped) == Part::Head)
+        .count()
+        < 2
+}
+
 #[test]
 fn a_creature_that_a_character_strikes_regards_every_character_as_a_threat() {
-    for seed in ANY_SEEDS {
+    // The claim needs the hunter to act at 100, so the seeds are those where
+    // the creature's two strikes leave it alive: a predicate on the draws.
+    let (_, _, any_creature) = passage(0);
+    let seeds: [u64; 32] = seeds_where(|seed| the_hunter_lives(seed, any_creature));
+    for seed in seeds {
         let (mut world, [hunter, second], creature) = passage(seed);
         let watcher = world.awaited();
 
@@ -199,14 +242,14 @@ fn a_creature_that_a_character_strikes_regards_every_character_as_a_threat() {
 
         // At 100 the hunter steps north to (7, 1), 2 moves away, out of the
         // critical zone. The creature, at speed 2, acts at 0, 50 and 100.
-        while world.clock().units() < 100 || world.awaited() != hunter {
-            assert_eq!(world.submit(Action::Wait), Ok(()), "seed {seed}");
-        }
+        wait_until(&mut world, seed, "turn of the hunter at 100", |world| {
+            world.clock().units() >= 100 && world.awaited() == hunter
+        });
         assert_eq!(world.submit(Action::Move(Direction::North)), Ok(()));
         assert_eq!(world.position(hunter), at(7, 1), "seed {seed}");
-        while outcomes_of(&world, creature).len() < 3 {
-            assert_eq!(world.submit(Action::Wait), Ok(()), "seed {seed}");
-        }
+        wait_until(&mut world, seed, "third act of the creature", |world| {
+            outcomes_of(world, creature).len() >= 3
+        });
         assert_eq!(world.clock().units(), 100, "seed {seed}");
 
         // C11: it recognizes no individual. At 100 it strikes the second

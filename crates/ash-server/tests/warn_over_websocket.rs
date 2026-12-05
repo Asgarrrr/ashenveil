@@ -67,12 +67,15 @@ fn plays(seed: u64) -> bool {
         let Some(first) = reply.first() else {
             return false;
         };
-        let wanted = match rank {
-            r if r == attack => SimKind::Act(SimOutcome::Hit(NEUTRAL)),
-            r if r == step => SimKind::Act(SimOutcome::Stepped(sim_direction())),
-            _ => first.kind,
+        // B36: a hit names the part its draw landed on, whichever it is.
+        let matched = match rank {
+            r if r == attack => {
+                matches!(first.kind, SimKind::Act(SimOutcome::Hit { target, .. }) if target == NEUTRAL)
+            }
+            r if r == step => first.kind == SimKind::Act(SimOutcome::Stepped(sim_direction())),
+            _ => true,
         };
-        if first.kind != wanted || first.entity != character {
+        if !matched || first.entity != character {
             return false;
         }
         if rank == attack && world.position(NEUTRAL) != (TilePosition { x: 2, y: 2, z: 0 }) {

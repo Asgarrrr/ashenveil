@@ -71,21 +71,32 @@ pub(crate) fn effects(store: &Store, entity: EntityId) -> Vec<Effect> {
     effects
 }
 
-/// D18: the time units of the ellipsis. The arriving character, waiting,
-/// would regain all its hit points from zero: its maximum hit points times
-/// its healing time. Today the stranger's: 10 times 1000. Never the
-/// numbers of the dead character.
+/// D18, B42: the time units of the ellipsis. The arriving character,
+/// waiting, would heal a whole body from nothing: its maximum of blood plus
+/// the maxima of every part of its plan, times its healing time. Today the
+/// stranger's: 50 times 200. The sum is computed and dropped here, so no
+/// total of points exists (B8). Never the numbers of the dead character.
 fn ellipsis() -> u64 {
     let stranger = stranger();
-    let full = u64::from(stranger.hit_points).checked_mul(stranger.healing_time.get());
-    let Some(ellipsis) = full else {
+    let points =
+        stranger
+            .body_plan
+            .parts()
+            .iter()
+            .fold(u64::from(stranger.blood), |sum, planned| {
+                match sum.checked_add(u64::from(planned.maximum())) {
+                    Some(sum) => sum,
+                    None => ash_core::invariant!("the maxima of a whole body outnumber a count"),
+                }
+            });
+    let Some(ellipsis) = points.checked_mul(stranger.healing_time.get()) else {
         ash_core::invariant!("the ellipsis outlasts a time")
     };
     ellipsis
 }
 
 /// D6, C2: a stranger has the parameters of the species of the characters:
-/// their hit points, healing time and speed.
+/// their body plan, blood, healing time and speed.
 fn stranger() -> Parameters {
     Species::Character.parameters()
 }

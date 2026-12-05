@@ -1,6 +1,7 @@
-//! Acceptance of spec 0003, slice S5, over WebSocket: a struck character
-//! perceives its own hit points (A9), and the client perceives the
-//! condition of the character it strikes, never its hit points (A10, R18).
+//! Acceptance of spec 0003, slice S5, over WebSocket, as spec 0008, S2
+//! amends it: a struck character perceives the numbers of its own body
+//! (B33), and the client perceives the signs of the character it strikes,
+//! never its numbers (B34, R18).
 //!
 //! On the test entry, the world of `token()` holds the client's character on
 //! the start tile (1, 1), and a second character east of it that the server
@@ -17,24 +18,31 @@ use ash_core::tile::{Direction, TilePosition};
 use ash_core::time::Time;
 
 use ash_protocol::message::{
-    Action, ChangeKind, ClientMessage, Condition, Offer, Outcome, PerceivedChange, ResumeToken,
-    ServerMessage,
+    Action, ChangeKind, ClientMessage, Condition, Offer, Outcome, Part, PartState, PerceivedChange,
+    ResumeToken, ServerMessage,
 };
 use ash_sim::action::Action as SimAction;
+use ash_sim::body::plan::{BodyPlan, Part as SimPart};
 use ash_sim::controller::Controller;
 use ash_sim::species::Species;
 use ash_sim::world::{Setup, World};
 
 use connection::{Socket, send};
+use location::lands_on;
 use reply_or_refusal::reply;
 use struck::start_struck_server;
 
 #[path = "websocket/action.rs"]
 mod action;
+#[path = "websocket/body.rs"]
+#[expect(dead_code, reason = "the test pins one hurt part: only `with`")]
+mod body;
 #[path = "websocket/change.rs"]
 mod change;
 #[path = "websocket/connection.rs"]
 mod connection;
+#[path = "websocket/location.rs"]
+mod location;
 #[path = "websocket/message.rs"]
 mod message;
 #[path = "websocket/reply_or_refusal.rs"]
@@ -51,18 +59,24 @@ mod token;
 const FIRST: EntityId = EntityId::new(0);
 const SECOND: EntityId = EntityId::new(1);
 
-/// The token of a world where the first five strikes of the second
-/// character and the first strike of the client hit (A6). The second
-/// character hits three times, the client's strike hits, the next hit of
-/// the second character kills the client's character, and the one after
-/// strikes its stranger.
+/// The token of a world where the first four strikes of the second
+/// character hit (A6) and each lands on the torso of its target (B25), and
+/// the first strike of the client hits. A biped torso holds 8 points and a
+/// hit takes 3 (B6, B8): the second character hits the torso twice, the
+/// client's strike hits, the third hit takes the torso out of use and kills
+/// the client's character, and the fourth strikes its stranger. A strike
+/// hits at 0.7 and a torso weighs 7 of the 20 weights of a biped, so a
+/// token serves at about one in four hundred: the search scans 10 000.
 fn token() -> ResumeToken {
     token::token_where(|seed| {
-        (0..5).all(|index| strike::strikes(seed, SECOND, index)) && strike::strikes(seed, FIRST, 0)
+        (0..4).all(|index| {
+            strike::strikes(seed, SECOND, index)
+                && lands_on(seed, SECOND, index, BodyPlan::Biped) == SimPart::Torso
+        }) && strike::strikes(seed, FIRST, 0)
     })
 }
-/// The waits after which a character that has not reached its hit points
-/// fails the test.
+/// The waits after which a character whose torso has not fallen fails the
+/// test.
 const MOST_WAITS: usize = 50;
 
 /// Where the second character stands, east of the start tile.
@@ -220,7 +234,7 @@ impl Session {
                 .collect(),
             healing_time: turn.healing_time,
             waiting_time: turn.waiting_time,
-            time_to_full_hit_points: turn.time_to_full_hit_points,
+            time_to_a_whole_body: turn.time_to_a_whole_body,
         }
     }
 }
@@ -232,28 +246,38 @@ fn each_hit_on(
 ) -> Vec<(PerceivedChange, PerceivedChange)> {
     changes
         .windows(2)
-        .filter(|pair| pair[0].kind == ChangeKind::Act(Outcome::Hit(target)))
+        .filter(|pair| {
+            matches!(
+                pair[0].kind,
+                ChangeKind::Act(Outcome::Hit { target: struck, .. }) if struck == target
+            )
+        })
         .map(|pair| (pair[0], pair[1]))
         .collect()
 }
 
 #[test]
-fn the_client_perceives_its_own_hit_points_and_the_condition_of_the_character_it_strikes() {
+fn the_client_perceives_the_numbers_of_its_own_body_and_the_signs_of_the_character_it_strikes() {
     let mut session = Session::open();
     let (first, second) = (session.first, session.second);
-    let hit_points = |time, current| PerceivedChange {
+    let torso_at = |time, current| PerceivedChange {
         time,
         entity: first,
-        kind: ChangeKind::HitPoints { current, max: 10 },
+        kind: ChangeKind::Health(body::with(Part::Torso, current)),
     };
 
-    // A9: the client waits until its character has 1 hit point left. Each
-    // hit it survives is followed by its hit points, at the time of the
-    // hit: 7, 4, then 1 of 10.
-    let left_one = |change: &PerceivedChange| change.kind == hit_points(change.time, 1).kind;
+    // B33: the client waits until the torso of its character holds 2 of its
+    // 8 points, one hit from falling out of use. Each hit it survives is
+    // followed by the numbers of its own body, at the time of the hit: the
+    // torso at 5, then at 2 (B8).
+    let left_two = |change: &PerceivedChange| change.kind == torso_at(Time::ZERO, 2).kind;
     let mut waits = 0;
-    while !changes(&session.received).iter().any(left_one) {
-        assert!(waits < MOST_WAITS, "no third hit in {MOST_WAITS} waits");
+    while !changes(&session.received).iter().any(left_two) {
+        assert!(
+            waits < MOST_WAITS,
+            "the torso of {first:?} holds more than 2 points after {MOST_WAITS} waits on the world of {:?}",
+            token()
+        );
         waits += 1;
         session.command(Action::Wait);
     }
@@ -262,42 +286,58 @@ fn the_client_perceives_its_own_hit_points_and_the_condition_of_the_character_it
     let after_hits: Vec<_> = hits.iter().map(|&(_, after)| after).collect();
     let expected: Vec<_> = hits
         .iter()
-        .zip([7, 4, 1])
-        .map(|(&(hit, _), current)| hit_points(hit.time, current))
+        .zip([5, 2])
+        .map(|(&(hit, _), current)| torso_at(hit.time, current))
         .collect();
-    assert_eq!((after_hits.len(), &after_hits), (3, &expected));
+    assert_eq!((after_hits.len(), &after_hits), (2, &expected));
     let given: Vec<_> = waited
         .iter()
-        .filter(|change| matches!(change.kind, ChangeKind::HitPoints { .. }))
+        .filter(|change| matches!(change.kind, ChangeKind::Health(_)))
         .copied()
         .collect();
     assert_eq!(given, after_hits);
 
-    // A10, R18: the client strikes the second character once and hits. It
-    // receives the condition of that character, right after the hit.
+    // B34, R18: the client strikes the second character once and hits. It
+    // receives the signs of that character, right after the hit: the state
+    // of the part the hit landed on, then its condition. B36: the hit names
+    // that part, whichever it is, and B9 the state of a part the points it
+    // holds leaves it in.
     let struck = session.command(Action::Attack(Direction::East));
     let struck = changes(&struck);
     let time = struck[0].time;
+    let ChangeKind::Act(Outcome::Hit {
+        target: hit,
+        part: landed,
+    }) = struck[0].kind
+    else {
+        panic!("the reply to the attack opens with no hit: {struck:?}");
+    };
     assert_eq!(
-        struck[..2],
-        [
-            PerceivedChange {
-                time,
-                entity: first,
-                kind: ChangeKind::Act(Outcome::Hit(second)),
-            },
-            PerceivedChange {
-                time,
-                entity: second,
-                kind: ChangeKind::Condition(Condition::Wounded),
-            },
-        ]
+        (struck[0].time, struck[0].entity, hit),
+        (time, first, second)
+    );
+    let ChangeKind::PartState { part, state } = struck[1].kind else {
+        panic!("the hit shows no sign of the part it landed on: {struck:?}");
+    };
+    assert_eq!(
+        (struck[1].time, struck[1].entity, part),
+        (time, second, landed)
+    );
+    assert_ne!(state, PartState::Unhurt, "{struck:?}");
+    assert_eq!(
+        struck[2],
+        PerceivedChange {
+            time,
+            entity: second,
+            kind: ChangeKind::Condition(Condition::Wounded),
+        }
     );
 
-    // A11, D10: the next hit kills the client's character, at 300. The
-    // death follows the lethal hit, with no hit points, then the arrival,
-    // 10 000 later (D18). D9: the second character, due then, hits the
-    // stranger before its turn, and the stranger perceives its hit points.
+    // A11, B13, D10: the next hit takes the torso of the client's character
+    // out of use and kills it, at 200. The death follows the lethal hit,
+    // with no numbers, then the arrival, 10 000 later (D18). D9: the second
+    // character, due then, hits the stranger before its turn, and the
+    // stranger perceives the numbers of its own body: its torso at 5 of 8.
     if session.world.stranger_of(first).is_none() {
         session.command(Action::Wait);
     }
@@ -307,16 +347,24 @@ fn the_client_perceives_its_own_hit_points_and_the_condition_of_the_character_it
     let all = changes(&session.received);
     let lethal = all
         .iter()
-        .rposition(|change| change.kind == ChangeKind::Act(Outcome::Hit(first)))
+        .rposition(|change| {
+            matches!(
+                change.kind,
+                ChangeKind::Act(Outcome::Hit { target, .. }) if target == first
+            )
+        })
         .expect("a lethal hit");
-    let (died, arrived) = (Time::new(300), Time::new(10_300));
+    let (died, arrived) = (Time::new(200), Time::new(10_200));
     assert_eq!(
         all[lethal..],
         [
             PerceivedChange {
                 time: died,
                 entity: second,
-                kind: ChangeKind::Act(Outcome::Hit(first)),
+                kind: ChangeKind::Act(Outcome::Hit {
+                    target: first,
+                    part: Part::Torso,
+                }),
             },
             PerceivedChange {
                 time: died,
@@ -331,23 +379,23 @@ fn the_client_perceives_its_own_hit_points_and_the_condition_of_the_character_it
             PerceivedChange {
                 time: arrived,
                 entity: second,
-                kind: ChangeKind::Act(Outcome::Hit(stranger)),
+                kind: ChangeKind::Act(Outcome::Hit {
+                    target: stranger,
+                    part: Part::Torso,
+                }),
             },
             PerceivedChange {
                 time: arrived,
                 entity: stranger,
-                kind: ChangeKind::HitPoints {
-                    current: 7,
-                    max: 10
-                },
+                kind: ChangeKind::Health(body::with(Part::Torso, 5)),
             },
         ]
     );
 
     // R17, D11: a connection at each count receives exactly the rest of the
     // changes of its controller, then the snapshot of the stranger and its
-    // turn. The world holds more: the conditions of the client's character
-    // and the hit points of the second.
+    // turn. The world holds more: the signs of the client's character and
+    // the numbers of the second.
     let controller = session.controller_changes();
     assert!(
         controller.len() < session.world.perceived_changes().len(),
@@ -366,14 +414,14 @@ fn the_client_perceives_its_own_hit_points_and_the_condition_of_the_character_it
         assert_eq!(session.read(), expected, "{received} held");
     }
 
-    // A9, A10, R18: no message names a condition for the client's own
-    // characters, or hit points for the second character.
+    // B33, B34, R18: no message names a sign for the client's own
+    // characters, or a number for the second character.
     let own = [first, stranger];
     let crossed: Vec<_> = changes(&session.received)
         .into_iter()
         .filter(|change| match change.kind {
-            ChangeKind::Condition(_) => own.contains(&change.entity),
-            ChangeKind::HitPoints { .. } => change.entity == second,
+            ChangeKind::Condition(_) | ChangeKind::PartState { .. } => own.contains(&change.entity),
+            ChangeKind::Health(_) => change.entity == second,
             _ => false,
         })
         .collect();

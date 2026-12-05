@@ -140,8 +140,7 @@ fn turn(message: &Option<ServerMessage>, replay: &World, character: EntityId) {
     assert_eq!(offered, expected);
 }
 
-/// One entity of a snapshot: who, where, its disposition, and its hit points
-/// or its condition.
+/// One entity of a snapshot: who, where, its disposition, and its health.
 type EntityParts = (EntityId, TilePosition, Option<Disposition>, PerceivedHealth);
 
 /// R18: everything a snapshot says of an entity: a disposition is a kind,
@@ -244,7 +243,8 @@ fn the_client_perceives_the_creature_only_through_what_a_character_may_perceive(
             | ChangeKind::Condition(_)
             | ChangeKind::Disposition(_)
             | ChangeKind::Arrival(_)
-            | ChangeKind::HitPoints { .. } => None,
+            | ChangeKind::Health(_)
+            | ChangeKind::PartState { .. } => None,
         })
         .collect();
     assert!(creature_acts.len() > 2, "{creature_acts:?}");
@@ -252,7 +252,9 @@ fn the_client_perceives_the_creature_only_through_what_a_character_may_perceive(
         let paid = pair[1].0.units() - pair[0].0.units();
         let cost = match pair[0].1 {
             Outcome::Waited | Outcome::Warned(_) => 25,
-            Outcome::Stepped(_) | Outcome::Bumped(_) | Outcome::Hit(_) | Outcome::Missed(_) => 50,
+            Outcome::Stepped(_) | Outcome::Bumped(_) | Outcome::Hit { .. } | Outcome::Missed(_) => {
+                50
+            }
         };
         assert_eq!(paid, cost, "after {:?}", pair[0]);
     }

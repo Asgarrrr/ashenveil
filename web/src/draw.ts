@@ -2,7 +2,16 @@
 // never changes it; the real renderer will replace this file.
 
 import type { PerceivedWorld } from "./model.js";
-import type { Action, Condition, Disposition, Outcome, PerceivedChange, PerceivedEntity } from "./protocol.js";
+import type {
+  Action,
+  Condition,
+  Disposition,
+  Outcome,
+  Part,
+  PartState,
+  PerceivedChange,
+  PerceivedEntity,
+} from "./protocol.js";
 import { openness, type Stop } from "./rest.js";
 
 const TILE = 32;
@@ -99,22 +108,30 @@ function color(world: PerceivedWorld, entity: number): string {
 }
 
 /**
- * The line the entity list shows for `perceived`: its name, then its hit
- * points as numbers (A9) or its condition (A10). The controlled character
- * shows its healing numbers beside its hit points (H7, H10).
+ * The line the entity list shows for `perceived`: its name, then the points
+ * of each part of its body and its blood (B33), or the state of each part
+ * with what it carries and its condition (B34, B35). The controlled
+ * character shows its healing numbers beside its parts (H7, H10, B41).
  */
 export function entityLine(world: PerceivedWorld, perceived: PerceivedEntity): string {
   const { entity, health } = perceived;
-  if (health.kind === "condition") {
-    return `${name(world, entity)}: ${words(health.condition)}`;
+  if (health.kind === "sensed") {
+    const parts = health.parts.map(
+      ({ part, state, carries }) => `${words(part)} ${words(state)} (${carries.join(", ")})`,
+    );
+    return [`${name(world, entity)}: ${words(health.condition)}`, ...parts].join("; ");
   }
-  const hitPoints = `${name(world, entity)}: ${health.current}/${health.max} hit points`;
+  const parts = health.parts.map(({ part, current, max }) => `${words(part)} ${current}/${max}`);
+  const body = [
+    `${name(world, entity)}: ${parts.join(", ")}`,
+    `blood ${health.blood}/${health.blood_max}`,
+  ].join("; ");
   const numbers = world.healingNumbers;
   if (entity !== world.controlled || numbers === undefined) {
-    return hitPoints;
+    return body;
   }
-  const { healingTime, waitingTime, timeToFullHitPoints } = numbers;
-  return `${hitPoints} (healing time ${healingTime}, waiting time ${waitingTime}, ${timeToFullHitPoints} to full hit points)`;
+  const { healingTime, waitingTime, timeToAWholeBody } = numbers;
+  return `${body} (healing time ${healingTime}, waiting time ${waitingTime}, ${timeToAWholeBody} to a whole body)`;
 }
 
 /** The line the log shows for `change`: when, who, and what it did. */
@@ -127,8 +144,12 @@ export function logLine(world: PerceivedWorld, change: PerceivedChange): string 
       return `${who} dies`;
     case "condition":
       return `${who} looks ${words(change.condition)}`;
-    case "hit_points":
-      return `${who} has ${change.current}/${change.max} hit points`;
+    case "part_state":
+      return `${who} has its ${words(change.part)} ${words(change.state)}`;
+    case "health":
+      return `${who} has ${change.health.parts
+        .map(({ part, current, max }) => `${words(part)} ${current}/${max}`)
+        .join(", ")}, blood ${change.health.blood}/${change.health.blood_max}`;
     case "disposition":
       return `${who} turns ${change.disposition}`;
     case "arrival":
@@ -169,16 +190,16 @@ export function drawMap(canvas: HTMLCanvasElement, world: PerceivedWorld): void 
   }
 }
 
-/** Why a rest stopped, or why none is open (H9, H10). */
+/** Why a rest stopped, or why none is open (H9, H10, B41). */
 const STOPS: Record<Stop, string> = {
-  full_hit_points: "full hit points",
+  whole_body: "a whole body",
   within_reach: "a hostile creature within reach",
   attacked: "an attack on the character",
   disposition: "a change of disposition",
 };
 
 /**
- * H10: at a turn, an open rest with the time to full hit points of the
+ * H10, B41: at a turn, an open rest with the time to a whole body of the
  * turn the player orders it at, or why none is open.
  */
 function restLine(world: PerceivedWorld): string[] {
@@ -187,7 +208,7 @@ function restLine(world: PerceivedWorld): string[] {
   if (open === undefined || numbers === undefined) {
     return [];
   }
-  return [open === "open" ? `rest: ${numbers.timeToFullHitPoints} to full hit points` : `no rest: ${STOPS[open]}`];
+  return [open === "open" ? `rest: ${numbers.timeToAWholeBody} to a whole body` : `no rest: ${STOPS[open]}`];
 }
 
 function status(
@@ -223,9 +244,9 @@ function name(world: PerceivedWorld, entity: number): string {
   return entity === world.controlled ? "@" : `entity ${entity}`;
 }
 
-/** The codec names a condition in snake case. */
-function words(condition: Condition): string {
-  return condition.replace("_", " ");
+/** The codec names a condition, a part and a part state in snake case. */
+function words(name: Condition | Part | PartState): string {
+  return name.replaceAll("_", " ");
 }
 
 function happened(world: PerceivedWorld, outcome: Outcome): string {
@@ -236,8 +257,9 @@ function happened(world: PerceivedWorld, outcome: Outcome): string {
       return "waits";
     case "bumped":
       return `bumps into ${name(world, outcome.target)}`;
+    // B36: a hit names the part it landed on.
     case "hit":
-      return `hits ${name(world, outcome.target)}`;
+      return `hits ${name(world, outcome.target)} on the ${words(outcome.part)}`;
     case "missed":
       return `misses ${name(world, outcome.target)}`;
     case "warned":

@@ -6,9 +6,10 @@
 //! JSON numbers, exact up to 2^53 time units.
 
 use ash_protocol::message::{
-    Action, ChangeKind, ClientMessage, Condition, Died, Direction, Disposition, EntityId, Offer,
-    Outcome, PerceivedChange, PerceivedCorpse, PerceivedEntity, PerceivedHealth, ResumeToken,
-    ServerMessage, Snapshot, Terrain,
+    Action, BodyPlan, Carried, ChangeKind, ClientMessage, Condition, Died, Direction, Disposition,
+    EntityId, Function, Offer, Outcome, OwnHealth, Part, PartState, PerceivedChange,
+    PerceivedCorpse, PerceivedEntity, PerceivedHealth, ResumeToken, SensedHealth, ServerMessage,
+    Snapshot, Terrain,
 };
 use wasm_bindgen::prelude::wasm_bindgen;
 
@@ -87,18 +88,18 @@ fn message_json(message: &ServerMessage) -> String {
             offers,
             healing_time,
             waiting_time,
-            time_to_full_hit_points,
+            time_to_a_whole_body,
         } => format!(
             concat!(
                 r#"{{"kind":"awaited","time":{},"entity":{},"actions":[{}],"#,
-                r#""healing_time":{},"waiting_time":{},"time_to_full_hit_points":{}}}"#
+                r#""healing_time":{},"waiting_time":{},"time_to_a_whole_body":{}}}"#
             ),
             time.units(),
             entity.get(),
             list(offers, offer_json),
             healing_time,
             waiting_time,
-            time_to_full_hit_points
+            time_to_a_whole_body
         ),
         ServerMessage::Perceived(change) => format!(
             r#"{{"kind":"perceived","change":{}}}"#,
@@ -130,15 +131,7 @@ fn snapshot_json(snapshot: &Snapshot) -> String {
                 || "null".to_owned(),
                 |disposition| format!(r#""{}""#, disposition_name(disposition)),
             );
-            let health = match *health {
-                PerceivedHealth::HitPoints { current, max } => {
-                    format!(r#"{{"kind":"hit_points","current":{current},"max":{max}}}"#)
-                }
-                PerceivedHealth::Condition(condition) => format!(
-                    r#"{{"kind":"condition","condition":"{}"}}"#,
-                    condition_name(condition)
-                ),
-            };
+            let health = health_json(*health);
             format!(
                 r#"{{"entity":{},"position":{{"x":{},"y":{},"z":{}}},"disposition":{disposition},"health":{health}}}"#,
                 entity.get(),
@@ -172,6 +165,106 @@ fn snapshot_json(snapshot: &Snapshot) -> String {
         snapshot.time.units(),
         snapshot.width
     )
+}
+
+/// B33, B34: the numbers of the character's own body, or the signs another
+/// body shows. The parts come in plan order, each named by its part.
+fn health_json(health: PerceivedHealth) -> String {
+    match health {
+        PerceivedHealth::Own(OwnHealth {
+            body,
+            blood,
+            blood_max,
+        }) => {
+            let parts = body
+                .parts()
+                .map(|(part, points)| {
+                    format!(
+                        r#"{{"part":"{}","current":{},"max":{}}}"#,
+                        part_name(part),
+                        points.current,
+                        points.max
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(",");
+            format!(
+                r#"{{"kind":"own","plan":"{}","parts":[{parts}],"blood":{blood},"blood_max":{blood_max}}}"#,
+                plan_name(body.plan())
+            )
+        }
+        PerceivedHealth::Sensed(SensedHealth { body, condition }) => {
+            let parts = body
+                .parts()
+                .map(|(part, signs)| {
+                    format!(
+                        r#"{{"part":"{}","state":"{}","carries":[{}]}}"#,
+                        part_name(part),
+                        part_state_name(signs.state),
+                        carried_json(signs.carries)
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(",");
+            format!(
+                r#"{{"kind":"sensed","plan":"{}","parts":[{parts}],"condition":"{}"}}"#,
+                plan_name(body.plan()),
+                condition_name(condition)
+            )
+        }
+    }
+}
+
+/// B34: the functions a part carries, in the order of B3.
+fn carried_json(carries: Carried) -> String {
+    carries
+        .functions()
+        .map(|function| format!(r#""{}""#, function_name(function)))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+fn plan_name(plan: BodyPlan) -> &'static str {
+    match plan {
+        BodyPlan::Biped => "biped",
+        BodyPlan::Quadruped => "quadruped",
+    }
+}
+
+fn part_name(part: Part) -> &'static str {
+    match part {
+        Part::Head => "head",
+        Part::Eyes => "eyes",
+        Part::Torso => "torso",
+        Part::RightArm => "right_arm",
+        Part::LeftArm => "left_arm",
+        Part::RightLeg => "right_leg",
+        Part::LeftLeg => "left_leg",
+        Part::Jaws => "jaws",
+        Part::FrontRightLeg => "front_right_leg",
+        Part::FrontLeftLeg => "front_left_leg",
+        Part::RearRightLeg => "rear_right_leg",
+        Part::RearLeftLeg => "rear_left_leg",
+    }
+}
+
+fn part_state_name(state: PartState) -> &'static str {
+    match state {
+        PartState::Unhurt => "unhurt",
+        PartState::Hurt => "hurt",
+        PartState::OutOfUse => "out_of_use",
+    }
+}
+
+fn function_name(function: Function) -> &'static str {
+    match function {
+        Function::Live => "live",
+        Function::Walk => "walk",
+        Function::Strike => "strike",
+        Function::See => "see",
+        Function::Think => "think",
+        Function::Retain => "retain",
+    }
 }
 
 fn offer_json(offer: &Offer) -> String {
@@ -215,9 +308,18 @@ fn change_json(change: PerceivedChange) -> String {
                 position.x, position.y, position.z
             ),
         ),
-        ChangeKind::HitPoints { current, max } => {
-            ("hit_points", format!(r#","current":{current},"max":{max}"#))
-        }
+        ChangeKind::Health(own) => (
+            "health",
+            format!(r#","health":{}"#, health_json(PerceivedHealth::Own(own))),
+        ),
+        ChangeKind::PartState { part, state } => (
+            "part_state",
+            format!(
+                r#","part":"{}","state":"{}""#,
+                part_name(part),
+                part_state_name(state)
+            ),
+        ),
     };
     format!(
         r#"{{"kind":"{kind}","time":{},"entity":{}{field}}}"#,
@@ -253,7 +355,11 @@ fn outcome_json(outcome: Outcome) -> String {
         ),
         Outcome::Waited => r#"{"kind":"waited"}"#.to_owned(),
         Outcome::Bumped(bumped) => target("bumped", bumped),
-        Outcome::Hit(hit) => target("hit", hit),
+        Outcome::Hit { target: hit, part } => format!(
+            r#"{{"kind":"hit","target":{},"part":"{}"}}"#,
+            hit.get(),
+            part_name(part)
+        ),
         Outcome::Missed(missed) => target("missed", missed),
         Outcome::Warned(warned) => target("warned", warned),
     }

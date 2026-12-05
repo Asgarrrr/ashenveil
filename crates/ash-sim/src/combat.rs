@@ -1,5 +1,6 @@
-//! Attacks between entities, their hit points and their condition (A1 to
-//! A10). The module `death` holds what a lethal hit changes.
+//! Attacks between entities, the part a hit lands on and the condition of a
+//! body (A1 to A11, B7 to B10, B35). The module `death` holds what a lethal
+//! hit changes.
 
 use alloc::vec::Vec;
 
@@ -9,9 +10,12 @@ use ash_core::draw::{self, Purpose};
 use ash_core::entity::EntityId;
 use ash_core::tile::Direction;
 
+use crate::body::Body;
+use crate::body::function::{self, Function};
+use crate::body::plan::{BodyPlan, Part};
 use crate::death;
 use crate::effect::Effect;
-use crate::perception::{ChangeKind, Disposition, Outcome, PerceivedChange, Perception};
+use crate::perception::{self, ChangeKind, Disposition, Outcome, PerceivedChange, Perception};
 use crate::regard::MemoryOfAHarm;
 use crate::sense::{self, ContactKind};
 use crate::species::Species;
@@ -23,61 +27,35 @@ const HIT_CHANCE: u64 = 70;
 /// The range a hit chance is a part of.
 const PERCENT: NonZeroU64 = NonZeroU64::new(100).unwrap();
 
-/// A6: the hit points a hit removes.
-const DAMAGE: u32 = 3;
-
-/// The hit points of an entity (A7). An embodied entity has at least one:
-/// at zero it dies and leaves the world (A8).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Health {
-    pub(crate) current: u32,
-    pub(crate) max: u32,
-}
-
-impl Health {
-    /// A7: all the `hit_points` an entity has, which it starts with (C34).
-    pub(crate) fn full(hit_points: u32) -> Self {
-        Self {
-            current: hit_points,
-            max: hit_points,
-        }
-    }
-
-    /// These hit points less `damage`, never below zero.
-    pub(crate) fn damaged(self, damage: u32) -> Self {
-        Self {
-            current: self.current.saturating_sub(damage),
-            ..self
-        }
-    }
-
-    /// A10: the condition these hit points show. A product that saturates
-    /// is above every `max`, like the product it stands for.
-    pub(crate) fn condition(self) -> Condition {
-        if self.current == self.max {
-            Condition::Unhurt
-        } else if self.current.saturating_mul(4) < self.max {
-            Condition::Dying
-        } else if self.current.saturating_mul(2) < self.max {
-            Condition::BadlyWounded
-        } else {
-            Condition::Wounded
-        }
-    }
-}
-
-/// What a character perceives of another entity's hit points (A10): a kind,
-/// never a number (R18). It derives from `Health` and is never stored (F6).
+/// B35: what a character perceives of another entity's body besides the
+/// state of its parts: the sign of its blood, and unhurt only for a whole
+/// body. Derived, never stored (F6).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Condition {
-    /// All of its hit points.
+    /// Its body is whole (B38).
     Unhurt,
-    /// Fewer than all of them.
+    /// Any other state.
     Wounded,
-    /// Fewer than half of them.
+    /// Twice its blood is less than its maximum.
     BadlyWounded,
-    /// Fewer than a quarter of them.
+    /// Four times its blood is less than its maximum.
     Dying,
+}
+
+/// B35: the condition `body` shows under `plan`. The rows of B35 in its own
+/// order, the lowest that holds winning. A product that saturates is above
+/// every maximum, like the product it stands for.
+pub(crate) fn condition(plan: BodyPlan, body: Body) -> Condition {
+    let blood = body.blood();
+    if blood.current.saturating_mul(4) < blood.max {
+        Condition::Dying
+    } else if blood.current.saturating_mul(2) < blood.max {
+        Condition::BadlyWounded
+    } else if body.is_whole(plan) {
+        Condition::Unhurt
+    } else {
+        Condition::Wounded
+    }
 }
 
 /// A1: whether the move of `mover` toward `direction` is an attack on the
@@ -98,8 +76,9 @@ pub(crate) fn move_attacks(
 }
 
 /// The outcome of `attacker` striking toward `direction`, which the rules
-/// allowed. One draw for the purpose attack decides it, from the handle of
-/// the attacker (A6, C42).
+/// allowed. One draw for the purpose attack decides whether it hits (A6,
+/// C42), and a hit draws its location once, for the purpose hit location
+/// (B25, B46): never on a miss. Both come from the handle of the attacker.
 pub(crate) fn attack(
     store: &Store,
     attacker: EntityId,
@@ -123,7 +102,12 @@ pub(crate) fn attack(
         );
     }
     if draw::below(draws.next(Purpose::Attack), PERCENT) < HIT_CHANCE {
-        Outcome::Hit(target)
+        let plan = store.body_plan(target);
+        let location = draw::below(draws.next(Purpose::HitLocation), plan.total_weight());
+        Outcome::Hit {
+            target,
+            part: plan.part_of_a_hit(location),
+        }
     } else {
         Outcome::Missed(target)
     }
@@ -138,7 +122,7 @@ pub(crate) fn attack(
 /// (C10, C29).
 pub(crate) fn struck(store: &Store, attacker: EntityId, outcome: Outcome) -> Vec<Effect> {
     let (target, mut effects) = match outcome {
-        Outcome::Hit(target) => (target, hit(store, target)),
+        Outcome::Hit { target, part } => (target, hit(store, target, part)),
         Outcome::Missed(target) => (target, Vec::new()),
         Outcome::Stepped(_) | Outcome::Waited | Outcome::Bumped(_) | Outcome::Warned(_) => {
             return Vec::new();
@@ -173,49 +157,63 @@ fn harmed(store: &Store, attacker: EntityId, target: EntityId) -> Effect {
     }
 }
 
-/// A6, A8 to A11: what a hit on `target` changes, in order. The target
-/// loses 3 hit points. At zero it dies, a character or a creature alike,
-/// with the effects of a death (D1). A character that lives on perceives
-/// its hit points, then a target that lives on in another condition is
-/// perceived in it, both at the time of the hit.
-fn hit(store: &Store, target: EntityId) -> Vec<Effect> {
-    let before = store.health(target);
-    let health = before.damaged(DAMAGE);
+/// B7 to B10, B13, B36: what a hit on `part` of `target` changes, in order.
+/// The part loses 3 points, never below zero, and a part out of use loses
+/// none. The target dies when the value of live becomes nothing, a character
+/// or a creature alike, with the effects of a death (D1). A target that
+/// lives on is perceived through `perceived_health`, at the time of the hit.
+fn hit(store: &Store, target: EntityId, part: Part) -> Vec<Effect> {
+    let plan = store.body_plan(target);
+    let before = store.body(target);
+    let body = before.hit(plan, part);
     let mut effects = alloc::vec![Effect::Damage {
         entity: target,
-        health,
+        body,
     }];
-    if health.current == 0 {
+    if function::value(plan, body, Function::Live).is_nothing() {
         effects.extend(death::effects(store, target));
         return effects;
     }
-    effects.extend(perceived_health(store, target, before, health));
+    effects.extend(perceived_health(store, target, before, body));
     effects
 }
 
-/// A9 to A11, H6: what is perceived of `entity`, which lives on, when its
-/// hit points go from `before` to `after`, in order, at the time of the
-/// turn. A character perceives its own new hit points, then every other
-/// character perceives its new condition, if it changed.
+/// B33 to B36, H6: what is perceived of `entity`, which lives on, when its
+/// body goes from `before` to `after`, in order, at the time of the turn. A
+/// character perceives its own new numbers; then every other character
+/// perceives the new state of each part that changed state, in plan order,
+/// and the new condition, if it changed.
 pub(crate) fn perceived_health(
     store: &Store,
     entity: EntityId,
-    before: Health,
-    after: Health,
+    before: Body,
+    after: Body,
 ) -> impl Iterator<Item = Effect> {
-    let perceived = |kind| {
+    let perceived = move |kind| {
         Effect::Perceive(PerceivedChange {
             time: store.clock(),
             entity,
             kind,
         })
     };
-    let Health { current, max } = after;
-    let hit_points = (store.species(entity) == Species::Character)
-        .then(|| perceived(ChangeKind::HitPoints { current, max }));
-    let condition = (after.condition() != before.condition())
-        .then(|| perceived(ChangeKind::Condition(after.condition())));
-    hit_points.into_iter().chain(condition)
+    let plan = store.body_plan(entity);
+    let health = (store.species(entity) == Species::Character)
+        .then(|| perceived(ChangeKind::Health(perception::own_health(plan, after))));
+    let states: Vec<Effect> = plan
+        .parts()
+        .iter()
+        .map(|planned| planned.part())
+        .filter(|&part| after.state(plan, part) != before.state(plan, part))
+        .map(|part| {
+            perceived(ChangeKind::PartState {
+                part,
+                state: after.state(plan, part),
+            })
+        })
+        .collect();
+    let condition = (condition(plan, after) != condition(plan, before))
+        .then(|| perceived(ChangeKind::Condition(condition(plan, after))));
+    health.into_iter().chain(states).chain(condition)
 }
 
 #[cfg(test)]

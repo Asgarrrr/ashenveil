@@ -45,7 +45,7 @@ fn a_turn_goes_out_with_its_own_healing_numbers() {
         offers: Vec::new(),
         healing_time: 100,
         waiting_time: 25,
-        time_to_full_hit_points: 275,
+        time_to_a_whole_body: 275,
     };
     assert_eq!(
         turn_to_wire(Time::new(75), EntityId::new(1), turn),
@@ -55,82 +55,128 @@ fn a_turn_goes_out_with_its_own_healing_numbers() {
             offers: Vec::new(),
             healing_time: 100,
             waiting_time: 25,
-            time_to_full_hit_points: 275,
+            time_to_a_whole_body: 275,
         }
     );
 }
 
-/// No WebSocket test shows a client every condition of another entity: a
-/// creature dies before it is badly wounded (A7), and a client's own
-/// struck character shows its hit points instead (A9). Here the striker
-/// perceives every condition of the struck character.
-#[test]
-fn a_struck_character_gets_its_hit_points_and_shows_each_condition_to_another() {
-    let mut world = Setup::new(0, Speed::new(1));
-    let attacker = world.awaited();
-    let east = TilePosition { x: 2, y: 1, z: 0 };
-    let target = world.create_entity(
-        Species::Character.parameters().with_speed(Speed::new(2)),
-        east,
-        Controller::Player,
-    );
-    let mut world = world.start();
-    let health = |world: &World, viewer: EntityId| match snapshot(world, viewer) {
-        ServerMessage::Snapshot(snapshot) => snapshot
-            .entities
-            .iter()
-            .find(|perceived| perceived.entity == target)
-            .map(|perceived| perceived.health),
-        _ => None,
-    };
+/// Seeds after which no first hit on a torso fails. B6, B25: a torso weighs
+/// 7 of the 20 weights of a biped and a strike hits at 0.7, so a seed
+/// serves at about one in four.
+const SEEDS: u64 = 100;
 
-    // A6, A7, A10: 10 hit points, less 3 at each hit.
-    let hits = [
-        (7, Condition::Wounded),
-        (4, Condition::BadlyWounded),
-        (1, Condition::Dying),
-    ];
-    for (left, condition) in hits {
-        // The attacker strikes until a hit, which changes the condition.
-        let mut turns = 0;
-        let changed = loop {
-            assert!(
-                turns < STRIKE_TURNS,
-                "no hit leaves {left} hit points in {STRIKE_TURNS} turns"
-            );
-            turns += 1;
-            if world.awaited() == target {
-                assert_eq!(world.submit(Action::Wait), Ok(()));
-                continue;
-            }
-            let (time, seen) = (world.clock(), changes_since(&world, attacker, 0).count());
-            assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
-            if let [_, ServerMessage::Perceived(change)] =
-                changes_since(&world, attacker, seen).collect::<Vec<_>>()[..]
-            {
-                break (time, change);
-            }
+/// The attacker strikes the target east of it until a hit, waiting out the
+/// turns of the target. Returns the part the hit landed on (B36), or `None`
+/// when no strike hits in `STRIKE_TURNS` turns.
+fn strike_until_a_hit(world: &mut World, attacker: EntityId, target: EntityId) -> Option<Part> {
+    for _ in 0..STRIKE_TURNS {
+        if world.awaited() == target {
+            assert_eq!(world.submit(Action::Wait), Ok(()));
+            continue;
+        }
+        let seen = changes_since(world, attacker, 0).count();
+        assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
+        if let Some(ServerMessage::Perceived(PerceivedChange {
+            kind: ChangeKind::Act(Outcome::Hit { part, .. }),
+            ..
+        })) = changes_since(world, attacker, seen).next()
+        {
+            return Some(part);
+        }
+    }
+    None
+}
+
+/// No WebSocket test shows a client the numbers of its own body beside the
+/// signs another character reads of the same body. Here the struck
+/// character reads its numbers and the striker the signs, both from the
+/// server's own snapshot.
+#[test]
+fn a_struck_character_reads_its_own_numbers_and_shows_its_signs_to_another() {
+    for seed in 0..SEEDS {
+        let mut setup = Setup::new(seed, Speed::new(1));
+        let attacker = setup.awaited();
+        let east = TilePosition { x: 2, y: 1, z: 0 };
+        let target = setup.create_entity(
+            Species::Character.parameters().with_speed(Speed::new(2)),
+            east,
+            Controller::Player,
+        );
+        let mut world = setup.start();
+        if strike_until_a_hit(&mut world, attacker, target) != Some(Part::Torso) {
+            continue;
+        }
+        let health = |viewer: EntityId| match snapshot(&world, viewer) {
+            ServerMessage::Snapshot(snapshot) => snapshot
+                .entities
+                .iter()
+                .find(|perceived| perceived.entity == target)
+                .map(|perceived| perceived.health),
+            _ => None,
+        };
+
+        // B6, B8, B33: the torso of a biped holds 8 points and a hit takes
+        // 3. The struck character reads the points of each part of its own
+        // body and its blood, which no rule of this slice lowers (B22).
+        let Some(PerceivedHealth::Own(own)) = health(target) else {
+            panic!("seed {seed}: the struck character reads no numbers of its own")
         };
         assert_eq!(
-            changed.1,
-            PerceivedChange {
-                time: changed.0,
-                entity: target,
-                kind: ChangeKind::Condition(condition),
-            }
+            own.body
+                .parts()
+                .map(|(part, points)| (part, points.current, points.max))
+                .collect::<Vec<_>>(),
+            [
+                (Part::Head, 4, 4),
+                (Part::Eyes, 2, 2),
+                (Part::Torso, 5, 8),
+                (Part::RightArm, 4, 4),
+                (Part::LeftArm, 4, 4),
+                (Part::RightLeg, 4, 4),
+                (Part::LeftLeg, 4, 4),
+            ],
+            "seed {seed}"
         );
+        assert_eq!((own.blood, own.blood_max), (20, 20), "seed {seed}");
+
+        // B9, B34, B35, R18: the striker reads the state of each part and
+        // the condition, never a number. Twice 5 is more than 8, so the
+        // torso stays unhurt; the body is no longer whole, so it shows
+        // wounded (B38).
+        let Some(PerceivedHealth::Sensed(sensed)) = health(attacker) else {
+            panic!("seed {seed}: the striker reads no signs of the body it struck")
+        };
+        assert_eq!(sensed.condition, Condition::Wounded, "seed {seed}");
         assert_eq!(
-            health(&world, target),
-            Some(PerceivedHealth::HitPoints {
-                current: left,
-                max: 10,
-            })
+            sensed
+                .body
+                .parts()
+                .map(|(part, signs)| (part, signs.state))
+                .collect::<Vec<_>>(),
+            [
+                (Part::Head, PartState::Unhurt),
+                (Part::Eyes, PartState::Unhurt),
+                (Part::Torso, PartState::Unhurt),
+                (Part::RightArm, PartState::Unhurt),
+                (Part::LeftArm, PartState::Unhurt),
+                (Part::RightLeg, PartState::Unhurt),
+                (Part::LeftLeg, PartState::Unhurt),
+            ],
+            "seed {seed}"
         );
+        // B34: each part names the functions it carries, so the client
+        // holds no table of the plans.
         assert_eq!(
-            health(&world, attacker),
-            Some(PerceivedHealth::Condition(condition))
+            sensed
+                .body
+                .part(Part::Torso)
+                .map(|signs| signs.carries.functions().collect::<Vec<_>>()),
+            Some(vec![Function::Live, Function::Retain]),
+            "seed {seed}"
         );
+        return;
     }
+    panic!("no first hit on a torso in {SEEDS} seeds");
 }
 
 /// D10: the arrival reaches the wire on the tile of the stranger, x then

@@ -5,12 +5,102 @@ use ash_core::rng::Rng;
 use ash_core::tile::{Direction, TilePosition};
 use ash_core::time::{ActionCost, Time};
 use ash_protocol::message::{
-    Action, ChangeKind, ClientMessage, Condition, Died, Disposition, Offer, Outcome,
-    PerceivedChange, PerceivedCorpse, PerceivedEntity, PerceivedHealth, ResumeToken, ServerMessage,
-    Snapshot, Terrain,
+    Action, BodyPlan, Carried, ChangeKind, ClientMessage, Condition, Died, Disposition, Function,
+    Offer, Outcome, OwnHealth, Part, PartPoints, PartSigns, PartState, PerceivedBody,
+    PerceivedChange, PerceivedCorpse, PerceivedEntity, PerceivedHealth, ResumeToken, SensedHealth,
+    ServerMessage, Snapshot, Terrain,
 };
 
 const SAMPLES: usize = 200_000;
+
+/// B6: the parts of the biped plan, in plan order, each with the tag the
+/// wire gives it. Every body of this test is a biped.
+const BIPED: [(Part, u8); 7] = [
+    (Part::Head, 0),
+    (Part::Eyes, 1),
+    (Part::Torso, 2),
+    (Part::RightArm, 3),
+    (Part::LeftArm, 4),
+    (Part::RightLeg, 5),
+    (Part::LeftLeg, 6),
+];
+
+/// The bytes of a biped body: the tag of its plan, the count of its parts,
+/// then one entry per part in plan order, each its own tag and what
+/// `perceived` gives it.
+fn body_bytes(perceived: impl Fn(u8) -> Vec<u8>) -> Vec<u8> {
+    let mut bytes = vec![0];
+    bytes.extend(
+        u32::try_from(BIPED.len())
+            .expect("seven parts")
+            .to_le_bytes(),
+    );
+    for (_, tag) in BIPED {
+        bytes.push(tag);
+        bytes.extend(perceived(tag));
+    }
+    bytes
+}
+
+/// The bytes of the points of one part: the current ones, then the most.
+fn points_bytes(tag: u8) -> Vec<u8> {
+    [u32::from(tag).to_le_bytes(), 10_u32.to_le_bytes()].concat()
+}
+
+/// The bytes of a character's own biped body: each part at its own tag of
+/// 10 points, then its blood, 15 of 20.
+fn own_body_bytes() -> Vec<u8> {
+    let mut bytes = body_bytes(points_bytes);
+    bytes.extend(15_u32.to_le_bytes());
+    bytes.extend(20_u32.to_le_bytes());
+    bytes
+}
+
+/// What `own_body_bytes` decodes to.
+fn own_body() -> OwnHealth {
+    OwnHealth {
+        body: PerceivedBody::of_plan(BodyPlan::Biped, |part| PartPoints {
+            current: u32::from(tag_of(part)),
+            max: 10,
+        }),
+        blood: 15,
+        blood_max: 20,
+    }
+}
+
+/// The bytes of the signs one part shows: its state, then one byte per
+/// function of B3, live and walk alone.
+const SIGNS: [u8; 7] = [1, 1, 1, 0, 0, 0, 0];
+
+/// The bytes of the signs a biped body shows: every part hurt, carrying
+/// live and walk, the whole body wounded.
+fn sensed_body_bytes() -> Vec<u8> {
+    let mut bytes = body_bytes(|_| SIGNS.to_vec());
+    bytes.push(1);
+    bytes
+}
+
+/// What `sensed_body_bytes` decodes to.
+fn sensed_body() -> SensedHealth {
+    let mut held = [false; 6];
+    held[0] = true;
+    held[1] = true;
+    SensedHealth {
+        body: PerceivedBody::of_plan(BodyPlan::Biped, |_| PartSigns {
+            state: PartState::Hurt,
+            carries: Carried::of(held),
+        }),
+        condition: Condition::Wounded,
+    }
+}
+
+/// The tag the wire gives `part`.
+fn tag_of(part: Part) -> u8 {
+    BIPED
+        .into_iter()
+        .find_map(|(planned, tag)| (planned == part).then_some(tag))
+        .expect("a part of the biped plan")
+}
 
 fn byte(rng: &mut Rng) -> u8 {
     rng.next_u64().to_le_bytes()[0]
@@ -64,10 +154,7 @@ fn server_messages() -> Vec<ServerMessage> {
                     entity: EntityId::new(0),
                     position: TilePosition { x: 1, y: 1, z: 0 },
                     disposition: None,
-                    health: PerceivedHealth::HitPoints {
-                        current: 7,
-                        max: u32::MAX,
-                    },
+                    health: PerceivedHealth::Own(own_body()),
                 },
                 PerceivedEntity {
                     entity: EntityId::new(1),
@@ -77,19 +164,25 @@ fn server_messages() -> Vec<ServerMessage> {
                         z: 7,
                     },
                     disposition: Some(Disposition::Hostile),
-                    health: PerceivedHealth::Condition(Condition::Unhurt),
+                    health: PerceivedHealth::Sensed(SensedHealth {
+                        condition: Condition::Unhurt,
+                        ..sensed_body()
+                    }),
                 },
                 PerceivedEntity {
                     entity: EntityId::new(2),
                     position: TilePosition { x: 1, y: 0, z: 0 },
                     disposition: Some(Disposition::Neutral),
-                    health: PerceivedHealth::Condition(Condition::Dying),
+                    health: PerceivedHealth::Sensed(SensedHealth {
+                        condition: Condition::Dying,
+                        ..sensed_body()
+                    }),
                 },
                 PerceivedEntity {
                     entity: EntityId::new(3),
                     position: TilePosition { x: 0, y: 0, z: 0 },
                     disposition: Some(Disposition::Warning),
-                    health: PerceivedHealth::Condition(Condition::Wounded),
+                    health: PerceivedHealth::Sensed(sensed_body()),
                 },
             ],
             corpses: vec![
@@ -123,7 +216,7 @@ fn server_messages() -> Vec<ServerMessage> {
                 .collect(),
             healing_time: 1000,
             waiting_time: u64::MAX - 1,
-            time_to_full_hit_points: u64::MAX,
+            time_to_a_whole_body: u64::MAX,
         },
         ServerMessage::Awaited {
             time: Time::new(50),
@@ -131,12 +224,27 @@ fn server_messages() -> Vec<ServerMessage> {
             offers: Vec::new(),
             healing_time: u64::MAX,
             waiting_time: 0,
-            time_to_full_hit_points: 2000,
+            time_to_a_whole_body: 2000,
         },
         perceived(100, 2, Outcome::Stepped(Direction::South)),
         perceived(125, 2, Outcome::Waited),
         perceived(150, 1, Outcome::Bumped(EntityId::new(u32::MAX))),
-        perceived(200, 0, Outcome::Hit(EntityId::new(1))),
+        perceived(
+            200,
+            0,
+            Outcome::Hit {
+                target: EntityId::new(1),
+                part: Part::Torso,
+            },
+        ),
+        perceived(
+            201,
+            0,
+            Outcome::Hit {
+                target: EntityId::new(1),
+                part: Part::RearLeftLeg,
+            },
+        ),
         perceived(u64::MAX, 0, Outcome::Missed(EntityId::new(1))),
         perceived(250, 1, Outcome::Warned(EntityId::new(0))),
         perceived(
@@ -166,8 +274,10 @@ fn server_messages() -> Vec<ServerMessage> {
                 z: u32::MAX,
             },
         ),
-        hit_points_change(200, 0, 7, 10),
-        hit_points_change(u64::MAX, u32::MAX, 1, u32::MAX),
+        health_change(200, 0),
+        health_change(u64::MAX, u32::MAX),
+        part_state_change(200, 0, Part::Torso, PartState::Hurt),
+        part_state_change(u64::MAX, u32::MAX, Part::RearLeftLeg, PartState::OutOfUse),
         ServerMessage::Refused,
         ServerMessage::Quarantined,
         ServerMessage::ControllerTaken,
@@ -206,11 +316,19 @@ fn arrival(time: u64, entity: u32, position: TilePosition) -> ServerMessage {
     })
 }
 
-fn hit_points_change(time: u64, entity: u32, current: u32, max: u32) -> ServerMessage {
+fn health_change(time: u64, entity: u32) -> ServerMessage {
     ServerMessage::Perceived(PerceivedChange {
         time: Time::new(time),
         entity: EntityId::new(entity),
-        kind: ChangeKind::HitPoints { current, max },
+        kind: ChangeKind::Health(own_body()),
+    })
+}
+
+fn part_state_change(time: u64, entity: u32, part: Part, state: PartState) -> ServerMessage {
+    ServerMessage::Perceived(PerceivedChange {
+        time: Time::new(time),
+        entity: EntityId::new(entity),
+        kind: ChangeKind::PartState { part, state },
     })
 }
 
@@ -301,9 +419,15 @@ fn perceived_bytes(outcome: &[u8]) -> Vec<u8> {
 #[test]
 fn a_change_the_simulation_cannot_make_is_refused() {
     let targeting = |tag: u8, entity: u32| [vec![tag], entity.to_le_bytes().to_vec()].concat();
-    // The controls: a bump, a hit and a miss of another entity decode.
-    for tag in [2, 3, 4] {
-        assert!(ServerMessage::decode(&perceived_bytes(&targeting(tag, 1))).is_ok());
+    // B7, B36: a hit names the part it landed on, after its target.
+    let hitting = |entity: u32, part: u8| [targeting(3, entity), vec![part]].concat();
+    // The controls: a bump and a miss of another entity decode, and a hit of
+    // another entity on its torso.
+    for bytes in [targeting(2, 1), hitting(1, 2), targeting(4, 1)] {
+        assert!(
+            ServerMessage::decode(&perceived_bytes(&bytes)).is_ok(),
+            "{bytes:?}"
+        );
     }
     // The control: tag 5 is a warn of the entity that follows.
     assert_eq!(
@@ -318,8 +442,13 @@ fn a_change_the_simulation_cannot_make_is_refused() {
     let warn = targeting(5, 1);
     let refused = [
         ("a bump into its mover", perceived_bytes(&targeting(2, 2))),
-        ("a hit on its attacker", perceived_bytes(&targeting(3, 2))),
+        ("a hit on its attacker", perceived_bytes(&hitting(2, 2))),
         ("a miss of its attacker", perceived_bytes(&targeting(4, 2))),
+        ("a hit with no part", perceived_bytes(&targeting(3, 1))),
+        (
+            "a hit on a part tag of 12",
+            perceived_bytes(&hitting(1, 12)),
+        ),
         ("a warn of its warner", perceived_bytes(&targeting(5, 2))),
         ("an outcome tag of 6", perceived_bytes(&[6])),
         (
@@ -354,9 +483,9 @@ fn a_malformed_death_is_refused() {
         }))
     );
 
-    // A death carries no outcome: not a wait, a step north or a hit on
-    // entity 1.
-    for outcome in [&[1][..], &[0, 0], &[3, 1, 0, 0, 0]] {
+    // A death carries no outcome: not a wait, a step north or a hit on the
+    // torso of entity 1.
+    for outcome in [&[1][..], &[0, 0], &[3, 1, 0, 0, 0, 2]] {
         assert!(
             ServerMessage::decode(&change_bytes(1, outcome)).is_err(),
             "a death with the outcome {outcome:?} decodes"
@@ -400,17 +529,17 @@ fn a_malformed_change_of_condition_is_refused() {
             "a condition tag of {tag} decodes"
         );
     }
-    // A change of condition carries one condition: not none, and no hit
-    // points after it.
-    for rest in [&[][..], &[1, 3, 0, 0, 0], &[1, 3, 0, 0, 0, 6, 0, 0, 0]] {
+    // A change of condition carries one condition: not none, and no part
+    // state after it.
+    for rest in [&[][..], &[1, 3, 0, 0, 0], &[1, 2, 1]] {
         assert!(
             ServerMessage::decode(&change_bytes(2, rest)).is_err(),
             "a change of condition with {rest:?} decodes"
         );
     }
-    // No kind follows the hit points, with the bytes of a death, of a
-    // wounded entity, of hit points or of a tile.
-    for tag in 6..=u8::MAX {
+    // No kind follows the state of a part, with the bytes of a death, of a
+    // wounded entity, of a part and its state or of a tile.
+    for tag in 7..=u8::MAX {
         for rest in [&[][..], &[1], &[2; 8], &[2; 12]] {
             assert!(
                 ServerMessage::decode(&change_bytes(tag, rest)).is_err(),
@@ -503,37 +632,104 @@ fn a_malformed_arrival_is_refused() {
 }
 
 #[test]
-fn malformed_hit_points_are_refused() {
-    // The controls: a change of kind 5 is the hit points of the character
-    // it names, at its time: the current ones, then the most, each a
-    // little-endian `u32`.
-    let numbers = |current: u32, max: u32| [current.to_le_bytes(), max.to_le_bytes()].concat();
-    for (current, max) in [(7, 10), (1, u32::MAX)] {
-        assert_eq!(
-            ServerMessage::decode(&change_bytes(5, &numbers(current, max))),
-            Ok(ServerMessage::Perceived(PerceivedChange {
-                time: Time::new(100),
-                entity: EntityId::new(2),
-                kind: ChangeKind::HitPoints { current, max },
-            })),
-            "{current} of {max}"
-        );
-    }
+fn a_malformed_own_body_is_refused() {
+    // The control: a change of kind 5 is the body of the character it names,
+    // at its time: its plan, its parts in plan order and its blood (B33).
+    // The points of each part pin the plan order against the part tags.
+    let whole = own_body_bytes();
+    assert_eq!(
+        ServerMessage::decode(&change_bytes(5, &whole)),
+        Ok(ServerMessage::Perceived(PerceivedChange {
+            time: Time::new(100),
+            entity: EntityId::new(2),
+            kind: ChangeKind::Health(own_body()),
+        }))
+    );
+    assert_eq!(
+        own_body()
+            .body
+            .parts()
+            .map(|(part, points)| (part, points.current))
+            .collect::<Vec<_>>(),
+        [
+            (Part::Head, 0),
+            (Part::Eyes, 1),
+            (Part::Torso, 2),
+            (Part::RightArm, 3),
+            (Part::LeftArm, 4),
+            (Part::RightLeg, 5),
+            (Part::LeftLeg, 6),
+        ]
+    );
 
-    // Hit points carry two numbers: not none, not part of them, and nothing
-    // after them.
-    let whole = numbers(7, 10);
+    // A body carries its whole plan: not none, not part of it, and nothing
+    // after it.
     for length in 0..whole.len() {
         assert!(
             ServerMessage::decode(&change_bytes(5, &whole[..length])).is_err(),
-            "hit points with {length} bytes of numbers decode"
+            "a body with {length} of its {} bytes decodes",
+            whole.len()
         );
     }
     for rest in [&[0][..], &[1, 0, 0, 0], &whole] {
         let bytes = change_bytes(5, &[&whole[..], rest].concat());
         assert!(
             ServerMessage::decode(&bytes).is_err(),
-            "hit points with {rest:?} after them decode"
+            "a body with {rest:?} after it decodes"
+        );
+    }
+}
+
+#[test]
+fn a_malformed_part_state_is_refused() {
+    // The controls: a change of kind 6 is the state one part of the entity
+    // it names reached, at its time: the tag of the part, then the tag of
+    // its state (B9, B36).
+    let known = [
+        (0, PartState::Unhurt),
+        (1, PartState::Hurt),
+        (2, PartState::OutOfUse),
+    ];
+    for (tag, state) in known {
+        assert_eq!(
+            ServerMessage::decode(&change_bytes(6, &[2, tag])),
+            Ok(ServerMessage::Perceived(PerceivedChange {
+                time: Time::new(100),
+                entity: EntityId::new(2),
+                kind: ChangeKind::PartState {
+                    part: Part::Torso,
+                    state,
+                },
+            })),
+            "state tag {tag}"
+        );
+    }
+    // Every part of the union of the plans has its own tag, 0 to 11.
+    for tag in 0..12 {
+        assert!(
+            ServerMessage::decode(&change_bytes(6, &[tag, 0])).is_ok(),
+            "a part tag of {tag} is refused"
+        );
+    }
+
+    for tag in 12..=u8::MAX {
+        assert!(
+            ServerMessage::decode(&change_bytes(6, &[tag, 0])).is_err(),
+            "a part tag of {tag} decodes"
+        );
+    }
+    for tag in 3..=u8::MAX {
+        assert!(
+            ServerMessage::decode(&change_bytes(6, &[2, tag])).is_err(),
+            "a state tag of {tag} decodes"
+        );
+    }
+    // A part state carries one part and one state: not none, not one of
+    // them, and nothing after them.
+    for rest in [&[][..], &[2], &[2, 1, 0], &[2, 1, 2, 1]] {
+        assert!(
+            ServerMessage::decode(&change_bytes(6, rest)).is_err(),
+            "a part state with {rest:?} decodes"
         );
     }
 }
@@ -550,7 +746,7 @@ fn floor_snapshot_bytes() -> Vec<u8> {
 }
 
 /// The bytes of a snapshot at time 0 of one floor tile, holding entity 1 at
-/// (0, 0, 0), its disposition and its hit points or condition already
+/// (0, 0, 0), its disposition and its health, body or signs, already
 /// encoded in `disposition` and `health`, and no corpse.
 fn snapshot_bytes(disposition: &[u8], health: &[u8]) -> Vec<u8> {
     let mut bytes = floor_snapshot_bytes();
@@ -654,8 +850,11 @@ fn snapshot_entities(bytes: &[u8]) -> Vec<PerceivedEntity> {
     }
 }
 
-/// The bytes of an unhurt entity: the tag of a condition, then unhurt.
-const UNHURT: [u8; 2] = [1, 0];
+/// The bytes of an entity another character senses: the tag of the signs of
+/// a body, then the signs a biped shows.
+fn sensed_bytes() -> Vec<u8> {
+    [&[1][..], &sensed_body_bytes()].concat()
+}
 
 #[test]
 fn an_unknown_disposition_is_refused() {
@@ -668,73 +867,146 @@ fn an_unknown_disposition_is_refused() {
         (3, Some(Disposition::Warning)),
     ];
     for (tag, disposition) in known {
-        let decoded = snapshot_entities(&snapshot_bytes(&[tag], &UNHURT));
+        let decoded = snapshot_entities(&snapshot_bytes(&[tag], &sensed_bytes()));
         let dispositions: Vec<_> = decoded.iter().map(|entity| entity.disposition).collect();
         assert_eq!(dispositions, [disposition], "tag {tag}");
     }
 
     for tag in 4..=u8::MAX {
         assert!(
-            ServerMessage::decode(&snapshot_bytes(&[tag], &UNHURT)).is_err(),
+            ServerMessage::decode(&snapshot_bytes(&[tag], &sensed_bytes())).is_err(),
             "a disposition tag of {tag} decodes"
         );
     }
 }
 
 #[test]
-fn malformed_hit_points_or_condition_are_refused() {
-    // The controls: tag 0 is hit points, the current ones then the most;
-    // tag 1 is a condition, named by its own tag.
+fn a_malformed_health_is_refused() {
+    // The controls: tag 0 is the body of the character the snapshot is for,
+    // in numbers (B33); tag 1 is the signs another body shows (B34, B35).
+    let own = [&[0][..], &own_body_bytes()].concat();
     let known = [
-        (
-            &[0, 7, 0, 0, 0, 10, 0, 0, 0][..],
-            PerceivedHealth::HitPoints {
-                current: 7,
-                max: 10,
-            },
-        ),
-        (&[1, 0], PerceivedHealth::Condition(Condition::Unhurt)),
-        (&[1, 1], PerceivedHealth::Condition(Condition::Wounded)),
-        (&[1, 2], PerceivedHealth::Condition(Condition::BadlyWounded)),
-        (&[1, 3], PerceivedHealth::Condition(Condition::Dying)),
+        (own.clone(), PerceivedHealth::Own(own_body())),
+        (sensed_bytes(), PerceivedHealth::Sensed(sensed_body())),
     ];
     for (bytes, health) in known {
-        let decoded = snapshot_entities(&snapshot_bytes(&[0], bytes));
+        let decoded = snapshot_entities(&snapshot_bytes(&[0], &bytes));
         let healths: Vec<_> = decoded.iter().map(|entity| entity.health).collect();
         assert_eq!(healths, [health], "{bytes:?}");
     }
+    // B34: the signs name the functions each part carries, in the order of
+    // B3, so the client holds no table of the plans.
+    let PerceivedHealth::Sensed(sensed) = health_in(&sensed_bytes()) else {
+        panic!("tag 1 gives signs");
+    };
+    let carried: Vec<_> = sensed
+        .body
+        .parts()
+        .map(|(part, signs)| (part, signs.carries.functions().collect::<Vec<_>>()))
+        .collect();
+    assert_eq!(
+        carried,
+        BIPED.map(|(part, _)| (part, vec![Function::Live, Function::Walk]))
+    );
 
+    let sensed = sensed_bytes();
     let refused = [
-        ("no hit points and no condition", &[][..]),
-        ("hit points with no number", &[0]),
-        ("hit points with one number", &[0, 7, 0, 0, 0]),
-        ("a condition with no tag", &[1]),
-        ("a condition tag of 4", &[1, 4]),
+        ("no numbers and no signs", vec![]),
+        ("numbers with no body", vec![0]),
+        ("signs with no body", vec![1]),
+        ("numbers with no blood", own[..own.len() - 8].to_vec()),
         (
-            "a condition, then hit points",
-            &[1, 1, 7, 0, 0, 0, 10, 0, 0, 0],
+            "signs with no condition",
+            sensed[..sensed.len() - 1].to_vec(),
         ),
         (
-            "hit points, then a condition",
-            &[0, 7, 0, 0, 0, 10, 0, 0, 0, 1],
+            "signs with a condition tag of 4",
+            [&sensed[..sensed.len() - 1], &[4]].concat(),
         ),
+        ("numbers, then a condition", [&own[..], &[1]].concat()),
+        ("signs, then numbers", [&sensed[..], &own].concat()),
     ];
     for (what, bytes) in refused {
         assert!(
-            ServerMessage::decode(&snapshot_bytes(&[0], bytes)).is_err(),
+            ServerMessage::decode(&snapshot_bytes(&[0], &bytes)).is_err(),
             "{what} decodes"
         );
     }
-    // Neither hit points nor a condition: no kind follows them, with the
-    // bytes of either.
+    // Neither numbers nor signs: no kind follows them, with the bytes of
+    // either.
     for tag in 2..=u8::MAX {
-        for rest in [&[0][..], &[7, 0, 0, 0, 10, 0, 0, 0]] {
+        for rest in [&own_body_bytes()[..], &sensed_body_bytes()] {
             let bytes = [&[tag][..], rest].concat();
             assert!(
                 ServerMessage::decode(&snapshot_bytes(&[0], &bytes)).is_err(),
-                "a tag of {tag} for hit points or a condition decodes"
+                "a tag of {tag} for the numbers or the signs of a body decodes"
             );
         }
+    }
+}
+
+/// The health of the one entity of the snapshot whose health is `health`.
+fn health_in(health: &[u8]) -> PerceivedHealth {
+    let entities = snapshot_entities(&snapshot_bytes(&[0], health));
+    match &entities[..] {
+        [entity] => entity.health,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_part_count_the_plan_does_not_hold_is_refused() {
+    // The control: the seven parts of a biped, in plan order (B6).
+    let whole = sensed_bytes();
+    assert!(ServerMessage::decode(&snapshot_bytes(&[0], &whole)).is_ok());
+
+    // The count sits at bytes 2 to 5 of the signs: the tag of the signs,
+    // then the tag of the plan, then the count as a little-endian `u32`.
+    let with_count = |count: u32| {
+        let mut bytes = whole.clone();
+        bytes[2..6].copy_from_slice(&count.to_le_bytes());
+        bytes
+    };
+    for count in [0, 1, 6, 8, 12, u32::MAX] {
+        assert!(
+            ServerMessage::decode(&snapshot_bytes(&[0], &with_count(count))).is_err(),
+            "a biped of {count} parts decodes"
+        );
+    }
+
+    // A part the plan does not hold: the jaws of a quadruped, tag 7, in the
+    // place of the head.
+    let mut foreign = whole.clone();
+    foreign[6] = 7;
+    assert!(
+        ServerMessage::decode(&snapshot_bytes(&[0], &foreign)).is_err(),
+        "a biped with jaws decodes"
+    );
+    // The same part twice: the torso in the place of the head.
+    let mut twice = whole.clone();
+    twice[6] = 2;
+    assert!(
+        ServerMessage::decode(&snapshot_bytes(&[0], &twice)).is_err(),
+        "a biped with two torsos decodes"
+    );
+    // A plan the wire does not name.
+    for tag in 2..=u8::MAX {
+        let mut unknown = whole.clone();
+        unknown[1] = tag;
+        assert!(
+            ServerMessage::decode(&snapshot_bytes(&[0], &unknown)).is_err(),
+            "a plan tag of {tag} decodes"
+        );
+    }
+    // A function carried by neither 0 nor 1: the first function of the
+    // first part, at byte 8.
+    for byte in 2..=u8::MAX {
+        let mut held = whole.clone();
+        held[8] = byte;
+        assert!(
+            ServerMessage::decode(&snapshot_bytes(&[0], &held)).is_err(),
+            "a carried byte of {byte} decodes"
+        );
     }
 }
 
@@ -752,7 +1024,7 @@ fn turn_bytes(healing: &[u8]) -> Vec<u8> {
 #[test]
 fn a_turn_cut_short_in_its_healing_numbers_is_refused() {
     // The control: after the offers, the healing time, the waiting time,
-    // then the time to full hit points, each a little-endian `u64`.
+    // then the time to a whole body, each a little-endian `u64`.
     let healing = [1000_u64, 50, 2950].map(u64::to_le_bytes).concat();
     assert_eq!(
         ServerMessage::decode(&turn_bytes(&healing)),
@@ -762,7 +1034,7 @@ fn a_turn_cut_short_in_its_healing_numbers_is_refused() {
             offers: Vec::new(),
             healing_time: 1000,
             waiting_time: 50,
-            time_to_full_hit_points: 2950,
+            time_to_a_whole_body: 2950,
         })
     );
 

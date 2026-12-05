@@ -20,6 +20,7 @@ use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::{Direction, TilePosition};
 use ash_core::time::Time;
 use ash_sim::action::Action;
+use ash_sim::body::plan::{BodyPlan, Part};
 use ash_sim::combat::Condition;
 use ash_sim::controller::Controller;
 use ash_sim::death::Died;
@@ -29,6 +30,8 @@ use ash_sim::world::{Setup, World};
 
 #[path = "perception/deaths.rs"]
 mod deaths;
+#[path = "draw/location.rs"]
+mod location;
 #[path = "draw/seed.rs"]
 mod seed;
 #[path = "world/stranger_after.rs"]
@@ -39,17 +42,24 @@ mod strike;
 mod tile;
 
 use deaths::deaths;
+use location::lands_on;
 use seed::seed_where;
 use stranger_after::stranger_after;
 use strike::strikes;
 use tile::at;
 
-/// Turns after which a fight that has not ended fails.
-const MOST_TURNS: usize = 2_000;
+/// Turns after which a fight that has not ended fails. An ellipsis of
+/// 10 000 time units takes a few thousand turns of the cast, whose killers
+/// wait for 5 at a time.
+const MOST_TURNS: usize = 10_000;
 
-/// `changes` without the changes of health. Which of those a character
-/// perceives (A9, R18) is pinned on whole lists in `own_hit_points` and in
-/// `a_stranger_perceives_its_own_hit_points_and_never_its_own_condition`:
+/// R6: the speed of the characters that kill a creature, at which a base
+/// cost of 100 is paid in 10 time units.
+const KILLER_SPEED: u64 = 10;
+
+/// `changes` without the changes of a body. Which of those a character
+/// perceives (A9, R18, B33, B34) is pinned on whole lists in `own_body` and
+/// in `a_stranger_perceives_its_own_numbers_and_never_its_own_condition`:
 /// both sides of a comparison drop them, so only its bounds count here.
 fn without_health(changes: &[PerceivedChange]) -> Vec<PerceivedChange> {
     changes
@@ -57,7 +67,7 @@ fn without_health(changes: &[PerceivedChange]) -> Vec<PerceivedChange> {
         .filter(|change| {
             !matches!(
                 change.kind,
-                ChangeKind::HitPoints { .. } | ChangeKind::Condition(_)
+                ChangeKind::Health(_) | ChangeKind::PartState { .. } | ChangeKind::Condition(_)
             )
         })
         .copied()
@@ -141,16 +151,21 @@ fn the_arrival_follows_the_death_and_begins_the_changes_of_the_stranger() {
         .step_by(50)
         .map(|at| change(at, striker, ChangeKind::Act(Outcome::Waited)));
     let arrival = change(time + 10_000, stranger, ChangeKind::Arrival(at(2, 1)));
+    // B36: the lethal hit names the part its location draw landed on, which
+    // this target does not pin.
+    let lethal = all[death - 1];
+    assert!(
+        (lethal.time, lethal.entity) == (all[death].time, striker)
+            && matches!(lethal.kind, ChangeKind::Act(Outcome::Hit { target, .. }) if target == victim),
+        "{lethal:?}"
+    );
     assert_eq!(
-        all[death - 1..],
-        [
-            change(time, striker, ChangeKind::Act(Outcome::Hit(victim))),
-            change(time, victim, ChangeKind::Death),
-        ]
-        .into_iter()
-        .chain(through_the_ellipsis)
-        .chain([arrival])
-        .collect::<Vec<_>>()
+        all[death..],
+        [change(time, victim, ChangeKind::Death)]
+            .into_iter()
+            .chain(through_the_ellipsis)
+            .chain([arrival])
+            .collect::<Vec<_>>()
     );
     assert_eq!(world.position(stranger), at(2, 1));
 
@@ -403,11 +418,11 @@ fn the_changes_of_a_character_after_a_count_end_its_own_and_read_only_the_later_
     }
 }
 
-/// A9, A10, A11: a stranger is a character like any other. It perceives a
-/// hit it survives, then its own hit points, and never its own condition;
-/// its striker perceives the condition, and no hit points.
+/// A9, A10, A11, B33, B34: a stranger is a character like any other. It
+/// perceives a hit it survives, then the numbers of its own body, and never
+/// its own condition; its striker perceives the condition, and no number.
 #[test]
-fn a_stranger_perceives_its_own_hit_points_and_never_its_own_condition() {
+fn a_stranger_perceives_its_own_numbers_and_never_its_own_condition() {
     let pair = |seed| {
         let mut world = Setup::new(seed, Speed::new(1));
         let victim = world.create_entity(
@@ -417,17 +432,15 @@ fn a_stranger_perceives_its_own_hit_points_and_never_its_own_condition() {
         );
         (world.start(), victim)
     };
-    // A6: three of the first four strikes hit and the fifth kills, at 400.
-    // The sixth, on the stranger, misses and the seventh hits.
+    // A6, B13, B37: the first three strikes hit the torso of the victim and
+    // the third kills it, at 200. The fourth, on the stranger, misses and
+    // the fifth hits its torso.
     let striker = pair(0).0.awaited();
     let seed = seed_where(|seed| {
-        (0..4)
-            .filter(|&index| strikes(seed, striker, index))
-            .count()
-            == 3
+        (0..3).all(|index| strikes(seed, striker, index))
+            && !strikes(seed, striker, 3)
             && strikes(seed, striker, 4)
-            && !strikes(seed, striker, 5)
-            && strikes(seed, striker, 6)
+            && (0..4).all(|index| lands_on(seed, striker, index, BodyPlan::Biped) == Part::Torso)
     });
     let (mut world, victim) = pair(seed);
     strike_to_death(&mut world, striker, Direction::East, victim);
@@ -435,10 +448,9 @@ fn a_stranger_perceives_its_own_hit_points_and_never_its_own_condition() {
     let stranger = stranger_after(&world, victim);
 
     let hit_on_stranger = |world: &World| {
-        world
-            .perceived_changes()
-            .iter()
-            .any(|change| change.kind == ChangeKind::Act(Outcome::Hit(stranger)))
+        world.perceived_changes().iter().any(|change| {
+            matches!(change.kind, ChangeKind::Act(Outcome::Hit { target, .. }) if target == stranger)
+        })
     };
     play(
         &mut world,
@@ -452,38 +464,49 @@ fn a_stranger_perceives_its_own_hit_points_and_never_its_own_condition() {
         hit_on_stranger,
     );
 
-    // The victim died at 400, and its stranger arrived at 10 400 (D18). The
-    // striker, due then, missed it at once (D9), then hit it at 10 500, for
+    // The victim died at 200, and its stranger arrived at 10 200 (D18). The
+    // striker, due then, missed it at once (D9), then hit it at 10 300, for
     // it struck for 100 (R6). The stranger waited between.
     let change = |time, entity, kind| PerceivedChange {
         time: Time::new(time),
         entity,
         kind,
     };
-    let arrival = change(10_400, stranger, ChangeKind::Arrival(at(2, 1)));
+    let arrival = change(10_200, stranger, ChangeKind::Arrival(at(2, 1)));
     let waited = |time| change(time, stranger, ChangeKind::Act(Outcome::Waited));
-    let missed = change(10_400, striker, ChangeKind::Act(Outcome::Missed(stranger)));
-    let hit = change(10_500, striker, ChangeKind::Act(Outcome::Hit(stranger)));
+    let missed = change(10_200, striker, ChangeKind::Act(Outcome::Missed(stranger)));
+    let hit = change(
+        10_300,
+        striker,
+        ChangeKind::Act(Outcome::Hit {
+            target: stranger,
+            part: Part::Torso,
+        }),
+    );
+    // B33: no test builds the numbers of a body; the perception alone fills
+    // them, so the list of the stranger drops the change that carries them
+    // and the torso is read beside it.
+    let seen: Vec<PerceivedChange> = world.perceived_changes_of(stranger).collect();
     assert_eq!(
-        world.perceived_changes_of(stranger).collect::<Vec<_>>(),
-        [
-            arrival,
-            missed,
-            waited(10_400),
-            waited(10_450),
-            hit,
-            change(
-                10_500,
-                stranger,
-                ChangeKind::HitPoints {
-                    current: 7,
-                    max: 10
-                }
-            ),
-        ]
+        without_health(&seen),
+        [arrival, missed, waited(10_200), waited(10_250), hit]
+    );
+    assert_eq!(
+        seen.iter()
+            .filter_map(|change| match change.kind {
+                ChangeKind::Health(own) => Some((
+                    change.time.units(),
+                    own.body.part(Part::Torso).expect("a biped has a torso")
+                )),
+                _ => None,
+            })
+            .map(|(time, points)| (time, points.current, points.max))
+            .collect::<Vec<_>>(),
+        [(10_300, 5, 8)]
     );
     // The striker perceived the victim's whole fight before: only what
-    // follows the arrival is the stranger's.
+    // follows the arrival is the stranger's. B9: twice 5 is more than 8, so
+    // the torso stays unhurt and no state of a part is perceived.
     let seen = world.perceived_changes_of(striker).collect::<Vec<_>>();
     let arrived = seen
         .iter()
@@ -494,10 +517,10 @@ fn a_stranger_perceives_its_own_hit_points_and_never_its_own_condition() {
         [
             arrival,
             missed,
-            waited(10_400),
-            waited(10_450),
+            waited(10_200),
+            waited(10_250),
             hit,
-            change(10_500, stranger, ChangeKind::Condition(Condition::Wounded)),
+            change(10_300, stranger, ChangeKind::Condition(Condition::Wounded)),
         ]
     );
 }
@@ -527,6 +550,19 @@ fn cast(seed: u64) -> Cast {
             Controller::Player,
         )
     };
+    // B38, H3, R6: a creature regains a point for each 20 of waiting and a
+    // wait costs 50, so a killer that strikes for 100 would heal its target
+    // faster than it empties a part. The killers of the creatures strike ten
+    // times faster.
+    let killer = |world: &mut Setup, x, y| {
+        world.create_entity(
+            Species::Character
+                .parameters()
+                .with_speed(Speed::new(KILLER_SPEED)),
+            at(x, y),
+            Controller::Player,
+        )
+    };
     let creature = |world: &mut Setup, x, y| {
         world.create_entity(
             Species::NeutralCreature.parameters(),
@@ -536,10 +572,10 @@ fn cast(seed: u64) -> Cast {
     };
     let victim = world.awaited();
     let striker = character(&mut world, 2, 1);
-    let early_killer = character(&mut world, 4, 1);
+    let early_killer = killer(&mut world, 4, 1);
     let first = creature(&mut world, 5, 1);
     character(&mut world, 6, 1);
-    let late_killer = character(&mut world, 7, 2);
+    let late_killer = killer(&mut world, 7, 2);
     let second = creature(&mut world, 7, 3);
     character(&mut world, 7, 4);
     Cast {

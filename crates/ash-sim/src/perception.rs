@@ -7,7 +7,10 @@ use ash_core::tile::{Direction, Terrain, TilePosition};
 use ash_core::time::Time;
 
 use crate::action::Offer;
-use crate::combat::Condition;
+use crate::body::function::Carried;
+use crate::body::plan::{BodyPlan, PARTS, Part};
+use crate::body::{Blood, Body, PartState};
+use crate::combat::{self, Condition};
 use crate::death::Died;
 use crate::intention;
 use crate::map::Map;
@@ -16,8 +19,8 @@ use crate::species::Species;
 use crate::world::Store;
 
 /// One change to `entity`, stamped with the time it happened (R17, A11).
-/// Never an entity's speed, cost or next turn, and hit points only for the
-/// character they belong to (R18, A9).
+/// Never an entity's speed, cost or next turn, and the numbers of a body
+/// only for the character it belongs to (R18, B33).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PerceivedChange {
     pub time: Time,
@@ -33,14 +36,18 @@ pub enum ChangeKind {
     /// The entity died and left the world (A8). Its lethal hit is the change
     /// before, at the same time.
     Death,
-    /// A hit or a wait left the entity in another condition (A10, H6). That
-    /// hit, or that wait and the hit points it gave, are the changes before,
-    /// at the same time.
+    /// A hit or a wait left the entity in another condition (B35, H6). That
+    /// hit, or that wait and the point it gave, are the changes before, at
+    /// the same time. Only another character perceives it (B34).
     Condition(Condition),
-    /// A hit or a wait left the character with these hit points (A9, H6):
-    /// the change after it, at the same time, before any change of condition
-    /// (A11). Only that character perceives it (R18).
-    HitPoints { current: u32, max: u32 },
+    /// A hit or a wait left this part of the entity in another state (B9,
+    /// B36). Only another character perceives it: the character it belongs
+    /// to reads its numbers instead (B33, B34).
+    PartState { part: Part, state: PartState },
+    /// A hit or a wait left the character with this body (B33, H6): the
+    /// change after it, at the same time, before any change of a part state
+    /// or of the condition (B36). Only that character perceives it (R18).
+    Health(OwnHealth),
     /// The choice of the creature at its turn left it in this disposition
     /// toward the character `toward` (C5, C6): the change right before the
     /// act of that turn, at the same time. Only `toward` perceives it.
@@ -64,8 +71,8 @@ pub enum Outcome {
     Waited,
     /// A move ran into this entity (R13): the mover stayed in place.
     Bumped(EntityId),
-    /// An attack hit this entity (A6).
-    Hit(EntityId),
+    /// An attack hit this entity on this part (A6, B7, B36).
+    Hit { target: EntityId, part: Part },
     /// An attack missed this entity (A6).
     Missed(EntityId),
     /// A warn told this entity that it stands too close (C29).
@@ -87,12 +94,13 @@ pub enum Disposition {
 
 /// Whether `character` perceives `change`, a change of its lifetime (D5,
 /// D11). Under whole-map perception (R16), it perceives every kind but
-/// three: the hit points of another entity (R18), its own condition (A9)
-/// and a disposition toward another character (C5).
+/// four: the body numbers of another entity (R18, B33), its own condition
+/// and its own part states, which its numbers already give (B34), and a
+/// disposition toward another character (C5).
 pub(crate) fn perceives(character: EntityId, change: &PerceivedChange) -> bool {
     match change.kind {
-        ChangeKind::HitPoints { .. } => change.entity == character,
-        ChangeKind::Condition(_) => change.entity != character,
+        ChangeKind::Health(_) => change.entity == character,
+        ChangeKind::Condition(_) | ChangeKind::PartState { .. } => change.entity != character,
         ChangeKind::Disposition { toward, .. } => toward == character,
         ChangeKind::Act(_) | ChangeKind::Death | ChangeKind::Arrival(_) => true,
     }
@@ -242,31 +250,137 @@ impl<'w> Perception<'w> {
         Some(intention::disposition_toward(intention, self.viewer))
     }
 
-    /// The condition of `entity` (A10, R16): a kind, never its hit points
-    /// (R18).
+    /// What the viewer perceives of the body of `entity` (B34, B35, R16):
+    /// the state of each part, what each part carries and the condition.
+    /// Never a number (R18).
     ///
-    /// For an entity sensed only by a past strike or bump, it reads the
-    /// condition that entity is in now, not one the contact gave. No rule
-    /// reads it for a creature today, and a creature rule must not: the
-    /// creature would act on the true state of an entity out of its senses
-    /// (pillar 2, C19).
-    pub(crate) fn condition(&self, entity: EntityId) -> Condition {
-        self.store.health(self.sensed(entity).entity).condition()
+    /// For an entity sensed only by a past strike or bump, it reads the body
+    /// that entity holds now, not one the contact gave. No rule reads it for
+    /// a creature today, and a creature rule must not: the creature would
+    /// act on the true state of an entity out of its senses (pillar 2, C19).
+    pub(crate) fn sensed_health(&self, entity: EntityId) -> SensedHealth {
+        let sensed = self.sensed(entity).entity;
+        sensed_health(self.store.body_plan(sensed), self.store.body(sensed))
     }
 }
 
-/// What a character perceives of the hit points of an entity: its own as
-/// numbers (A9), those of any other entity as a condition (A10, R18).
+/// B33: what a character perceives of its own body: the points and the
+/// maximum of each part of its plan, and its blood. Only that character
+/// perceives it (R18).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PerceivedHealth {
-    /// The hit points of the character itself.
-    HitPoints { current: u32, max: u32 },
-    /// The condition of another entity.
-    Condition(Condition),
+pub struct OwnHealth {
+    pub body: PerceivedBody<PartPoints>,
+    pub blood: Blood,
 }
 
-/// An entity a character perceives: where it stands, its hit points or its
-/// condition and, for a creature, its disposition.
+/// B34, B35: what every other character perceives of a body: the state of
+/// each part of its plan, what each part carries, and its condition. Never
+/// a number (R18).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SensedHealth {
+    pub body: PerceivedBody<PartSigns>,
+    pub condition: Condition,
+}
+
+/// B33: the points of one part of a character's own body, and its maximum.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PartPoints {
+    pub current: u32,
+    pub max: u32,
+}
+
+/// B34: the signs one part of another body shows: its state and the
+/// functions it carries. The plan comes with the species, so the carriers
+/// travel with the body and no reader holds a table of the plans.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PartSigns {
+    pub state: PartState,
+    pub carries: Carried,
+}
+
+/// Reading 12: what a character perceives of one body: its plan, and one
+/// slot for each part of the union of the plans, addressed by `Part` and
+/// empty for a part the plan does not hold. A fixed size, so
+/// `PerceivedChange` and `PerceivedEntity` keep `Copy`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PerceivedBody<T: Copy> {
+    plan: BodyPlan,
+    slots: [Option<T>; PARTS],
+}
+
+impl<T: Copy> PerceivedBody<T> {
+    /// The body of `plan` whose each part holds what `perceived` gives it.
+    fn of_plan(plan: BodyPlan, perceived: impl Fn(Part) -> T) -> Self {
+        let mut slots = [None; PARTS];
+        for planned in plan.parts() {
+            slots[planned.part().slot()] = Some(perceived(planned.part()));
+        }
+        Self { plan, slots }
+    }
+
+    /// B1: the plan this body follows.
+    pub fn plan(&self) -> BodyPlan {
+        self.plan
+    }
+
+    /// What is perceived of `part`; `None` for a part its plan does not
+    /// hold.
+    pub fn part(&self, part: Part) -> Option<T> {
+        self.slots[part.slot()]
+    }
+
+    /// Each part of its plan, in plan order, with what is perceived of it.
+    /// Plan order is a rule, not a layout: B39 breaks a healing tie by it.
+    pub fn parts(&self) -> impl Iterator<Item = (Part, T)> + '_ {
+        self.plan.parts().iter().filter_map(|planned| {
+            self.part(planned.part())
+                .map(|perceived| (planned.part(), perceived))
+        })
+    }
+}
+
+/// B33: the numbers of `body` under `plan`, for its own controller alone
+/// (R18). It takes the body, not an entity: a rule shows the body its
+/// effects leave, which the store does not hold yet (F4).
+pub(crate) fn own_health(plan: BodyPlan, body: Body) -> OwnHealth {
+    OwnHealth {
+        body: PerceivedBody::of_plan(plan, |part| PartPoints {
+            current: body.points(plan, part),
+            max: match plan.planned(part) {
+                Some(planned) => planned.maximum(),
+                None => ash_core::invariant!("{plan:?} holds no {part:?}"),
+            },
+        }),
+        blood: body.blood(),
+    }
+}
+
+/// B34, B35: the signs `body` shows to every other character under `plan`.
+pub(crate) fn sensed_health(plan: BodyPlan, body: Body) -> SensedHealth {
+    SensedHealth {
+        body: PerceivedBody::of_plan(plan, |part| PartSigns {
+            state: body.state(plan, part),
+            carries: match plan.planned(part) {
+                Some(planned) => planned.carries(),
+                None => ash_core::invariant!("{plan:?} holds no {part:?}"),
+            },
+        }),
+        condition: combat::condition(plan, body),
+    }
+}
+
+/// What a character perceives of the body of an entity: its own in numbers
+/// (B33), any other entity's as signs (B34, B35, R18).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PerceivedHealth {
+    /// The body of the character itself, in numbers.
+    Own(OwnHealth),
+    /// The signs of another entity's body.
+    Sensed(SensedHealth),
+}
+
+/// An entity a character perceives: where it stands, the numbers or the
+/// signs of its body and, for a creature, its disposition.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PerceivedEntity {
     pub entity: EntityId,
@@ -306,12 +420,12 @@ pub struct Snapshot {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Turn {
     pub offers: Vec<Offer>,
-    /// H2: the waiting that gives the character one hit point.
+    /// H2, B38: the waiting that gives the character one point.
     pub healing_time: u64,
-    /// H4: the waiting since its last hit point regained.
+    /// H4: the waiting since its last point regained.
     pub waiting_time: u64,
-    /// H10: the waiting that brings it to its maximum hit points.
-    pub time_to_full_hit_points: u64,
+    /// B41, H10: the waiting that brings it to a whole body.
+    pub time_to_a_whole_body: u64,
 }
 
 #[cfg(test)]

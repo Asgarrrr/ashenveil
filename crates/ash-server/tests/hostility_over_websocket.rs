@@ -225,14 +225,19 @@ fn the_client_perceives_dispositions_and_strikes_the_hostile_creature_by_moving_
             | ChangeKind::Condition(_)
             | ChangeKind::Disposition(_)
             | ChangeKind::Arrival(_)
-            | ChangeKind::HitPoints { .. } => None,
+            | ChangeKind::Health(_)
+            | ChangeKind::PartState { .. } => None,
         });
         if let Some((target, Some(Disposition::Hostile))) = ahead {
             // A1, A5: the move into a creature the client perceives hostile
             // is a hit or a miss of it, and the next turn comes 100 later.
+            // B36: a hit names the part its draw landed on, whichever it is.
+            let struck_it = matches!(
+                did,
+                Some((entity, Outcome::Hit { target: on, .. })) if (entity, on) == (character, target)
+            );
             assert!(
-                did == Some((character, Outcome::Hit(target)))
-                    || did == Some((character, Outcome::Missed(target))),
+                struck_it || did == Some((character, Outcome::Missed(target))),
                 "{action:?} into the hostile creature gave {did:?}"
             );
             match &then {
