@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 
 use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::Direction;
-use ash_core::time::ActionCost;
+use ash_core::time::{ActionCost, CostFraction};
 
 use crate::belief;
 use crate::combat;
@@ -33,13 +33,14 @@ pub enum Action {
 }
 
 impl Action {
-    /// R6: the base cost (R5, A5, C29) divided by the entity's speed.
+    /// R6, B12: the base cost (R5, A5, C29) divided by the entity's speed,
+    /// rounded up once. No factor reaches a cost yet.
     pub fn cost(self, speed: Speed) -> ActionCost {
         let base_cost = match self {
             Self::Move(_) | Self::Attack(_) => ActionCost::new(100),
             Self::Wait | Self::Warn(_) => ActionCost::new(50),
         };
-        base_cost.divided_by(speed)
+        CostFraction::of(base_cost).rounded_up(speed)
     }
 }
 
