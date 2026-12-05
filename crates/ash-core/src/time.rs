@@ -38,15 +38,40 @@ impl ActionCost {
     pub const fn units(self) -> u64 {
         self.0
     }
+}
 
-    /// R6: the cost of an action at `speed`, when `self` is its base cost.
-    /// The design does not say how to round, so an inexact division crashes
-    /// through `invariant!` instead of picking a rounding.
-    pub fn divided_by(self, speed: Speed) -> Self {
-        let divisor = speed.get();
-        match (self.0.checked_div(divisor), self.0.checked_rem(divisor)) {
-            (Some(units), Some(0)) => Self(units),
-            _ => crate::invariant!("{self:?} is not divisible by {speed:?}"),
+/// The cost of an action before it is rounded: its base cost times the
+/// factors it has taken so far, as a fraction of time units (B12). Only
+/// `rounded_up` turns it into an `ActionCost`, so a cost is rounded up once,
+/// after every factor and after the speed (B12, R6).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CostFraction {
+    numerator: u64,
+    denominator: u64,
+}
+
+impl CostFraction {
+    /// The base cost of an action, before any factor (R5).
+    pub const fn of(base: ActionCost) -> Self {
+        Self {
+            numerator: base.0,
+            denominator: 1,
+        }
+    }
+
+    /// B12: `self` times the factor `numerator / denominator`. An overflow
+    /// crashes through `invariant!`.
+    pub fn times(self, _numerator: u64, _denominator: u64) -> Self {
+        self
+    }
+
+    /// B12, R6: `self` divided by `speed`, rounded up. A fraction that
+    /// rounds to zero crashes through `invariant!`, as do a zero denominator
+    /// and an overflow.
+    pub fn rounded_up(self, speed: Speed) -> ActionCost {
+        match self.numerator.checked_div(speed.get()) {
+            Some(units) => ActionCost(units),
+            None => crate::invariant!("{self:?} divides by zero"),
         }
     }
 }

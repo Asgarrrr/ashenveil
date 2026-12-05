@@ -72,6 +72,35 @@ fn speed_divides_the_cost_the_awaited_character_sees() {
 }
 
 #[test]
+fn a_speed_that_divides_no_base_cost_rounds_every_cost_up() {
+    let mut world = World::new(SEED, Speed::new(3));
+    let character = world.awaited();
+    let offer = |action, cost| Offer {
+        action,
+        cost: ActionCost::new(cost),
+    };
+    // B12: the wait of 50 and the moves of 100 each round up once.
+    assert_eq!(
+        world.offers(),
+        [
+            offer(Action::Wait, 17),
+            offer(Action::Move(Direction::East), 34),
+            offer(Action::Move(Direction::SouthEast), 34),
+            offer(Action::Move(Direction::South), 34),
+        ]
+    );
+
+    world.submit(Action::Wait).expect("a wait is never refused");
+    world.submit(Action::Wait).expect("a wait is never refused");
+
+    assert_eq!(world.clock(), Time::new(34));
+    assert_eq!(
+        world.perceived_changes(),
+        [waited(0, character), waited(17, character)]
+    );
+}
+
+#[test]
 fn same_time_tie_resolves_in_due_order() {
     let [first, second, early] = [2, 1, 3].map(|id| Entry::Turn(EntityId::new(id)));
     let mut scheduler = Scheduler::default();
