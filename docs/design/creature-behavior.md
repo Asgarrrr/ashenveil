@@ -5,6 +5,10 @@ Status: approved by the human on 2026-11-30. Brainstorm:
 four stages of that brainstorm. Each later stage gets its own brainstorm.
 Amended on 2026-12-03: an attack and contact follow rule 11 of action and
 time, so rule 25 loses its sentence on a wall corner. Issue #37.
+Amended on 2026-12-05: a sense gives the signs of a body, and the sight
+reach reads the function see. A creature has a body plan and an aim. A
+creature with no strike warns. Rules 14, 15, 17, 25, 34 to 36, 39 and 42,
+with Interactions and Out of scope. Design: `docs/design/body.md`.
 
 ## Pillars served
 
@@ -116,19 +120,21 @@ character passes close and nothing happens: the creature forgot.
 
     | Sense | Rule | Parameter |
     |---|---|---|
-    | Sight | The entity senses another entity within its sight reach when the straight line between their two tiles crosses no wall. The line is the same in both directions. | Sight reach, in tiles. A diagonal step counts as one. |
+    | Sight | The entity senses another entity within its sight reach when the straight line between their two tiles crosses no wall. The line is the same in both directions. | Sight reach, in tiles. A diagonal step counts as one. The reach is multiplied by the value of see of the entity, rounded down (body, rule 16). |
     | Contact | The entity senses every entity on an adjacent tile, and the entity that just struck or bumped it. It tells a strike from a bump. | None. |
 
 15. To a creature, a sense gives the tile and the species of an entity,
     never a hidden number. A sense also gives the death of an entity that
-    dies within it.
+    dies within it. It also gives the signs of the body of that entity
+    (body, rule 34).
 16. Every entity knows the terrain of the map. The senses limit only the
     perception of entities. So no controller chooses a refused move (action
     and time, rule 14).
 17. A character keeps its perception of the whole map and of every entity
     on it (action and time, rule 16). That is a provisional setting of
     rule 14. What a character perceives of another entity stands: its
-    condition and its disposition (attack, rules 4 and 10).
+    condition and its disposition (attack, rules 4 and 10). It also
+    perceives the signs of its body (body, rule 34).
 18. A creature holds a belief about the target of its intention: a tile and
     a time. At each of its turns where it senses its target, its belief
     takes the tile of the target and the time of that turn. The first of
@@ -165,7 +171,7 @@ character passes close and nothing happens: the creature forgot.
     |---|---|---|---|---|
     | Outside | — | It roams. | None toward that entity. | — |
     | Band | At the enter value of the alert distance or less. | It stays in place and warns its target. | To warn its target. | Beyond the exit value of the alert distance. |
-    | Critical | At the enter value of the critical distance or less. | Adjacent to its target: it attacks. Otherwise: one step along a shortest path to the believed tile. | To attack its target. | Beyond the exit value of the critical distance. |
+    | Critical | At the enter value of the critical distance or less. | Adjacent to its target: it attacks, or it warns when it has no strike (body, rule 45). Otherwise: one step along a shortest path to the believed tile. | To attack its target. | Beyond the exit value of the critical distance. |
 
     When the target of a warn enters the critical zone, the intention to
     warn ends and an intention to attack begins. Among several steps of a
@@ -246,15 +252,19 @@ character passes close and nothing happens: the creature forgot.
     | Patience | 600 | 200 |
     | Give-up time | 800 | Not applicable: no pursuit |
     | Duration of the memory of a harm | Not applicable: the regard is already threat | 20 000 |
-    | Hit points, healing time | 6, 100 (unchanged) | 6, 100 (unchanged) |
+    | Body plan, blood, healing time (body, rules 6 and 38) | Quadruped, 16, 20 | Quadruped, 16, 20 |
+    | Aim (body, rule 43) | Live | None |
     | Speed | 1 | 2 (unchanged) |
 
 35. The being hostile by nature has no rule apart. Its base regard toward
     the characters is threat, and its critical distance equals its alert
-    distance. It has no band, so it never warns.
+    distance. It has no band, so it never warns while it has strike (body,
+    rule 45).
 36. The being hostile by nature has speed 1, so flight is a real option: it
     follows a character and cannot strike, unless the character is
-    cornered. At speed 2 its pursuit would never be fruitless.
+    cornered. At speed 2 its pursuit would never be fruitless. This holds
+    for a character whose move costs 100: a hurt head or a hurt leg makes
+    its moves cost more (body, rules 14 and 17).
 37. The species of the characters: every base regard is indifferent, and it
     holds no alert distance, no critical distance, no patience and no
     give-up time. So no warn is offered to a character (rule 30). A memory
@@ -274,6 +284,8 @@ character passes close and nothing happens: the creature forgot.
     | Part of the own state | Who writes it |
     |---|---|
     | The parameters of rules 9, 13, 14, 20, 21, 24 and 33 | Set from the species when the entity is created. No choice and no rule of this design writes them. |
+    | The body plan, the maximum of the blood and the aim (body, rules 1, 19 and 43) | Set from the species when the entity is created. No choice and no rule writes them. |
+    | The points of its parts, its wounds, its blood and the remainder of its bleeding | Rules of the body design: the hit, the bleeding and the healing (body, rules 8, 21 and 39). Never the choice of the entity. |
     | The memory of a harm | A rule: the attack that the entity receives (rule 11). Never the choice of the entity. |
     | The belief | A rule, from the senses of the entity, at its turn (rule 18). Never the choice of the entity. |
     | The time of its last attack | A rule: the attack that the entity makes (rule 33). Never the choice of the entity. |
@@ -295,16 +307,18 @@ character passes close and nothing happens: the creature forgot.
     | Step | Which of several steps of a shortest path the creature takes (rule 25). | The creature that steps. |
     | Attack | Whether an attack hits (attack, rule 6). | The attacker, a character or a creature. |
 
-    A draw of one entity depends on no action of another entity.
+    A draw of one entity depends on no action of another entity. The body
+    design names two more draws (body, rule 46).
 
 ## Interactions
 
-- **Attack.** Attack rules 4, 11 and 13 send here. Attack rule 1 keeps its
-  text: a move into a creature perceived as hostile is an attack, and a
-  neutral or warning creature takes a bump. Attack rule 14 stands. A
-  creature strikes with the attack action, which its offers already hold
-  (attack, rule 3).
-- **Healing.** Healing rules 9 and 10 keep their text. A change of
+- **Attack.** Attack rules 4, 11 and 13 send here. This design keeps the
+  text of attack rule 1: a move into a creature perceived as hostile is an
+  attack, and a neutral or warning creature takes a bump. Attack rule 14
+  stands. A creature strikes with the attack action, which its offers hold
+  while it has strike (attack, rule 3).
+- **Healing.** This design keeps the text of healing rules 9 and 10. A
+  change of
   disposition stops a rest: the first warn stops it, the next warns do not.
   A warning creature is not hostile, so a rest is open in its band. A
   hostile creature closes a rest only where it can attack, so a rest
@@ -317,9 +331,13 @@ character passes close and nothing happens: the creature forgot.
   play. The duration of the neutral creature is two ellipses, so a stranger
   still meets a provoked creature.
 - **Action and time.** The warn is a new action with a declared cost and an
-  immediate effect. The speeds of this version are 1 and 2, so every cost
-  still divides exactly. This design fills the controller hook, and the
-  creature half of the perception hook.
+  immediate effect. A cost is rounded up once, after every factor (body,
+  rule 12). This design fills the controller hook, and the creature half
+  of the perception hook.
+- **Body.** The body design gives each creature a body plan, a blood
+  reserve and an aim. An aimed attack is an attack, so the roam never
+  picks it (rule 22). A warn in place of an attack is not an attack, so
+  the pursuit of a creature with no strike becomes fruitless (rule 33).
 - **Perception (future).** The sense rule of rule 14 will apply to the
   character. Until then the character perceives the whole map (rule 17).
 - **Decisions.** ADR 0007 gives a controller three inputs: its perception,
@@ -330,7 +348,7 @@ character passes close and nothing happens: the creature forgot.
 
 - Flight: the flight distance, and the flight of a wounded creature.
 - Hunger, the energy reserve and eating.
-- The regards prey and rival in play, bodies per species, a corpse as food.
+- The regards prey and rival in play, a corpse as food.
 - A den and young.
 - The recognition of an individual, and bonds.
 - Hearing and smell, and senses of the character narrower than the whole
