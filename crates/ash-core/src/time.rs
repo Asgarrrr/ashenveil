@@ -61,18 +61,46 @@ impl CostFraction {
 
     /// B12: `self` times the factor `numerator / denominator`. An overflow
     /// crashes through `invariant!`.
-    pub fn times(self, _numerator: u64, _denominator: u64) -> Self {
-        self
+    pub fn times(self, numerator: u64, denominator: u64) -> Self {
+        match (
+            self.numerator.checked_mul(numerator),
+            self.denominator.checked_mul(denominator),
+        ) {
+            (Some(numerator), Some(denominator)) => Self {
+                numerator,
+                denominator,
+            },
+            _ => crate::invariant!("{self:?} times {numerator}/{denominator} overflows"),
+        }
     }
 
-    /// B12, R6: `self` divided by `speed`, rounded up. A fraction that
-    /// rounds to zero crashes through `invariant!`, as do a zero denominator
-    /// and an overflow.
+    /// B12, R6: `self` divided by `speed`, rounded up. This is the only
+    /// rounding of a cost, so every factor is already in `self`. A fraction
+    /// that rounds to zero crashes through `invariant!`, as do a zero
+    /// denominator and an overflow.
     pub fn rounded_up(self, speed: Speed) -> ActionCost {
-        match self.numerator.checked_div(speed.get()) {
-            Some(units) => ActionCost(units),
-            None => crate::invariant!("{self:?} divides by zero"),
+        let Some(divisor) = self.denominator.checked_mul(speed.get()) else {
+            crate::invariant!("{self:?} divided by {speed:?} overflows")
+        };
+        let (Some(whole), Some(remainder)) = (
+            self.numerator.checked_div(divisor),
+            self.numerator.checked_rem(divisor),
+        ) else {
+            crate::invariant!("{self:?} divided by {speed:?} divides by zero")
+        };
+        let units = if remainder == 0 {
+            whole
+        } else {
+            match whole.checked_add(1) {
+                Some(units) => units,
+                None => crate::invariant!("{self:?} divided by {speed:?} overflows"),
+            }
+        };
+        // R6: an action always takes time, so no cost rounds to nothing.
+        if units == 0 {
+            crate::invariant!("{self:?} divided by {speed:?} is no cost at all");
         }
+        ActionCost(units)
     }
 }
 
