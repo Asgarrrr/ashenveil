@@ -5,6 +5,7 @@ use core::num::NonZeroU64;
 
 use ash_core::entity::Speed;
 
+use crate::body::plan::BodyPlan;
 use crate::drive::Drive;
 use crate::intention::Distance;
 use crate::regard::{Duration, Regard};
@@ -39,10 +40,14 @@ impl Species {
     /// is created. Provisional numbers. C36: the being hostile by nature
     /// has speed 1, so a character can flee it.
     pub fn parameters(self) -> Parameters {
-        let (speed, hit_points, healing_time) = match self {
-            Self::Character => (1, 10, 1000),
-            Self::BeingHostileByNature => (1, 6, 100),
-            Self::NeutralCreature => (2, 6, 100),
+        // B1, B6, B19: the characters are the biped and both creatures the
+        // quadruped, and the blood maxima are B6's. The hit points and the
+        // healing times stay until the swap commit takes them (S2,
+        // amendment 1).
+        let (speed, hit_points, body_plan, blood, healing_time) = match self {
+            Self::Character => (1, 10, BodyPlan::Biped, 20, 1000),
+            Self::BeingHostileByNature => (1, 6, BodyPlan::Quadruped, 16, 100),
+            Self::NeutralCreature => (2, 6, BodyPlan::Quadruped, 16, 100),
         };
         // C34, C35, C37: the being hostile by nature pursues and has no band,
         // the neutral creature warns and holds its place, a character has no
@@ -78,6 +83,8 @@ impl Species {
             species: self,
             speed: Speed::new(speed),
             hit_points,
+            body_plan,
+            blood,
             healing_time,
             regards,
             memory_duration,
@@ -100,7 +107,12 @@ pub struct Parameters {
     /// R6: the divisor of its base costs.
     pub(crate) speed: Speed,
     /// A7: its maximum hit points, all of which it has when it is created.
+    /// The swap commit takes them (S2, amendment 1).
     pub(crate) hit_points: u32,
+    /// B1: the body plan of its species, which its body follows.
+    pub(crate) body_plan: BodyPlan,
+    /// B19: its maximum of blood, all of which it has when it is created.
+    pub(crate) blood: u32,
     /// H2: the waiting that gives it one hit point.
     pub(crate) healing_time: NonZeroU64,
     /// C9: its base regard toward each species, by rank.
@@ -128,6 +140,11 @@ impl Parameters {
     /// C2: these parameters, with an individual speed.
     pub fn with_speed(self, speed: Speed) -> Self {
         Self { speed, ..self }
+    }
+
+    /// C2, B1: these parameters, with an individual body plan.
+    pub fn with_body_plan(self, body_plan: BodyPlan) -> Self {
+        Self { body_plan, ..self }
     }
 
     /// C2, C14: these parameters, with an individual sight reach, in tiles.

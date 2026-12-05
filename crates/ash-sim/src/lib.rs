@@ -13,6 +13,7 @@ extern crate alloc;
 
 pub mod action;
 mod belief;
+pub mod body;
 pub mod combat;
 pub mod controller;
 pub mod death;

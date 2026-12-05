@@ -8,6 +8,7 @@ use ash_core::tile::{Terrain, TilePosition};
 use ash_core::time::Time;
 
 use crate::action::{self, Action, Offer, Refused};
+use crate::body::Body;
 use crate::combat::Health;
 use crate::controller::{self, Choice, Controller};
 use crate::death;
@@ -160,9 +161,9 @@ impl Setup {
     }
 
     /// Creates an entity at `position` with its own copy of `parameters`
-    /// and all its hit points, due at time zero: after every entity created
-    /// before it (C2, R8). A position off the floor, or already occupied,
-    /// crashes through `invariant!`.
+    /// and all its hit points and a whole body, due at time zero: after
+    /// every entity created before it (C2, R8). A position off the floor,
+    /// or already occupied, crashes through `invariant!`.
     pub fn create_entity(
         &mut self,
         parameters: Parameters,
@@ -648,6 +649,7 @@ impl World {
                             controller,
                             parameters,
                             health: Health::full(parameters.hit_points),
+                            body: Body::whole(parameters.body_plan, parameters.blood),
                             waiting_time: 0,
                             memories: Vec::new(),
                             intention: None,
@@ -673,6 +675,7 @@ impl World {
                             controller: Controller::Player,
                             parameters,
                             health: Health::full(parameters.hit_points),
+                            body: Body::whole(parameters.body_plan, parameters.blood),
                             waiting_time: 0,
                             memories: Vec::new(),
                             intention: None,
