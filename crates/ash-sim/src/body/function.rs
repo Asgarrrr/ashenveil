@@ -72,12 +72,6 @@ impl Carried {
     pub fn holds(self, function: Function) -> bool {
         self.0[function.slot()]
     }
-
-    /// Whether it carries each function, in the order of `Function::ALL`:
-    /// what a character perceives of the part (B34).
-    pub fn slots(self) -> [bool; FUNCTIONS] {
-        self.0
-    }
 }
 
 /// B4, reading 3: the value of one function of a body, a fraction of

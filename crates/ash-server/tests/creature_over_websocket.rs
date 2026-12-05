@@ -140,8 +140,7 @@ fn turn(message: &Option<ServerMessage>, replay: &World, character: EntityId) {
     assert_eq!(offered, expected);
 }
 
-/// One entity of a snapshot: who, where, its disposition, and its hit points
-/// or its condition.
+/// One entity of a snapshot: who, where, its disposition, and its health.
 type EntityParts = (EntityId, TilePosition, Option<Disposition>, PerceivedHealth);
 
 /// R18: everything a snapshot says of an entity: a disposition is a kind,

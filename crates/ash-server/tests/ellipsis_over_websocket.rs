@@ -52,7 +52,8 @@ mod server;
 #[path = "websocket/token.rs"]
 mod token;
 
-/// D18: a stranger has 10 hit points and a healing time of 1000.
+/// D18, B42: a stranger holds 50 points over its blood and its parts, at a
+/// healing time of 200.
 const ELLIPSIS: u64 = 10_000;
 
 /// The commands after which a character that has not died fails the test.

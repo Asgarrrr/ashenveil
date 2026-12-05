@@ -182,8 +182,9 @@ fn the_struck_character_perceives_its_numbers_and_the_striker_the_part_and_the_c
         .chain([arrival])
         .collect::<Vec<_>>()
     );
-    // A11, B36: the world holds both, the numbers right after the hit and
-    // before the state of the part and the condition.
+    // A11, B36: the world holds both kinds. This list drops the numbers, so
+    // it claims the acts alone; their order against the numbers is pinned by
+    // `condition.rs` and by `world/tests.rs`.
     let all = world.perceived_changes().to_vec();
     assert_eq!(
         without_the_numbers(&all),

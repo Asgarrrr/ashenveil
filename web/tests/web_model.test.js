@@ -1410,7 +1410,7 @@ test("the model holds the healing numbers of the last turn, which the page shows
 });
 
 test("a change of condition to unhurt shows a healed creature unhurt", () => {
-  // A10, H6: the creature regained its hit points by waiting.
+  // A10, H6: the creature regained its points by waiting.
   const world = new PerceivedWorld();
   world.apply(snapshot([perceivedEntity(0, 1, 1, null, whole()), perceivedEntity(3, 3, 1, "hostile", creature("wounded"))]));
   const healed = { kind: "condition", time: 300, entity: 3, condition: "unhurt" };

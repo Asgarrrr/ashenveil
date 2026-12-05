@@ -746,7 +746,7 @@ fn floor_snapshot_bytes() -> Vec<u8> {
 }
 
 /// The bytes of a snapshot at time 0 of one floor tile, holding entity 1 at
-/// (0, 0, 0), its disposition and its hit points or condition already
+/// (0, 0, 0), its disposition and its health, body or signs, already
 /// encoded in `disposition` and `health`, and no corpse.
 fn snapshot_bytes(disposition: &[u8], health: &[u8]) -> Vec<u8> {
     let mut bytes = floor_snapshot_bytes();
@@ -881,7 +881,7 @@ fn an_unknown_disposition_is_refused() {
 }
 
 #[test]
-fn malformed_hit_points_or_condition_are_refused() {
+fn a_malformed_health_is_refused() {
     // The controls: tag 0 is the body of the character the snapshot is for,
     // in numbers (B33); tag 1 is the signs another body shows (B34, B35).
     let own = [&[0][..], &own_body_bytes()].concat();
