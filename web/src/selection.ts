@@ -2,7 +2,7 @@
 // entity the page holds for the next strike. Page state: it reads the model
 // and never changes it.
 
-import { type PerceivedWorld, STEPS } from "./model.js";
+import type { PerceivedWorld } from "./model.js";
 import type { PerceivedEntity, ServerMessage } from "./protocol.js";
 
 /** D4: the way `Tab` (next) or `Shift+Tab` (previous) walks the letters. */
@@ -87,7 +87,7 @@ export class Selection {
     this.controlled = world.controlled;
     if (message.kind === "awaited" && this.entity === undefined) {
       this.entity = candidates(world).find(
-        (perceived) => perceived.disposition === "hostile" && attackOffered(world, perceived),
+        (perceived) => perceived.disposition === "hostile" && world.plainAttackOn(perceived.entity) !== undefined,
       )?.entity;
     }
   }
@@ -119,19 +119,4 @@ function candidates(world: PerceivedWorld): PerceivedEntity[] {
   return [...world.entities.values()]
     .filter(({ entity }) => entity !== world.controlled)
     .sort((a, b) => a.entity - b.entity);
-}
-
-/** R14: an attack toward the tile of `perceived` is offered to the controlled entity. */
-function attackOffered(world: PerceivedWorld, { position }: PerceivedEntity): boolean {
-  const from = world.controlled === undefined ? undefined : world.entities.get(world.controlled)?.position;
-  return (
-    from !== undefined &&
-    world.offers.some(({ action }) => {
-      if (action.kind !== "attack") {
-        return false;
-      }
-      const [east, south] = STEPS[action.direction];
-      return position.x === from.x + east && position.y === from.y + south && position.z === from.z;
-    })
-  );
 }

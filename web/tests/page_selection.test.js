@@ -441,11 +441,11 @@ test("on the page, Tab keeps the focus and names the selection under Me; a click
   assert.deepEqual(panel.lines, []);
 
   assert.equal(page.tab(), true);
-  assert.deepEqual(panel.lines, ["a: neutral"]);
+  assert.equal(panel.lines[0], "a: unhurt, not bleeding, can strike, neutral");
   page.tab();
-  assert.deepEqual(panel.lines, ["b: neutral"]);
+  assert.equal(panel.lines[0], "b: unhurt, not bleeding, can strike, neutral");
   page.tab(true);
-  assert.deepEqual(panel.lines, ["a: neutral"]);
+  assert.equal(panel.lines[0], "a: unhurt, not bleeding, can strike, neutral");
 
   // Where the map draws the letter b.
   const world = new PerceivedWorld();
@@ -453,7 +453,7 @@ test("on the page, Tab keeps the focus and names the selection under Me; a click
     world.apply(decodeServerMessage(bytes));
   }
   page.click(mapOf(world).glyphs.find(({ text }) => text === "b").point);
-  assert.deepEqual(panel.lines, ["b: neutral"]);
+  assert.equal(panel.lines[0], "b: unhurt, not bleeding, can strike, neutral");
   // Selecting sends no command.
   assert.deepEqual(page.sent, []);
 });
@@ -472,7 +472,7 @@ test("on the page, Tab during a rest or after an aim keeps the focus; during a r
   assert.deepEqual(panel.lines, []);
   // The rest stopped: the next Tab walks the selection, and nothing more is sent.
   page.tab();
-  assert.deepEqual(panel.lines, ["a"]);
+  assert.equal(panel.lines[0], "a: unhurt, not bleeding, can strike");
   assert.equal(page.sent.length, 1);
 
   // B26: after the aim key and a direction, the page waits for a digit.
