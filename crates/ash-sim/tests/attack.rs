@@ -124,10 +124,11 @@ fn an_adjacent_entity_can_be_attacked_for_100() {
     // The creature stands east of the character, which acts first (R8).
     let (world, ..) = world_with_creature(SEED, at(2, 1));
     // A3, A5: offered with its cost (R9) toward the adjacent entity only.
+    // B26: an aimed attack is another action, at another cost.
     let attacks: Vec<_> = world
         .offers()
         .into_iter()
-        .filter(|offer| matches!(offer.action, Action::Attack { .. }))
+        .filter(|offer| matches!(offer.action, Action::Attack { aim: None, .. }))
         .collect();
     assert_eq!(
         attacks,

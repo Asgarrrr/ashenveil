@@ -107,8 +107,10 @@ impl PlannedPart {
     /// `invariant!`.
     pub fn extra_base_cost(self) -> ActionCost {
         match self.weight {
+            3.. => ActionCost::new(150),
+            2 => ActionCost::new(200),
+            1 => ActionCost::new(250),
             0 => ash_core::invariant!("{:?} weighs nothing: B27 prices no such part", self.part),
-            _ => ActionCost::new(0),
         }
     }
 }

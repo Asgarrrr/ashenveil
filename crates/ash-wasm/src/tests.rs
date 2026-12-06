@@ -185,18 +185,21 @@ fn wait_encodes_the_wait_of_its_entity() {
 #[test]
 fn an_awaited_message_crosses_as_its_json() {
     let awaited = json(&[
-        // Awaited at time 7, for entity 3, with three offers.
+        // Awaited at time 7, for entity 3, with four offers.
         &[1],
         &7_u64.to_le_bytes(),
         &3_u32.to_le_bytes(),
-        &3_u32.to_le_bytes(),
-        // Wait for 50, move northeast for 100, attack west for 100.
+        &4_u32.to_le_bytes(),
+        // Wait for 50, move northeast for 100, attack west for 100, and
+        // B26: the aimed attack west at the torso for 250.
         &[0],
         &50_u64.to_le_bytes(),
         &[1, 1],
         &100_u64.to_le_bytes(),
         &[2, 6],
         &100_u64.to_le_bytes(),
+        &[3, 6, 2],
+        &250_u64.to_le_bytes(),
         // H7, H10, B41: a healing time of 1000, a waiting time of 50, and
         // 2950 to a whole body.
         &1000_u64.to_le_bytes(),
@@ -209,7 +212,8 @@ fn an_awaited_message_crosses_as_its_json() {
             r#"{"kind":"awaited","time":7,"entity":3,"actions":["#,
             r#"{"action":{"kind":"wait"},"cost":50},"#,
             r#"{"action":{"kind":"move","direction":"northeast"},"cost":100},"#,
-            r#"{"action":{"kind":"attack","direction":"west"},"cost":100}],"#,
+            r#"{"action":{"kind":"attack","direction":"west","aim":null},"cost":100},"#,
+            r#"{"action":{"kind":"attack","direction":"west","aim":"torso"},"cost":250}],"#,
             r#""healing_time":1000,"waiting_time":50,"time_to_a_whole_body":2950}"#,
         )
     );

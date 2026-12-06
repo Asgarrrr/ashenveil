@@ -143,6 +143,14 @@ fn client_messages() -> Vec<ClientMessage> {
                 aim: None,
             },
         },
+        // B26: an aimed attack carries the part it names.
+        ClientMessage::Command {
+            entity: EntityId::new(1),
+            action: Action::Attack {
+                direction: Direction::North,
+                aim: Some(Part::RearLeftLeg),
+            },
+        },
     ]
 }
 
@@ -1144,12 +1152,17 @@ fn command_bytes(action: &[u8]) -> Vec<u8> {
 
 #[test]
 fn an_unknown_action_tag_is_refused() {
-    // The controls: a wait, a move east and an attack east decode.
-    for action in [&[0][..], &[1, 2], &[2, 2]] {
-        assert!(ClientMessage::decode(&command_bytes(action)).is_ok());
+    // The controls: a wait, a move east, a plain attack east and, B26: an
+    // aimed attack east at the head decode.
+    for action in [&[0][..], &[1, 2], &[2, 2], &[3, 2, 0]] {
+        assert!(
+            ClientMessage::decode(&command_bytes(action)).is_ok(),
+            "{action:?} is refused"
+        );
     }
-    // An action tag of 3, alone and with a direction.
-    for action in [&[3][..], &[3, 2]] {
+    // An action tag of 4; an aimed attack with no part, with no direction
+    // and at a part tag the plan of no body holds.
+    for action in [&[4][..], &[3, 2], &[3], &[3, 2, 12]] {
         assert!(
             ClientMessage::decode(&command_bytes(action)).is_err(),
             "{action:?} decodes"

@@ -765,7 +765,19 @@ fn a_creature_that_attacks_holds_the_offer_of_a_warn_at_its_target_last_among_it
         expected.extend(Direction::ALL.map(|direction| offer(Action::Move(direction), 50)));
         expected.push(offer(Action::attack(Direction::West), 50));
         expected.push(offer(Action::Warn(character), 25));
-        assert_eq!(world.offers_of(creature), expected, "seed {seed}");
+        // B31, B15: the strike of the character wounded one part of the
+        // creature, which the seed draws (B25), so whether the creature
+        // still sees and strikes is open here and its aimed attacks are left
+        // out. Their place is the claim of `aimed_attack.rs`; the warn comes
+        // after them, last of all.
+        let offers = world.offers_of(creature);
+        let plain: Vec<Offer> = offers
+            .iter()
+            .copied()
+            .filter(|offer| !matches!(offer.action, Action::Attack { aim: Some(_), .. }))
+            .collect();
+        assert_eq!(plain, expected, "seed {seed}");
+        assert_eq!(offers.last(), expected.last(), "seed {seed}");
     }
 }
 

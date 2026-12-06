@@ -214,6 +214,27 @@ fn the_offers_of_a_turn_name_every_part_of_each_neighbour_in_the_declared_order(
     assert_eq!(world.offers_of(actor), expected);
 }
 
+/// B12, B27, R6, reading 4: the base cost and the extra make one fraction,
+/// rounded up once. An attacker of speed 3 that names a part of weight 1
+/// pays 117: the 350 of the two costs divided by 3, rounded up. Rounding the
+/// base and the extra one by one would ask 118.
+#[test]
+fn the_base_cost_and_the_extra_round_up_once_together() {
+    let (world, attacker, _) = duel(SEED, 3, Species::NeutralCreature, 1);
+    let aimed = aim_east(Part::Eyes);
+
+    assert_eq!(
+        world
+            .offers_of(attacker)
+            .into_iter()
+            .find(|offer| offer.action == aimed),
+        Some(Offer {
+            action: aimed,
+            cost: ActionCost::new(117),
+        })
+    );
+}
+
 /// B26, B29, B46: an aimed attack hits on the draw of a plain one, lands on
 /// the part it names and draws no hit location. The seeds are the ones whose
 /// blow hits and whose plain hit would have landed on another part, so a
@@ -364,6 +385,45 @@ fn a_character_with_its_eyes_out_of_use_holds_no_aimed_offer_and_attacks_by_movi
         acts.last()
             .is_some_and(|&outcome| attacks(outcome, hostile)),
         "{acts:?}"
+    );
+}
+
+/// B15, B31: a character whose value of strike is nothing holds no offer of
+/// an aimed attack either. Both arms of a biped carry strike, a share each,
+/// so a body with both out of use strikes nothing. It is still offered the
+/// plain attack: what a wound costs an attack is the slice after this one.
+#[test]
+fn a_character_with_no_value_of_strike_holds_no_aimed_offer() {
+    let striker = attacker_of_a_duel();
+    let seed = seed_where(|seed| (0..4).all(|index| strikes(seed, striker, index)));
+    let (mut world, attacker, target) =
+        duel(seed, STRIKER_SPEED, Species::Character, STRIKER_SPEED);
+
+    // B6, B8: an arm of a biped holds 4 points and a hit takes 3, so two
+    // blows take one out of use.
+    for part in [Part::RightArm, Part::RightArm, Part::LeftArm, Part::LeftArm] {
+        act_as(&mut world, attacker, aim_east(part));
+    }
+
+    assert_eq!(
+        [
+            points(&world, target, Part::RightArm),
+            points(&world, target, Part::LeftArm),
+        ],
+        [0, 0]
+    );
+    let offers = world.offers_of(target);
+    assert!(
+        offers
+            .iter()
+            .any(|offer| offer.action == Action::attack(Direction::West)),
+        "{offers:?}"
+    );
+    assert!(
+        offers
+            .iter()
+            .all(|offer| !matches!(offer.action, Action::Attack { aim: Some(_), .. })),
+        "{offers:?}"
     );
 }
 

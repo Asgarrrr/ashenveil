@@ -225,7 +225,9 @@ const healing = (waiting_time, time_to_a_whole_body) => ({
 
 const wait = { kind: "wait" };
 const move = (direction) => ({ kind: "move", direction });
-const strike = (direction) => ({ kind: "attack", direction });
+const strike = (direction) => ({ kind: "attack", direction, aim: null });
+/** B26: the aimed attack toward `direction` that names `part`. */
+const aimed = (direction, part) => ({ kind: "attack", direction, aim: part });
 
 test("the recorded walk gives the map, positions, clock, costs and log", () => {
   const world = replay(walk.slice(0, controllerTaken));
@@ -251,11 +253,17 @@ test("the recorded walk gives the map, positions, clock, costs and log", () => {
 
   assert.equal(
     world.offers.length,
-    10,
-    "every move is open at (3, 2), wait, and an attack on the creature at (4, 1)",
+    18,
+    "every move is open at (3, 2), wait, the attack on the creature at (4, 1), and one aimed attack per part of its quadruped plan (B26, B30)",
   );
   assert.equal(world.costOf(wait), 50);
   assert.equal(world.costOf(move("northwest")), 100);
+  // B27: the torso of a quadruped weighs 8, so an aim at it adds 150 to the
+  // 100 of an attack; the eyes weigh 1, the lightest, and add 250.
+  assert.equal(world.costOf(strike("northeast")), 100);
+  assert.equal(world.costOf(aimed("northeast", "torso")), 250);
+  assert.equal(world.costOf(aimed("northeast", "eyes")), 350);
+  assert.equal(world.costOf(aimed("northeast", "right_arm")), undefined, "a quadruped has no arm");
 
   const stepped = (time, entity, direction) => act(time, entity, { kind: "stepped", direction });
   const waited = (time, entity) => act(time, entity, { kind: "waited" });
@@ -865,10 +873,10 @@ test("the entity list shows the parts of the character with their points, and th
 });
 
 /**
- * The page elements `draw` fills for `world`, the attack armed or not: a list
- * keeps the text of its items.
+ * The page elements `draw` fills for `world`, with `armed` as the attack or
+ * the aim the keys hold (A3, B26): a list keeps the text of its items.
  */
-function drawn(world, attacking = false) {
+function drawn(world, armed = undefined) {
   const list = () => ({
     lines: [],
     replaceChildren(...items) {
@@ -885,12 +893,36 @@ function drawn(world, attacking = false) {
   };
   globalThis.document = { createElement: () => ({}) };
   try {
-    draw(view, world, true, attacking);
+    draw(view, world, true, armed);
   } finally {
     delete globalThis.document;
   }
   return view;
 }
+
+test("the page lists each aimed attack with the part it names, its digit and its cost", () => {
+  // B30, B32: one line per part of the quadruped on (4, 1), northeast of the
+  // character, in plan order, each with the digit that orders it and the
+  // cost the player pays before choosing it. B27: the costs come from the
+  // weights of the plan.
+  const page = drawn(replay(walk.slice(0, controllerTaken)));
+
+  assert.deepEqual(
+    page.actions.lines.filter((line) => line.includes(" on the ")),
+    [
+      "attack northeast on the head (1): 300",
+      "attack northeast on the eyes (2): 350",
+      "attack northeast on the jaws (3): 350",
+      "attack northeast on the torso (4): 250",
+      "attack northeast on the front right leg (5): 300",
+      "attack northeast on the front left leg (6): 300",
+      "attack northeast on the rear right leg (7): 300",
+      "attack northeast on the rear left leg (8): 300",
+    ],
+  );
+  // R14: the plain attack comes before them, at its own cost (A5).
+  assert.equal(page.actions.lines[9], "attack northeast: 100");
+});
 
 test("the page lists each entity the world holds, with its line, and no dead entity", () => {
   const listed = (last) => drawn(replay(death.slice(0, last + 1))).entities.lines.map(summary);
@@ -1615,6 +1647,9 @@ test("a move and an attack encode to their own bytes", () => {
   const hex = (command) => Buffer.from(encodeCommand(7, command)).toString("hex");
   assert.equal(hex(move("east")), "01070000000102");
   assert.equal(hex(strike("east")), "01070000000202");
+  // B26: tag 3 for an aimed attack, then its direction and its part, the
+  // torso at tag 2.
+  assert.equal(hex(aimed("east", "torso")), "0107000000030202");
 });
 
 test("the attack key followed by a direction key attacks toward it", () => {
@@ -1624,6 +1659,27 @@ test("the attack key followed by a direction key attacks toward it", () => {
   // Any other key cancels the attack, and is not a command of its own.
   assert.deepEqual(press(["KeyF", "Space", "KeyD"]), [undefined, undefined, move("east")]);
   assert.deepEqual(press(["KeyF", "KeyP", "KeyD"]), [undefined, undefined, move("east")]);
+});
+
+test("the aim key, a direction key and a digit name an aimed attack of that tile", () => {
+  // B26, B30: the keys know no body plan: they name a part by its digit
+  // among the aimed attacks offered toward the direction, and the model
+  // turns the digit into the action. The recorded walk ends next to the
+  // quadruped on (4, 1), northeast.
+  const world = replay(walk.slice(0, controllerTaken));
+  const order = { kind: "aimed", direction: "northeast", digit: 4 };
+  assert.deepEqual(press(["KeyG", "KeyE", "Digit4"]), [undefined, undefined, order]);
+  // R14: the digit reads the plan order of the body on that tile, so the
+  // fourth aimed attack of a quadruped names its torso.
+  assert.deepEqual(world.aimedAttacks(order.direction)[order.digit - 1], {
+    action: aimed("northeast", "torso"),
+    cost: 250,
+  });
+  assert.equal(world.aimedAttacks("north").length, 0, "no entity stands north");
+  // Any other key after the direction cancels the aim.
+  assert.deepEqual(press(["KeyG", "KeyE", "KeyP", "Digit1"]), [undefined, undefined, undefined, undefined]);
+  // A3: the attack key keeps the plain attack.
+  assert.deepEqual(press(["KeyF", "KeyE"]), [undefined, strike("northeast")]);
 });
 
 test("a key pressed with a modifier neither arms the attack nor completes a command", () => {
@@ -1643,7 +1699,7 @@ test("the status shows the armed attack until a key completes or cancels it", ()
   const keyboard = new Keyboard();
   const statusAfter = (code) => {
     keyboard.press(keyPress(code));
-    return drawn(world, keyboard.attacking).status.textContent;
+    return drawn(world, keyboard.armed).status.textContent;
   };
 
   assert.match(statusAfter("KeyF"), /attack/i);
@@ -1651,16 +1707,38 @@ test("the status shows the armed attack until a key completes or cancels it", ()
   assert.match(statusAfter("KeyF"), /attack/i);
   assert.equal(statusAfter("KeyD"), "");
 
+  // B26: the aim asks for a direction, then for the digit of a part.
+  assert.match(statusAfter("KeyG"), /direction/i);
+  assert.match(statusAfter("KeyD"), /digit/i);
+  assert.equal(statusAfter("Digit1"), "");
+
   // The end of the world outranks the armed attack.
   const ended = replay(walk);
-  assert.equal(drawn(ended, true).status.textContent, drawn(ended).status.textContent);
+  assert.equal(drawn(ended, "attack").status.textContent, drawn(ended).status.textContent);
 });
 
 test("the key help names the attack key, and that key arms the attack", () => {
-  const page = readFileSync(new URL("../index.html", import.meta.url), "utf8");
-  const help = page.match(/<p>.*?<\/p>/gs).find((paragraph) => /attack/i.test(paragraph));
-  assert.ok(help, "the key help says nothing of the attack");
-  const [, letter] = /<kbd>(\w)<\/kbd>/.exec(help) ?? [];
-  assert.ok(letter, `the key help names no attack key: ${help}`);
+  const [letter] = keyHelp(/attack/i, "the attack");
   assert.deepEqual(press([`Key${letter}`, "KeyD"]), [undefined, strike("east")]);
 });
+
+test("the key help names the aim key, and that key opens an aimed attack", () => {
+  // B26: the help of the aim names its key and the digit that follows the
+  // direction.
+  const [letter] = keyHelp(/aims? at/i, "the aim");
+  assert.deepEqual(press([`Key${letter}`, "KeyD", "Digit1"]), [
+    undefined,
+    undefined,
+    { kind: "aimed", direction: "east", digit: 1 },
+  ]);
+});
+
+/** The letters the key help names in its paragraph about `about`. */
+function keyHelp(about, named) {
+  const page = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  const help = page.match(/<p>.*?<\/p>/gs).find((paragraph) => about.test(paragraph));
+  assert.ok(help, `the key help says nothing of ${named}`);
+  const letters = [...help.matchAll(/<kbd>(\w)<\/kbd>/g)].map(([, letter]) => letter);
+  assert.ok(letters.length > 0, `the key help names no key of ${named}: ${help}`);
+  return letters;
+}

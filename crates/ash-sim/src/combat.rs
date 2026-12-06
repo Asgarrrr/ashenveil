@@ -109,12 +109,14 @@ pub(crate) fn attack(
         );
     }
     if draw::below(draws.next(Purpose::Attack), PERCENT) < HIT_CHANCE {
-        let plan = store.body_plan(target);
-        let location = draw::below(draws.next(Purpose::HitLocation), plan.total_weight());
-        Outcome::Hit {
-            target,
-            part: aim.unwrap_or_else(|| plan.part_of_a_hit(location)),
-        }
+        let part = aim.unwrap_or_else(|| {
+            let plan = store.body_plan(target);
+            plan.part_of_a_hit(draw::below(
+                draws.next(Purpose::HitLocation),
+                plan.total_weight(),
+            ))
+        });
+        Outcome::Hit { target, part }
     } else {
         Outcome::Missed(target)
     }

@@ -48,7 +48,8 @@ function tag(names, name) {
 const MESSAGES = ["snapshot", "awaited", "perceived", "refused", "quarantined", "controller_taken"];
 const CHANGES = ["act", "death", "condition", "disposition", "arrival", "health", "part_state", "bleeds"];
 const OUTCOMES = ["stepped", "waited", "bumped", "hit", "missed", "warned"];
-const ACTIONS = ["wait", "move", "attack"];
+/** B26: the aimed attack holds its own tag, after the plain one. */
+const ACTIONS = ["wait", "move", "attack", "aimed_attack"];
 const DIRECTIONS = ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"];
 const CONDITIONS = ["unhurt", "wounded", "badly_wounded", "dying"];
 const DISPOSITIONS = [null, "hostile", "neutral", "warning"];
@@ -97,7 +98,16 @@ const health = (perceived) =>
   perceived.kind === "own"
     ? [0, ...ownHealth(perceived)]
     : [1, ...body(perceived, signs), perceived.bleeds ? 1 : 0, tag(CONDITIONS, perceived.condition)];
-const action = ({ kind, direction }) => (kind === "wait" ? [0] : [tag(ACTIONS, kind), tag(DIRECTIONS, direction)]);
+/** B26: an aimed attack carries the part it names after its direction. */
+const action = ({ kind, direction, aim }) => {
+  if (kind === "wait") {
+    return [0];
+  }
+  if (kind === "move" || aim === null || aim === undefined) {
+    return [tag(ACTIONS, kind), tag(DIRECTIONS, direction)];
+  }
+  return [tag(ACTIONS, "aimed_attack"), tag(DIRECTIONS, direction), tag(PARTS, aim)];
+};
 const outcome = (done) => {
   const head = tag(OUTCOMES, done.kind);
   if (done.kind === "stepped") {
@@ -737,7 +747,12 @@ const stepped = (time, entity, direction) =>
 const turned = (time, entity, disposition) => perceived({ kind: "disposition", time, entity, disposition });
 /** A creature on (`x`, `y`), unhurt, as the character perceives it. */
 const creature = (entity, x, y, disposition) => ({ ...unhurt(entity, x, y), disposition });
-const attack = (direction) => ({ action: { kind: "attack", direction }, cost: 100 });
+const attack = (direction) => ({ action: { kind: "attack", direction, aim: null }, cost: 100 });
+/** B26, B27: the aimed attack at `part` toward `direction`, which costs more. */
+const aimedAttack = (direction, part) => ({
+  action: { kind: "attack", direction, aim: part },
+  cost: 250,
+});
 /** The turn of the resting character after `waits` waits since time 0, at 5 of 8. */
 const restTurn = (waits, actions) => turn(waits * 50, RESTER, HURT, waits * 50, actions);
 /** The greeting of the resting character on (2, 2) among `others`, with `actions` offered. */
@@ -963,6 +978,50 @@ test("a hostile creature off the tile of an offered attack leaves the rest open"
     ]),
   );
   assert.deepEqual(page.actions, ["wait: 50", "attack east: 100", "rest: 600 to a whole body"]);
+});
+
+test("the aim key, a direction and a digit send the aimed attack of that digit", async () => {
+  // B26, B30: the digit names a part among the aimed attacks offered toward
+  // its tile, in their order. Creature 4 stands east of the character.
+  const offers = [WAIT, attack("east"), aimedAttack("east", "torso"), aimedAttack("east", "head")];
+  const page = await openPage(restGreeting([creature(4, 3, 2, "neutral")], offers));
+
+  assert.equal(page.press("KeyG"), false);
+  assert.equal(page.press("KeyD"), false);
+  assert.equal(page.press("Digit2"), true);
+
+  assert.deepEqual(page.socket.sent, [hello(0), hex(encodeCommand(RESTER, aimedAttack("east", "head").action))]);
+  // R14: a digit no aimed attack of that tile answers sends nothing.
+  const none = await openPage(restGreeting([creature(4, 3, 2, "neutral")], offers));
+  none.press("KeyG");
+  none.press("KeyD");
+  assert.equal(none.press("Digit3"), false);
+  assert.deepEqual(none.socket.sent, [hello(0)]);
+});
+
+test("the reach reads the tile each aimed attack points at, never the count of attacks", async () => {
+  // B26, B30, H9: the offers hold one aimed attack per part of the entity
+  // east, and the cost of each (B32). Creature 6, hostile, stands west with
+  // no attack offered toward it, so the rest stays open; an aim at creature
+  // 6 instead closes it.
+  const aims = (direction) => [WAIT, attack(direction), aimedAttack(direction, "torso"), aimedAttack(direction, "head")];
+  const open = await openPage(
+    restGreeting([creature(4, 3, 2, "neutral"), creature(6, 1, 2, "hostile")], aims("east")),
+  );
+  assert.deepEqual(open.actions, [
+    "wait: 50",
+    "attack east: 100",
+    "attack east on the torso (1): 250",
+    "attack east on the head (2): 250",
+    "rest: 600 to a whole body",
+  ]);
+  open.press("KeyR");
+  assert.equal(open.status, RESTING);
+
+  const closed = await openPage(
+    restGreeting([creature(4, 3, 2, "neutral"), creature(6, 1, 2, "hostile")], aims("west")),
+  );
+  assert.equal(closed.actions.at(-1), "no rest: a hostile creature within reach");
 });
 
 test("a hostile creature on the first of two offered attacks closes the rest", async () => {

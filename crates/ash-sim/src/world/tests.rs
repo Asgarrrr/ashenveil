@@ -746,7 +746,20 @@ fn a_neutral_creature_next_to_an_entity_is_offered_the_attack() {
         .map(|offer| offer.action)
         .filter(|action| matches!(action, Action::Attack { .. }))
         .collect();
-    assert_eq!(attacks, [Action::attack(Direction::West)]);
+    // R3, B30: the plain attack on the character, then one aimed attack per
+    // part of its plan, in plan order.
+    let west = |aim| Action::Attack {
+        direction: Direction::West,
+        aim,
+    };
+    let mut expected = alloc::vec![west(None)];
+    expected.extend(
+        BodyPlan::Biped
+            .parts()
+            .iter()
+            .map(|planned| west(Some(planned.part()))),
+    );
+    assert_eq!(attacks, expected);
 }
 
 /// R9 checks each offer of the awaited entity on these seeds, for these

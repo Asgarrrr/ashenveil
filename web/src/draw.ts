@@ -1,6 +1,7 @@
 // Throwaway Canvas 2D drawing of the perceived world. It reads the model and
 // never changes it; the real renderer will replace this file.
 
+import type { Armed } from "./keys.js";
 import type { PerceivedWorld } from "./model.js";
 import type {
   Action,
@@ -27,7 +28,8 @@ export interface View {
 }
 
 /**
- * `attacking`: the attack key is armed, and the next direction key strikes.
+ * `armed`: what the next key completes, after the attack or the aim key
+ * (A3, B26).
  * `resting`: a rest repeats the wait (H8).
  * `stopped`: why the last rest stopped at a turn, until the next key (H9).
  */
@@ -35,18 +37,18 @@ export function draw(
   view: View,
   world: PerceivedWorld,
   connected: boolean,
-  attacking: boolean,
+  armed: Armed | undefined,
   resting: boolean,
   stopped: Stop | undefined,
 ): void {
   drawMap(view.map, world);
-  view.status.textContent = status(world, connected, attacking, resting, stopped);
+  view.status.textContent = status(world, connected, armed, resting, stopped);
   view.clock.textContent = String(world.time);
   view.entities.replaceChildren(
     ...[...world.entities.values()].map((perceived) => item(entityLine(world, perceived))),
   );
   view.actions.replaceChildren(
-    ...world.offers.map(({ action, cost }) => item(`${describe(action)}: ${cost}`)),
+    ...world.offers.map(({ action, cost }) => item(`${describe(world, action)}: ${cost}`)),
     ...restLine(world).map(item),
   );
   view.log.replaceChildren(
@@ -221,7 +223,7 @@ function restLine(world: PerceivedWorld): string[] {
 function status(
   world: PerceivedWorld,
   connected: boolean,
-  attacking: boolean,
+  armed: Armed | undefined,
   resting: boolean,
   stopped: Stop | undefined,
 ): string {
@@ -234,8 +236,17 @@ function status(
       if (!connected) {
         return "Connecting…";
       }
-      if (attacking) {
+      if (armed === "attack") {
         return "Attack: press a direction. Escape cancels.";
+      }
+      // B26, B32: the aim reads a direction, then the digit of a part. The
+      // action list shows each part with its digit and its cost, so the
+      // player chooses on the cost.
+      if (armed === "aim") {
+        return "Aimed attack: press a direction. Escape cancels.";
+      }
+      if (armed !== undefined) {
+        return `Aimed attack ${armed.aimed}: press the digit of a part. Escape cancels.`;
       }
       if (resting) {
         return "Resting: any key stops.";
@@ -274,8 +285,23 @@ function happened(world: PerceivedWorld, outcome: Outcome): string {
   }
 }
 
-function describe(action: Action): string {
-  return action.kind === "wait" ? "wait" : `${action.kind} ${action.direction}`;
+/**
+ * B26, B32: the line of an action. An aimed attack names the part it lands
+ * on and the digit that orders it, after the aim key and its direction, so
+ * the player reads the cost of each part before pressing a digit.
+ */
+function describe(world: PerceivedWorld, action: Action): string {
+  if (action.kind === "wait") {
+    return "wait";
+  }
+  if (action.kind === "move" || action.aim === null) {
+    return `${action.kind} ${action.direction}`;
+  }
+  const digit =
+    world
+      .aimedAttacks(action.direction)
+      .findIndex((offer) => offer.action.kind === "attack" && offer.action.aim === action.aim) + 1;
+  return `attack ${action.direction} on the ${words(action.aim)} (${digit})`;
 }
 
 function item(text: string): HTMLLIElement {

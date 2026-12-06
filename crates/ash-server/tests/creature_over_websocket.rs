@@ -125,17 +125,23 @@ fn turn(message: &Option<ServerMessage>, replay: &World, character: EntityId) {
     };
     assert_eq!((*time, *entity), (replay.clock(), character));
     for offer in offers {
+        // B27: the cost of an aim depends on the part it names, so the
+        // list below pins it against the simulation instead.
         let cost = match offer.action {
-            Action::Move(_) | Action::Attack { .. } => 100,
+            Action::Move(_) | Action::Attack { aim: None, .. } => 100,
             Action::Wait => 50,
+            Action::Attack { aim: Some(_), .. } => continue,
         };
         assert_eq!(offer.cost.units(), cost, "{offer:?}");
     }
-    let offered: Vec<Action> = offers.iter().map(|offer| offer.action).collect();
-    let expected: Vec<Action> = replay
+    let offered: Vec<(Action, u64)> = offers
+        .iter()
+        .map(|offer| (offer.action, offer.cost.units()))
+        .collect();
+    let expected: Vec<(Action, u64)> = replay
         .offers()
         .into_iter()
-        .map(|offer| action::to_wire(offer.action))
+        .map(|offer| (action::to_wire(offer.action), offer.cost.units()))
         .collect();
     assert_eq!(offered, expected);
 }

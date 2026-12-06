@@ -147,7 +147,9 @@ fn bump_and_attack_token() -> ResumeToken {
             .offers()
             .into_iter()
             .map(|offer| action::to_wire(offer.action))
-            .filter(|action| matches!(action, Action::Attack { .. }))
+            // B26: the aimed attacks offered toward the same tile are other
+            // actions.
+            .filter(|action| matches!(action, Action::Attack { aim: None, .. }))
             .collect();
         let attack = Action::Attack {
             direction: NorthWest,
