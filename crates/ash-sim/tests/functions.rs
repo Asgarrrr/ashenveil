@@ -164,14 +164,16 @@ fn turned_neutral(world: &World, entity: EntityId, character: EntityId) -> Optio
 /// threat, and three characters: one beside it on (11, 6), one two moves away
 /// on (10, 6) and one two moves away on (14, 6). All three stand at the exit
 /// value of its alert distance or less, so it is offered a warn at each
-/// (C30). Every entity acts under a player's controller, so none acts on its
-/// own, and the character the world starts with watches from (1, 1), out of
-/// the sight of the creature. The creature, then the three characters in
+/// (C30). The creature acts at speed 1, so its offers read the base costs.
+/// Every entity acts under a player's controller, so none acts on its own,
+/// and the character the world starts with watches from (1, 1), out of the
+/// sight of the creature. The creature, then the three characters in
 /// creation order.
 fn wary_crossroads(seed: u64) -> (World, EntityId, [EntityId; 3]) {
     let mut setup = Setup::new(seed, Speed::new(STRIKER_SPEED));
     let wary = Species::NeutralCreature
         .parameters()
+        .with_speed(Speed::new(1))
         .with_regard(Species::Character, Regard::Threat);
     let creature = setup.create_entity(wary, at(12, 6), Controller::Player);
     let fast = Species::Character
@@ -418,6 +420,25 @@ fn a_creature_with_its_eyes_out_of_use_senses_an_adjacent_entity_and_no_other() 
     // out of use.
     assert_eq!(points(&world, creature, Part::Eyes), 0);
     assert_eq!(warns_of(&world, creature), [beside]);
+}
+
+/// B17, C29, reading 4: the head of a creature carries think too, and a warn
+/// pays think like every other action. A hurt head leaves half of think, so
+/// the warn costs 75 in place of 50.
+#[test]
+fn a_creature_with_a_hurt_head_warns_at_75() {
+    let (_, _, [beside_of, ..]) = wary_crossroads(0);
+    let seed = seed_where(|seed| strikes(seed, beside_of, 0));
+    let (mut world, creature, [beside, ..]) = wary_crossroads(seed);
+    let warn = |action| action == Action::Warn(beside);
+    assert_eq!(cost_of(&world, creature, warn), 50);
+
+    act_as(&mut world, beside, aim_east(Part::Head));
+
+    // B6, B8, B9: the head of a quadruped holds 4 points and a hit takes 3,
+    // so one blow leaves it hurt.
+    assert_eq!(points(&world, creature, Part::Head), 1);
+    assert_eq!(cost_of(&world, creature, warn), 75);
 }
 
 /// B16, B37, C17: a character perceives the whole map, which no value of see
