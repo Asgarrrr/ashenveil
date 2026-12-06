@@ -357,8 +357,9 @@ fn an_aimed_attack_at_a_part_the_plan_of_the_target_does_not_hold_is_refused() {
 }
 
 /// B15, B31, B37: a character whose eyes are out of use holds no offer of an
-/// aimed attack. Its move into a creature it perceives as hostile is still
-/// the plain attack on it (A1, B32).
+/// aimed attack, and the rules refuse the one it submits anyway. Its move
+/// into a creature it perceives as hostile is still the plain attack on it
+/// (A1, B32).
 #[test]
 fn a_character_with_its_eyes_out_of_use_holds_no_aimed_offer_and_attacks_by_moving() {
     let (_, _, hostile, striker) = ambush(0);
@@ -378,6 +379,13 @@ fn a_character_with_its_eyes_out_of_use_holds_no_aimed_offer_and_attacks_by_movi
             .all(|offer| !matches!(offer.action, Action::Attack { aim: Some(_), .. })),
         "{offers:?}"
     );
+    // B31, ADR 0006, clause 6: the plan of the creature east holds the jaws,
+    // so the sight of the blinded character is the one reason left to refuse
+    // its aim. A refusal writes nothing and draws nothing.
+    next_turn_of(&mut world, blinded);
+    let before = world.clone();
+    assert_eq!(world.submit(aim_east(Part::Jaws)), Err(Refused));
+    assert_eq!(world, before);
 
     act_as(&mut world, blinded, Action::Move(Direction::East));
     let acts = outcomes_of(&world, blinded);
@@ -389,9 +397,10 @@ fn a_character_with_its_eyes_out_of_use_holds_no_aimed_offer_and_attacks_by_movi
 }
 
 /// B15, B31: a character whose value of strike is nothing holds no offer of
-/// an aimed attack either. Both arms of a biped carry strike, a share each,
-/// so a body with both out of use strikes nothing. It is still offered the
-/// plain attack: what a wound costs an attack is the slice after this one.
+/// an aimed attack either, and the rules refuse the one it submits anyway.
+/// Both arms of a biped carry strike, a share each, so a body with both out
+/// of use strikes nothing. It is still offered the plain attack: what a wound
+/// costs an attack is the slice after this one.
 #[test]
 fn a_character_with_no_value_of_strike_holds_no_aimed_offer() {
     let striker = attacker_of_a_duel();
@@ -425,6 +434,17 @@ fn a_character_with_no_value_of_strike_holds_no_aimed_offer() {
             .all(|offer| !matches!(offer.action, Action::Attack { aim: Some(_), .. })),
         "{offers:?}"
     );
+    // B15, ADR 0006, clause 6: the attacker west is a biped whose plan holds
+    // the torso, so the strike of the target is the one reason left to refuse
+    // its aim. A refusal writes nothing and draws nothing.
+    next_turn_of(&mut world, target);
+    let before = world.clone();
+    let aimed = Action::Attack {
+        direction: Direction::West,
+        aim: Some(Part::Torso),
+    };
+    assert_eq!(world.submit(aimed), Err(Refused));
+    assert_eq!(world, before);
 }
 
 /// ADR 0006: a run of aimed attacks replays from its seed and its command
