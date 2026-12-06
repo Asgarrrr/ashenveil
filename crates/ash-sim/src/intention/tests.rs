@@ -435,6 +435,9 @@ fn a_pursuit_is_fruitless_past_the_give_up_time_from_the_later_of_its_start_and_
             None,
             Some(Time::new(last_attack)),
             &[],
+            // B15: the creatures of these tests have whole jaws, so they
+            // strike.
+            true,
         );
         let at = |now| fruitless(&own_state, intention, Time::new(now));
 
@@ -526,6 +529,7 @@ fn a_creature_that_forgets_at_the_turn_of_its_give_up_ignores_nothing() {
             Some(belief),
             None,
             &[],
+            true,
         );
         let mut ignored = Vec::new();
 
@@ -594,6 +598,7 @@ fn a_creature_that_forgets_its_target_warns_another_threat_in_its_band_at_that_t
         Some(belief),
         None,
         &[],
+        true,
     );
 
     let chosen = answer_a_threat(
@@ -684,6 +689,7 @@ fn chosen_at_100(
         Some(belief),
         None,
         ignored,
+        true,
     );
     let mut draws = Draws::of_unit_test(0, creature);
     let choice = controller::choose(
@@ -872,7 +878,15 @@ fn a_striker_in_the_band_leaves_the_intention_toward_a_critical_target_unchanged
         time: world.clock(),
         target_died: false,
     };
-    let own_state = OwnState::new(&wary, &[], Some(attacking(target)), Some(belief), None, &[]);
+    let own_state = OwnState::new(
+        &wary,
+        &[],
+        Some(attacking(target)),
+        Some(belief),
+        None,
+        &[],
+        true,
+    );
 
     let chosen = answer_a_threat(
         &perception,
@@ -940,7 +954,7 @@ fn chosen_at_50(
         time: world.clock(),
         target_died: false,
     });
-    let own_state = OwnState::new(parameters, &[], intention, belief, None, &[]);
+    let own_state = OwnState::new(parameters, &[], intention, belief, None, &[], true);
     let mut draws = Draws::of_unit_test(0, creature);
     let chosen = answer_a_threat(
         &Perception::of(world.store(), creature),

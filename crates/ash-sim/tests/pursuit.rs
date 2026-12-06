@@ -18,6 +18,7 @@ use ash_core::draw::{self, Purpose};
 use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::{Direction, TilePosition};
 use ash_sim::action::{Action, Refused};
+use ash_sim::body::plan::{BodyPlan, Part};
 use ash_sim::controller::Controller;
 use ash_sim::perception::{ChangeKind, Disposition, Outcome, OwnHealth, PerceivedChange};
 use ash_sim::regard::Regard;
@@ -28,6 +29,8 @@ use ash_sim::world::{Setup, World};
 mod attacks;
 #[path = "perception/change.rs"]
 mod change;
+#[path = "draw/location.rs"]
+mod location;
 #[path = "perception/outcomes.rs"]
 mod outcomes;
 #[path = "perception/perceived_by.rs"]
@@ -36,20 +39,53 @@ mod perceived_by;
 mod perceived_disposition;
 #[path = "draw/seed.rs"]
 mod seed;
+#[path = "draw/strike.rs"]
+mod strike;
 #[path = "world/tile.rs"]
 mod tile;
 
 use attacks::attacks;
 use change::change;
+use location::lands_on;
 use outcomes::outcomes_of;
 use perceived_by::perceived_by;
 use perceived_disposition::disposition;
 use seed::seed_where;
+use strike::strikes;
 use tile::at;
 
 /// The seeds of a claim that holds on every seed: whatever the draws pick,
 /// hit or miss, step or roam, the claim stands.
 const ANY_SEEDS: core::ops::Range<u64> = 0..16;
+
+/// B12 to B17: the seeds of `ANY_SEEDS` whose first hit of `striker` misses
+/// the quadruped it strikes or lands on its torso. The torso carries live
+/// and retain alone, so it is the one part of that plan whose wound changes
+/// neither a cost nor a sense of the creature: a hit on its jaws doubles
+/// what its attack costs, one on its head raises every cost by half, one on
+/// a leg slows its steps, and one on its eyes leaves it sensing by contact
+/// alone. The scripts below read turns at fixed times, and an answer to a
+/// target that stepped out of reach (C14, C32).
+fn unchanged_seeds(striker: EntityId) -> impl Iterator<Item = u64> {
+    ANY_SEEDS.filter(move |&seed| {
+        !strikes(seed, striker, 0) || lands_on(seed, striker, 0, BodyPlan::Quadruped) == Part::Torso
+    })
+}
+
+/// B14, B17: the seeds of `ANY_SEEDS` whose first hit of `creature` spares
+/// the head and the legs of the biped it strikes. Walk prices a move and
+/// think prices every action, so a wound on them raises what each move of
+/// the character costs: a creature of its own speed, which it outruns whole,
+/// catches it (C36, R6). The claims on a flight hold on every other seed.
+fn fleeing_seeds(creature: EntityId) -> impl Iterator<Item = u64> {
+    ANY_SEEDS.filter(move |&seed| {
+        !strikes(seed, creature, 0)
+            || !matches!(
+                lands_on(seed, creature, 0, BodyPlan::Biped),
+                Part::Head | Part::RightLeg | Part::LeftLeg
+            )
+    })
+}
 
 /// The commands a run may take before it fails its test.
 const COMMANDS: usize = 200;
@@ -274,13 +310,17 @@ fn adjacent_it_attacks_and_a_character_that_flees_in_a_straight_line_at_speed_1_
     // the creature at each of their turns, so it stands 2 moves away each
     // time the creature chooses. The flight ends at 800, before the give-up
     // (C33).
-    for seed in ANY_SEEDS {
-        let (mut world, character, creature) = one_character(
+    let flight = |seed| {
+        one_character(
             seed,
             (at(10, 6), Speed::new(1)),
             Species::BeingHostileByNature,
             at(9, 6),
-        );
+        )
+    };
+    let (_, _, creature_of) = flight(0);
+    for seed in fleeing_seeds(creature_of) {
+        let (mut world, character, creature) = flight(seed);
         play(
             &mut world,
             |_, _| Action::Wait,
@@ -388,7 +428,8 @@ fn provoked(seed: u64) -> (World, EntityId, EntityId, EntityId) {
 #[test]
 fn a_struck_neutral_creature_turns_hostile_and_strikes_at_its_next_turn_and_warning_when_the_character_steps_back()
  {
-    for seed in ANY_SEEDS {
+    let (_, _, striker_of, _) = provoked(0);
+    for seed in unchanged_seeds(striker_of) {
         let (mut world, watcher, character, creature) = provoked(seed);
 
         // At zero the watcher waits and the character strikes. The creature
@@ -812,7 +853,7 @@ fn when_its_target_leaves_as_another_character_comes_next_to_it_it_turns_neutral
     // and strikes it again at 50, after the other character steps next to
     // it. At 100 the striker steps back west, and the creature, at its turn
     // at 100, ends that intention and targets the other one at once.
-    for seed in ANY_SEEDS {
+    let cast = |seed| {
         let mut world = Setup::new(seed, Speed::new(1));
         let watcher = world.awaited();
         let character = Species::Character.parameters();
@@ -820,7 +861,11 @@ fn when_its_target_leaves_as_another_character_comes_next_to_it_it_turns_neutral
         let other = world.create_entity(character, at(22, 6), Controller::Player);
         let neutral = Species::NeutralCreature.parameters();
         let creature = world.create_entity(neutral, at(20, 6), Controller::Simulation);
-        let mut world = world.start();
+        (world.start(), watcher, striker, other, creature)
+    };
+    let (_, _, striker_of, _, _) = cast(0);
+    for seed in unchanged_seeds(striker_of) {
+        let (mut world, watcher, striker, other, creature) = cast(seed);
         for (awaited, action) in [
             (watcher, Action::Wait),
             (striker, Action::attack(Direction::East)),

@@ -298,6 +298,10 @@ pub struct SensedHealth {
     /// B34: whether it bleeds, a sign and no number.
     pub bleeds: bool,
     pub condition: Condition,
+    /// B45, H9: whether it can strike. What each part carries comes with the
+    /// body, but no combine does, so the client cannot derive it: the
+    /// simulation derives it and the wire carries the sign (R18).
+    pub can_strike: bool,
 }
 
 /// What the character perceives of the body of an entity: its own in
@@ -798,6 +802,7 @@ impl Wire for SensedHealth {
         self.body.write(out);
         self.bleeds.write(out);
         self.condition.write(out);
+        self.can_strike.write(out);
     }
 
     fn read(input: &mut Reader<'_>) -> Result<Self, DecodeError> {
@@ -805,6 +810,7 @@ impl Wire for SensedHealth {
             body: PerceivedBody::read(input)?,
             bleeds: bool::read(input)?,
             condition: Condition::read(input)?,
+            can_strike: bool::read(input)?,
         })
     }
 }

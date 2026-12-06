@@ -78,11 +78,13 @@ fn own_body() -> OwnHealth {
 const SIGNS: [u8; 7] = [1, 1, 1, 0, 0, 0, 0];
 
 /// The bytes of the signs a biped body shows: every part hurt, carrying
-/// live and walk, the body bleeding, the whole body wounded.
+/// live and walk, the body bleeding, the whole body wounded, and it strikes
+/// nothing (B45).
 fn sensed_body_bytes() -> Vec<u8> {
     let mut bytes = body_bytes(|_| SIGNS.to_vec());
     bytes.push(1);
     bytes.push(1);
+    bytes.push(0);
     bytes
 }
 
@@ -98,6 +100,7 @@ fn sensed_body() -> SensedHealth {
         }),
         bleeds: true,
         condition: Condition::Wounded,
+        can_strike: false,
     }
 }
 
@@ -988,16 +991,20 @@ fn a_malformed_health_is_refused() {
             own[..own.len() - 4].to_vec(),
         ),
         (
-            "signs with no condition",
+            "signs with no sign of a strike",
             sensed[..sensed.len() - 1].to_vec(),
         ),
         (
-            "signs with no bleeds and no condition",
+            "signs with no condition and no sign of a strike",
             sensed[..sensed.len() - 2].to_vec(),
         ),
         (
+            "signs with no bleeds, no condition and no sign of a strike",
+            sensed[..sensed.len() - 3].to_vec(),
+        ),
+        (
             "signs with a condition tag of 4",
-            [&sensed[..sensed.len() - 1], &[4]].concat(),
+            [&sensed[..sensed.len() - 2], &[4, 0]].concat(),
         ),
         ("numbers, then a condition", [&own[..], &[1]].concat()),
         ("signs, then numbers", [&sensed[..], &own].concat()),
@@ -1008,16 +1015,18 @@ fn a_malformed_health_is_refused() {
             "{what} decodes"
         );
     }
-    // B34: whether a body bleeds is one sign, the byte before its condition.
-    // One sign has one encoding: no other byte stands for either.
+    // B34, B45: whether a body bleeds and whether it can strike are signs,
+    // the byte before its condition and the byte after it. One sign has one
+    // encoding: no other byte stands for either.
     for byte in 2..=u8::MAX {
-        let mut bleeds = sensed.clone();
-        let last = sensed.len() - 2;
-        bleeds[last] = byte;
-        assert!(
-            ServerMessage::decode(&snapshot_bytes(&[0], &bleeds)).is_err(),
-            "a bleeds byte of {byte} decodes"
-        );
+        for (what, sign) in [("bleeds", sensed.len() - 3), ("strike", sensed.len() - 1)] {
+            let mut signs = sensed.clone();
+            signs[sign] = byte;
+            assert!(
+                ServerMessage::decode(&snapshot_bytes(&[0], &signs)).is_err(),
+                "a {what} byte of {byte} decodes"
+            );
+        }
     }
     // Neither numbers nor signs: no kind follows them, with the bytes of
     // either.

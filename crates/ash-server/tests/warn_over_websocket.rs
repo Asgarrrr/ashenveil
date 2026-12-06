@@ -155,9 +155,18 @@ fn the_reply_holds_the_change_to_warning_then_the_warn_that_names_the_character(
     // C6, C25, C29: at its first turn after the step, the creature turns
     // warning, right before its first warn, at the time of that turn. It
     // then warns the character at each of its turns, 25 apart (C30).
+    // B20, B34: the signs of its own body are no act of it. A wound of the
+    // creature closes while it warns, and the end of a bleeding is the claim
+    // of `bleeding_over_websocket`.
     let of_the_creature: Vec<PerceivedChange> = reply
         .iter()
         .filter(|change| change.entity == NEUTRAL)
+        .filter(|change| {
+            !matches!(
+                change.kind,
+                ChangeKind::Bleeds(_) | ChangeKind::PartState { .. }
+            )
+        })
         .copied()
         .collect();
     let Some(&PerceivedChange { time, .. }) = of_the_creature.first() else {

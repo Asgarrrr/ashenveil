@@ -252,12 +252,22 @@ fn the_striker_lives(seed: u64, creature: EntityId) -> bool {
     landed(Part::Head) < 2 && landed(Part::Torso) < 3
 }
 
+/// B12 to B17: whether the blow of `b` at 50 leaves every cost of the
+/// creature unchanged. The torso of a quadruped carries live and retain
+/// alone: a hit on its jaws doubles what its attack costs, and one on its
+/// head raises every cost by half, so the creature would answer at other
+/// times than the 200 and the 300 the claims below read.
+fn the_creature_is_unchanged(seed: u64, b: EntityId) -> bool {
+    !strikes(seed, b, 0) || lands_on(seed, b, 0, BodyPlan::Quadruped) == Part::Torso
+}
+
 /// The seeds of the two claims that await `ACTS` acts: those where `b`
-/// stands next to the creature at the last of them. Ids do not depend on the
-/// seed, so any world names the creature a predicate reads.
+/// stands next to the creature at the last of them, and where its blow
+/// leaves the costs of the creature unchanged. Ids do not depend on the
+/// seed, so any world names the entities a predicate reads.
 fn seeds_of_the_take<const N: usize>() -> [u64; N] {
-    let (_, creature, ..) = world_with(0, (hostile(), at(13, 6)), (1, at(14, 6)), (2, at(11, 6)));
-    seeds_where(|seed| the_striker_lives(seed, creature))
+    let (_, creature, _, b) = world_with(0, (hostile(), at(13, 6)), (1, at(14, 6)), (2, at(11, 6)));
+    seeds_where(|seed| the_striker_lives(seed, creature) && the_creature_is_unchanged(seed, b))
 }
 
 #[test]

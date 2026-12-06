@@ -19,7 +19,7 @@ use crate::effect::Effect;
 use crate::own_state::OwnState;
 use crate::perception::{ChangeKind, Disposition, PerceivedChange, Perception};
 use crate::regard::Regard;
-use crate::sense::ContactKind;
+use crate::sense::{self, ContactKind};
 use crate::species::Species;
 use crate::world::{Draws, Store};
 
@@ -154,6 +154,7 @@ pub(crate) fn answer_a_threat(
         let action = match intention.answer {
             Answer::Attack => pursued(
                 perception,
+                own_state,
                 draws,
                 offers,
                 intention,
@@ -185,7 +186,8 @@ pub(crate) fn answer_a_threat(
         critical.enter,
     )?;
     let (action, answer) = if moves <= critical.enter {
-        let Some(action) = act_on(perception, draws, offers, target, critical.enter) else {
+        let Some(action) = act_on(perception, own_state, draws, offers, target, critical.enter)
+        else {
             ash_core::invariant!("{viewer:?} chose {target:?} outside its critical zone")
         };
         (action, Answer::Attack)
@@ -281,8 +283,13 @@ fn ignoring_holds(
 /// viewer takes one step to the believed tile while that tile stands in the
 /// zone; on that tile it searches, as the roam chooses. A pursuit never
 /// reads the true position of a target the viewer does not sense.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "B45 adds the own state to the intention, the belief and the distances a pursuit already reads"
+)]
 fn pursued(
     perception: &Perception<'_>,
+    own_state: &OwnState<'_>,
     draws: &mut Draws,
     offers: &[Offer],
     intention: Intention,
@@ -295,7 +302,7 @@ fn pursued(
     // out of the senses can be lost.
     let target = intention.target;
     if perception.perceives(target) {
-        return act_on(perception, draws, offers, target, exit);
+        return act_on(perception, own_state, draws, offers, target, exit);
     }
     if belief.is_older_than(patience, perception.time()) {
         return None;
@@ -484,14 +491,16 @@ fn attack_on(perception: &Perception<'_>, offers: &[Offer], target: EntityId) ->
 }
 
 /// C23, C25: the act of the viewer on `target`, which it senses, while it
-/// stands in the critical zone at `value`: the offered attack on it, or
-/// `step_toward` its tile. `None` when `target` stands outside the zone:
-/// nothing is drawn. A target the viewer can attack is adjacent, one move
-/// away (A3). An intention to attack forms only toward a target at 1 move
-/// or more within the enter value of the critical distance, so `value` is
-/// at least 1 and the attack needs no walk.
+/// stands in the critical zone at `value`: the offered attack on it, the
+/// offered warn at it when it is adjacent and the viewer strikes nothing
+/// (B45), or `step_toward` its tile. `None` when `target` stands outside the
+/// zone: nothing is drawn. A target the viewer can attack is adjacent, one
+/// move away (A3). An intention to attack forms only toward a target at 1
+/// move or more within the enter value of the critical distance, so `value`
+/// is at least 1 and the attack needs no walk.
 fn act_on(
     perception: &Perception<'_>,
+    own_state: &OwnState<'_>,
     draws: &mut Draws,
     offers: &[Offer],
     target: EntityId,
@@ -499,6 +508,20 @@ fn act_on(
 ) -> Option<Action> {
     if let Some(attack) = attack_on(perception, offers, target) {
         return Some(attack);
+    }
+    // B45, C25, C30: a creature that strikes nothing holds no attack. Beside
+    // its target it warns in place of it, and the intention stays a pursuit,
+    // which its give-up time ends (C33). A warn beyond the exit value of its
+    // alert distance is no offer, so the intention ends instead. A viewer
+    // that strikes steps on: its target may stand on the tile its belief
+    // names and nowhere near it (C18).
+    let beside = sense::is_adjacent(
+        perception.map(),
+        perception.position(perception.viewer()),
+        perception.position(target),
+    );
+    if !own_state.strikes() && beside {
+        return warn_at(offers, target);
     }
     step_toward(
         perception,

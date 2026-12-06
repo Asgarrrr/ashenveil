@@ -13,6 +13,7 @@ use ash_core::time::Time;
 use crate::belief::Belief;
 use crate::body::Body;
 use crate::body::blood::Remainder;
+use crate::body::function::{self, Function};
 use crate::body::plan::BodyPlan;
 use crate::body::wound::Wound;
 use crate::controller::Controller;
@@ -229,9 +230,16 @@ impl Store {
         self.entity(entity).parameters.speed
     }
 
-    /// What the sight of `entity` reaches (C14, C17).
+    /// What the sight of `entity` reaches (C14, C17): the reach of its
+    /// species multiplied by its value of see, rounded down (B16). Derived
+    /// from a parameter and a body, never saved (ADR 0001, point 6).
     pub(crate) fn sight(&self, entity: EntityId) -> Sight {
-        self.entity(entity).parameters.sight
+        let entity = self.entity(entity);
+        entity.parameters.sight.multiplied_by(function::value(
+            entity.parameters.body_plan,
+            entity.body,
+            Function::See,
+        ))
     }
 
     /// The species of `entity` (C2).
@@ -252,6 +260,9 @@ impl Store {
             entity.belief,
             entity.last_attack,
             &entity.ignored,
+            // B15, B45: derived from its body, never saved (ADR 0001,
+            // point 6).
+            function::strikes(entity.parameters.body_plan, entity.body),
         )
     }
 

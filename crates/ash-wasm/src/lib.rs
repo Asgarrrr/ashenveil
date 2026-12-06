@@ -232,6 +232,7 @@ fn health_json(health: PerceivedHealth) -> String {
             body,
             bleeds,
             condition,
+            can_strike,
         }) => {
             let parts = body
                 .parts()
@@ -246,7 +247,7 @@ fn health_json(health: PerceivedHealth) -> String {
                 .collect::<Vec<_>>()
                 .join(",");
             format!(
-                r#"{{"kind":"sensed","plan":"{}","parts":[{parts}],"bleeds":{bleeds},"condition":"{}"}}"#,
+                r#"{{"kind":"sensed","plan":"{}","parts":[{parts}],"bleeds":{bleeds},"condition":"{}","can_strike":{can_strike}}}"#,
                 plan_name(body.plan()),
                 condition_name(condition)
             )

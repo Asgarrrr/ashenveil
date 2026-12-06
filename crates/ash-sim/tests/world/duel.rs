@@ -6,7 +6,7 @@ use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::TilePosition;
 use ash_sim::controller::Controller;
 use ash_sim::perception::{OwnHealth, PerceivedHealth};
-use ash_sim::species::Species;
+use ash_sim::species::{Parameters, Species};
 use ash_sim::world::{Setup, World};
 
 use crate::perceived::perceived;
@@ -28,13 +28,24 @@ pub fn duel(
     species: Species,
     target_speed: u64,
 ) -> (World, EntityId, EntityId) {
+    duel_with(
+        seed,
+        attacker_speed,
+        species.parameters().with_speed(Speed::new(target_speed)),
+    )
+}
+
+/// The same duel, its target created from `parameters`: a test that needs a
+/// body plan or a healing time no species pairs with its speed authors them
+/// (C2).
+pub fn duel_with(
+    seed: u64,
+    attacker_speed: u64,
+    parameters: Parameters,
+) -> (World, EntityId, EntityId) {
     let mut setup = Setup::new(seed, Speed::new(attacker_speed));
     let attacker = setup.awaited();
-    let target = setup.create_entity(
-        species.parameters().with_speed(Speed::new(target_speed)),
-        TARGET_TILE,
-        Controller::Player,
-    );
+    let target = setup.create_entity(parameters, TARGET_TILE, Controller::Player);
     (setup.start(), attacker, target)
 }
 

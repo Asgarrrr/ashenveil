@@ -104,6 +104,11 @@ export interface SensedHealth {
   /** B34: whether it bleeds, a sign and no number. */
   bleeds: boolean;
   condition: Condition;
+  /**
+   * B45, H9: whether it can strike. The simulation derives it: the parts
+   * name what they carry, never how they combine, so the page cannot.
+   */
+  can_strike: boolean;
 }
 
 /**

@@ -62,8 +62,9 @@ pub(crate) fn condition(plan: BodyPlan, body: Body) -> Condition {
 }
 
 /// A1: whether the move of `mover` toward `direction` is an attack on the
-/// entity there: `mover` is a character, and it perceives that entity as a
-/// hostile creature. A creature's move never is (A13).
+/// entity there: `mover` is a character, it can strike, and it perceives
+/// that entity as a hostile creature. A creature's move never is (A13). The
+/// move of a character that strikes nothing is a bump (B15).
 pub(crate) fn move_attacks(
     store: &Store,
     perception: &Perception<'_>,
@@ -72,6 +73,7 @@ pub(crate) fn move_attacks(
 ) -> bool {
     let to = perception.position(mover).step(direction);
     store.species(mover) == Species::Character
+        && function::strikes(store.body_plan(mover), store.body(mover))
         && perception
             .occupant(to)
             .and_then(|occupant| perception.disposition(occupant))

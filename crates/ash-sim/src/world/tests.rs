@@ -1064,8 +1064,14 @@ fn numbers(changes: &[PerceivedChange], part: Part) -> (PerceivedChange, (u32, u
 /// `entity` waits once, at its speed, its controller aside: the effects
 /// of the wait alone, applied (H3 to H5).
 fn heal_by_waiting(world: &mut World, entity: EntityId) {
-    // B27: a wait names no part, so no extra base cost reaches it.
-    let cost = Action::Wait.cost(world.store().speed(entity), ActionCost::new(0));
+    // B27: a wait names no part, so no extra base cost reaches it. B17: its
+    // cost reads the body, which think raises.
+    let cost = Action::Wait.cost(
+        world.store().body_plan(entity),
+        world.store().body(entity),
+        world.store().speed(entity),
+        ActionCost::new(0),
+    );
     let effects = healing::waited(world.store(), entity, cost);
     world.apply(Effects {
         in_order: effects,
@@ -1514,13 +1520,14 @@ fn a_wait_that_reaches_the_healing_time_twice_gives_two_points_as_one_change() {
         authored(Species::Character, 1, 20),
         east,
         Controller::Player,
-        struck(BodyPlan::Biped, 20, Part::Head, 1),
+        struck(BodyPlan::Biped, 20, Part::RightArm, 1),
     );
 
-    // B6, B9: the head of a biped holds 4 points, so a hit leaves 1, which
-    // is hurt, and two points bring it back to unhurt.
+    // B6, B9: an arm of a biped holds 4 points, so a hit leaves 1, which is
+    // hurt, and two points bring it back to unhurt. B17: an arm carries no
+    // think, so the wait of this body costs the 50 of a whole one.
     let changes = wait_of(&mut world, character);
-    let (own, points) = numbers(&changes, Part::Head);
+    let (own, points) = numbers(&changes, Part::RightArm);
     assert_eq!(
         changes,
         [
@@ -1534,7 +1541,7 @@ fn a_wait_that_reaches_the_healing_time_twice_gives_two_points_as_one_change() {
                 time: Time::ZERO,
                 entity: character,
                 kind: ChangeKind::PartState {
-                    part: Part::Head,
+                    part: Part::RightArm,
                     state: PartState::Unhurt,
                 },
             },

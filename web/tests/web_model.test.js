@@ -35,8 +35,9 @@
 // `fixtures/death.json`: another world. Entity 0 moved east twice, waited
 // while the hostile creature came next to it, then attacked it to the east
 // twice. The first hit left it wounded (A10), the second killed it (A8).
-// In between, it missed entity 0 (A13). Entity 0 then moved east, onto the
-// tile the creature left.
+// In between, it hit entity 0 on its left leg (A13), which leaves every move
+// of entity 0 at 134 (B14). Entity 0 then moved east, onto the tile the
+// creature left.
 //
 // `fixtures/stranger.json`: the struck entry of the server,
 // `serve_with_struck_character`, another world with no creature. Entity 1,
@@ -170,19 +171,22 @@ const draining = (numbers, blood, bleeding, still) => ({
   still_to_drain: still,
 });
 /**
- * B34, B35: the signs another body shows: the state of each part of `plan`,
- * unhurt unless `states` names it, what each part carries, and `condition`.
+ * B34, B35, B45: the signs another body shows: the state of each part of
+ * `plan`, unhurt unless `states` names it, what each part carries,
+ * `condition`, and whether it strikes anything. The simulation derives that
+ * last sign from the parts and sends it, since no combine comes with them.
  */
-const signs = (plan, condition, states = {}, bleeds = false) => ({
+const signs = (plan, condition, states = {}, bleeds = false, canStrike = true) => ({
   kind: "sensed",
   plan,
   parts: PLANS[plan].map(([part, , carries]) => ({ part, state: states[part] ?? "unhurt", carries })),
   bleeds,
   condition,
+  can_strike: canStrike,
 });
 /** The signs of the body of a creature, which bleeds when `bleeds` (B20). */
-const creature = (condition = "unhurt", states = {}, bleeds = false) =>
-  signs("quadruped", condition, states, bleeds);
+const creature = (condition = "unhurt", states = {}, bleeds = false, canStrike = true) =>
+  signs("quadruped", condition, states, bleeds, canStrike);
 /** The signs of the body of another character. */
 const otherCharacter = (condition = "unhurt", states = {}, bleeds = false) =>
   signs("biped", condition, states, bleeds);
@@ -366,16 +370,17 @@ const ownBytes = (plan, points = () => undefined) => [
   ...u32(0),
 ];
 /**
- * B34: the bytes of the signs of a body: its parts, whether it bleeds, then
- * its condition.
+ * B34, B45: the bytes of the signs of a body: its parts, whether it bleeds,
+ * its condition, then whether it strikes anything.
  */
-const sensedBytes = (plan, condition, states = {}, bleeds = false) => [
+const sensedBytes = (plan, condition, states = {}, bleeds = false, canStrike = true) => [
   ...bodyBytes(plan, ([part, , carries]) => [
     STATE_TAGS[states[part] ?? "unhurt"],
     ...FUNCTIONS.map((held) => (carries.includes(held) ? 1 : 0)),
   ]),
   bleeds ? 1 : 0,
   CONDITION_TAGS[condition],
+  canStrike ? 1 : 0,
 ];
 
 test("a perceived body decodes as the points of each part, or as its signs", () => {
@@ -390,7 +395,9 @@ test("a perceived body decodes as the points of each part, or as its signs", () 
     0,
     ...u32(2),
     ...entity(4, [0, ...ownBytes("biped", (part) => (part === "torso" ? 5 : undefined))]),
-    ...entity(5, [1, ...sensedBytes("quadruped", "badly_wounded", { jaws: "out_of_use" })]),
+    // B45: the jaws of a quadruped carry its strike alone, so this body
+    // bleeds not and strikes nothing.
+    ...entity(5, [1, ...sensedBytes("quadruped", "badly_wounded", { jaws: "out_of_use" }, false, false)]),
     // No corpse.
     ...u32(0),
   );
@@ -398,7 +405,7 @@ test("a perceived body decodes as the points of each part, or as its signs", () 
   assert.ok(message, "the snapshot does not decode");
   assert.deepEqual(
     message.entities.map(({ health }) => health),
-    [hurtAt("torso", 5), creature("badly_wounded", { jaws: "out_of_use" })],
+    [hurtAt("torso", 5), creature("badly_wounded", { jaws: "out_of_use" }, false, false)],
   );
 });
 
@@ -651,12 +658,12 @@ test("a death removes the dead creature, and no other entity, and is logged afte
   assert.deepEqual(positions(before), [
     [0, { x: 3, y: 1, z: 0 }],
     [1, { x: 4, y: 1, z: 0 }],
-    [2, { x: 2, y: 3, z: 0 }],
+    [2, { x: 2, y: 1, z: 0 }],
   ]);
   // A8: the hostile creature, entity 1, left the world.
   assert.deepEqual(positions(after), [
     [0, { x: 3, y: 1, z: 0 }],
-    [2, { x: 2, y: 3, z: 0 }],
+    [2, { x: 2, y: 1, z: 0 }],
   ]);
   // A11: the hit that killed it, then its death, at the same time.
   assert.deepEqual(after.log.slice(-2), [
@@ -705,13 +712,14 @@ test("a later snapshot keeps the log, the death included", () => {
 test("after the death the world goes on without the dead creature", () => {
   const world = replay(death);
 
-  // The character stepped onto the tile the dead creature left (A8).
+  // The character stepped onto the tile the dead creature left (A8). Its
+  // last move cost 134, the move of a body with one leg hurt (B14).
   assert.deepEqual(positions(world), [
     [0, { x: 4, y: 1, z: 0 }],
-    [2, { x: 4, y: 2, z: 0 }],
+    [2, { x: 3, y: 1, z: 0 }],
   ]);
-  assert.equal(world.time, 550);
-  assert.equal(world.costOf(strike("south")), 100, "the neutral creature stands south");
+  assert.equal(world.time, 584);
+  assert.equal(world.costOf(strike("west")), 100, "the neutral creature stands west");
   assert.equal(world.log.filter(({ kind }) => kind === "death").length, 1);
   // R17: the client resumes with the count of the changes it holds, so the
   // log holds every perceived change: a death is one.
@@ -935,8 +943,12 @@ test("the page lists each entity the world holds, with its line, and no dead ent
     "entity 2: unhurt",
   ]);
   // A8: the page drawn after the death lists the hostile creature no more.
-  // Its strike missed: the character keeps a whole body (A6, B38).
-  assert.deepEqual(listed(indexOf(death, isDeath)), [`@: ${WHOLE_PARTS}`, "entity 2: unhurt"]);
+  // A13, B8: its strike hit the left leg of the character, which that line
+  // shows at 1 of 4.
+  assert.deepEqual(listed(indexOf(death, isDeath)), [
+    `@: ${WHOLE_PARTS.replace("left leg 4/4", "left leg 1/4")}`,
+    "entity 2: unhurt",
+  ]);
 });
 
 test("the page logs a change of condition above the bleeding, above the state of the part, above their hit", () => {
@@ -1217,8 +1229,16 @@ test("after the death of its character, the model shows the stranger, controls i
   // D6: the model adds the stranger at its arrival, an unhurt character,
   // over the corpse of the dead one. An arrival carries no body: the
   // snapshot that follows it gives the stranger its parts (D11, B38).
-  // B20: a body that arrives shows no bleeding.
-  const arriving = { kind: "sensed", plan: "biped", parts: [], bleeds: false, condition: "unhurt" };
+  // B20, B45: a body that arrives shows no bleeding, and a whole one
+  // strikes.
+  const arriving = {
+    kind: "sensed",
+    plan: "biped",
+    parts: [],
+    bleeds: false,
+    condition: "unhurt",
+    can_strike: true,
+  };
   assert.deepEqual(
     [...world.entities.values()],
     [perceivedEntity(1, 2, 1, null, otherCharacter()), perceivedEntity(2, 1, 1, null, arriving)],

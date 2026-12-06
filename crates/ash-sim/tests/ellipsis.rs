@@ -20,6 +20,7 @@ use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::{Direction, TilePosition};
 use ash_core::time::{ActionCost, Time};
 use ash_sim::action::Action;
+use ash_sim::body::Body;
 use ash_sim::body::plan::{BodyPlan, Part};
 use ash_sim::combat::Condition;
 use ash_sim::controller::Controller;
@@ -71,6 +72,9 @@ const ELLIPSIS: u64 = 10_000;
 
 /// B27: the extra base cost of an action that names no part.
 const NO_EXTRA: ActionCost = ActionCost::new(0);
+
+/// B6: the plan of both creatures, whose costs this target prices.
+const QUADRUPED: BodyPlan = BodyPlan::Quadruped;
 
 /// Turns after which a play that has not ended fails.
 const MOST_TURNS: usize = 2_000;
@@ -217,7 +221,9 @@ fn the_hit(world: &World, character: EntityId, hostile: EntityId) -> usize {
 /// R6: the cost of the act of a creature at `speed` that had `outcome`. The
 /// direction of a move or an attack changes no cost (R5, A5). B27: a
 /// creature names no part before S6 of spec 0008, so no extra base cost
-/// reaches its attacks.
+/// reaches its attacks. B14, B17: the seed pins every hit of this run on a
+/// torso, which carries neither think nor walk, so no factor of the body of
+/// either creature moves its costs and a whole body prices them.
 fn cost_of(outcome: Outcome, speed: Speed) -> u64 {
     let action = match outcome {
         Outcome::Waited => Action::Wait,
@@ -226,7 +232,9 @@ fn cost_of(outcome: Outcome, speed: Speed) -> u64 {
         Outcome::Hit { .. } | Outcome::Missed(_) => Action::attack(Direction::North),
         Outcome::Warned(target) => Action::Warn(target),
     };
-    action.cost(speed, NO_EXTRA).units()
+    action
+        .cost(QUADRUPED, Body::whole(QUADRUPED, 0), speed, NO_EXTRA)
+        .units()
 }
 
 /// `skeleton_death_on` the first seed of `skeleton_seed`.
@@ -326,7 +334,9 @@ fn in_the_skeleton_world_the_controller_perceives_the_hit_the_death_then_the_arr
     let speeds = [(hostile, Speed::new(1)), (neutral, Speed::new(2))];
     for (entity, speed) in speeds {
         let (first, _, longest) = span(entity);
-        let most = Action::Move(Direction::North).cost(speed, NO_EXTRA).units();
+        let most = Action::Move(Direction::North)
+            .cost(QUADRUPED, Body::whole(QUADRUPED, 0), speed, NO_EXTRA)
+            .units();
         assert!(
             first.is_some_and(|first| first <= died + most)
                 && longest.is_some_and(|longest| longest <= most),
@@ -485,17 +495,19 @@ fn duel_with<T>(extras: impl Fn(&mut Setup) -> T) -> (Duel, T) {
         (world.start(), victim, striker, extra)
     };
     let (_, _, striker, _) = cast(0);
-    // B25: the location of each of the striker's first five hits is pinned.
-    // Three kill the victim, a biped, on its torso. The two next kill the
-    // first creature that `a_stranger_recognizes_no_corpse_of_a_death_during_the_ellipsis`
-    // hunts, a quadruped, on its torso: a provoked creature strikes back
+    // B25: the location of each of the striker's first seven hits is pinned.
+    // Three kill the victim, a biped, on its torso. The four next kill the
+    // two creatures that `a_stranger_recognizes_no_corpse_of_a_death_during_the_ellipsis`
+    // hunts, two hits per quadruped torso: a provoked creature strikes back
     // (C31), so a hunt whose locations the draws leave open could kill the
-    // striker instead. The other tests of the duel reach no sixth hit.
+    // striker instead. B15: its wounds would then raise what each of its
+    // attacks costs, and it would lose a trade it wins whole. The other tests
+    // of the duel reach no fourth hit.
     let (mut world, victim, striker, extra) = cast(seed_where(|seed| {
         (0..HITS).all(|index| {
             strikes(seed, striker, index)
                 && lands_on(seed, striker, index, BodyPlan::Biped) == Part::Torso
-        }) && (HITS..HITS + 2)
+        }) && (HITS..HITS + 4)
             .all(|index| lands_on(seed, striker, index, BodyPlan::Quadruped) == Part::Torso)
     }));
     play(

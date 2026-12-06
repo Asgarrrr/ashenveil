@@ -20,9 +20,11 @@ pub fn to_wire(health: SimHealth) -> WireHealth {
     }
 }
 
-/// B34, B35: the signs another body shows, part by part of its plan.
+/// B34, B35, B45: the signs another body shows, part by part of its plan,
+/// and whether it can strike.
 fn sensed_to_wire(sensed: SimSensedHealth) -> WireSensedHealth {
     WireSensedHealth {
+        can_strike: sensed.can_strike,
         body: PerceivedBody::of_plan(change::plan_to_wire(sensed.body.plan()), |part| {
             let signs = sensed
                 .body

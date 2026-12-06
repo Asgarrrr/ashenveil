@@ -150,6 +150,7 @@ export class PerceivedWorld {
         parts: [],
         bleeds: false,
         condition: "unhurt",
+        can_strike: true,
       };
       this.entities.set(entity, { entity, position, disposition: null, health });
       return;

@@ -97,7 +97,14 @@ const ownHealth = (own) => [
 const health = (perceived) =>
   perceived.kind === "own"
     ? [0, ...ownHealth(perceived)]
-    : [1, ...body(perceived, signs), perceived.bleeds ? 1 : 0, tag(CONDITIONS, perceived.condition)];
+    : [
+        1,
+        ...body(perceived, signs),
+        perceived.bleeds ? 1 : 0,
+        tag(CONDITIONS, perceived.condition),
+        // B45: whether it can strike, derived by the simulation (R18).
+        perceived.can_strike ? 1 : 0,
+      ];
 /** B26: an aimed attack carries the part it names after its direction. */
 const action = ({ kind, direction, aim }) => {
   if (kind === "wait") {
@@ -229,13 +236,14 @@ const bleedingBody = (blood, bleeding, still) => ({
   bleeding,
   still_to_drain: still,
 });
-/** B34, B35: the signs a whole body shows, as another character perceives it. */
+/** B34, B35, B45: the signs a whole body shows, as another character perceives it. */
 const unhurtBody = () => ({
   kind: "sensed",
   plan: "biped",
   parts: BIPED.map(([part, , carries]) => ({ part, state: "unhurt", carries })),
   bleeds: false,
   condition: "unhurt",
+  can_strike: true,
 });
 /** A character on (`x`, `y`) whose torso holds `current` points, as it perceives itself. */
 const character = (entity, x, y, current, torsoMax = TORSO) => ({
@@ -747,6 +755,22 @@ const stepped = (time, entity, direction) =>
 const turned = (time, entity, disposition) => perceived({ kind: "disposition", time, entity, disposition });
 /** A creature on (`x`, `y`), unhurt, as the character perceives it. */
 const creature = (entity, x, y, disposition) => ({ ...unhurt(entity, x, y), disposition });
+/**
+ * B45, B34: `perceived` with every part that carries strike out of use, and
+ * the sign the simulation derives from them: that body strikes nothing. The
+ * page reads the sign, never the parts, since no combine comes with them.
+ */
+const strikingNothing = (perceived) => ({
+  ...perceived,
+  health: {
+    ...perceived.health,
+    parts: perceived.health.parts.map((held) =>
+      held.carries.includes("strike") ? { ...held, state: "out_of_use" } : held,
+    ),
+    condition: "wounded",
+    can_strike: false,
+  },
+});
 const attack = (direction) => ({ action: { kind: "attack", direction, aim: null }, cost: 100 });
 /** B26, B27: the aimed attack at `part` toward `direction`, which costs more. */
 const aimedAttack = (direction, part) => ({
@@ -896,6 +920,22 @@ test("a rest is open with a hostile creature across a wall corner", async () => 
 
   assert.equal(page.status, RESTING);
   assert.deepEqual(page.socket.sent, [hello(0), waitOf(RESTER)]);
+});
+
+test("a rest is open beside a hostile creature that cannot strike", async () => {
+  // B45, H9: creature 6, hostile, east, with both arms out of use. It
+  // cannot attack, so it closes no rest, though an attack on it is offered.
+  // Creature 4, hostile and whole, stands two tiles off on (4, 1).
+  const offers = [WAIT, attack("east")];
+  const page = await openPage(
+    restGreeting([creature(4, 4, 1, "hostile"), strikingNothing(creature(6, 3, 2, "hostile"))], offers),
+  );
+  assert.deepEqual(page.actions, ["wait: 50", "attack east: 100", "rest: 600 to a whole body"]);
+  page.press("KeyR");
+  page.socket.receive(waited(0, RESTER), restTurn(1, offers));
+
+  assert.equal(page.status, RESTING);
+  assert.deepEqual(page.socket.sent, [hello(0), waitOf(RESTER), waitOf(RESTER)]);
 });
 
 const warned = (time, entity, target) =>

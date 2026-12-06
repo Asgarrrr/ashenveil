@@ -38,6 +38,8 @@ mod outcomes;
 mod seed;
 #[path = "perception/standing.rs"]
 mod standing;
+#[path = "draw/strike.rs"]
+mod strike;
 #[path = "world/tile.rs"]
 mod tile;
 
@@ -48,6 +50,7 @@ use is_attack::is_attack;
 use outcomes::outcomes_of;
 use seed::seed_where;
 use standing::standing;
+use strike::strikes;
 use tile::at;
 
 /// Any seed: the claims of the tests that use it hold on every seed.
@@ -340,25 +343,30 @@ fn a_move_into_the_hostile_creature_is_the_attack_on_it() {
         );
         let mut attacked = moved.clone();
         // R9, R14: the move is offered, at the cost of the attack it is
-        // (A5).
-        let cost = offered_cost(&moved, Action::attack(into_creature));
-        assert_eq!(cost, Some(ActionCost::new(100)));
-        assert_eq!(offered_cost(&moved, Action::Move(into_creature)), cost);
+        // (A5). The blow of the creature may have wounded the character,
+        // which raises what its attack costs (B12, B15, B17), so the cost of
+        // this turn is the one the offer names.
+        let cost = offered_cost(&moved, Action::attack(into_creature))
+            .expect("the attack on the creature east is offered");
+        assert_eq!(
+            offered_cost(&moved, Action::Move(into_creature)),
+            Some(cost)
+        );
 
         let seen = moved.perceived_changes().len();
         assert_eq!(moved.submit(Action::Move(into_creature)), Ok(()));
         assert_eq!(attacked.submit(Action::attack(into_creature)), Ok(()));
 
         // A1: a hit or a miss of the creature, perceived at once (R7). The
-        // mover stays in place and pays the attack: its next turn comes at
-        // 150, after the creature's turn at 100.
+        // mover stays in place and pays the attack: its next turn comes one
+        // cost later, after the creature's turn at 100.
         let (time, actor, outcome) = act_at(&moved, seen);
         assert_eq!((time, actor), (Time::new(50), cast.character));
         assert!(attacks(outcome, cast.hostile), "seed {seed}: {outcome:?}");
         assert_eq!(moved.position(cast.character), at(1, 1));
         assert_eq!(
             (moved.awaited(), moved.clock()),
-            (cast.character, Time::new(150)),
+            (cast.character, Time::new(50 + cost.units())),
             "seed {seed}"
         );
         // The command log keeps what the controller submitted.
@@ -412,14 +420,22 @@ fn a_diagonal_move_into_the_hostile_creature_is_the_attack_on_it() {
 
 #[test]
 fn a_move_into_the_hostile_creature_costs_the_attack_divided_by_speed() {
-    let mut world = Setup::new(SEED, Speed::new(2));
-    let character = world.awaited();
-    let hostile = world.create_entity(
-        Species::BeingHostileByNature.parameters(),
-        at(2, 1),
-        Controller::Simulation,
-    );
-    let mut world = world.start();
+    let duel_of = |seed| {
+        let mut world = Setup::new(seed, Speed::new(2));
+        let character = world.awaited();
+        let hostile = world.create_entity(
+            Species::BeingHostileByNature.parameters(),
+            at(2, 1),
+            Controller::Simulation,
+        );
+        (world.start(), character, hostile)
+    };
+    // B15, B17: a wound of the character would raise what its attack costs,
+    // so this claim on the 100 of A5 reads a run whose creature misses at
+    // its first turn. Ids do not depend on the seed.
+    let (_, _, hostile_of) = duel_of(0);
+    let seed = seed_where(|seed| !strikes(seed, hostile_of, 0));
+    let (mut world, character, hostile) = duel_of(seed);
     after_the_first_turn_of(&mut world, hostile);
     let (seen, clock) = (world.perceived_changes().len(), world.clock());
 
