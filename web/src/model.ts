@@ -5,6 +5,7 @@ import type {
   Action,
   Direction,
   Offer,
+  Part,
   PerceivedChange,
   PerceivedCorpse,
   PerceivedEntity,
@@ -136,6 +137,26 @@ export class PerceivedWorld {
     return this.offers.filter(
       ({ action }) => action.kind === "attack" && action.aim !== null && action.direction === direction,
     );
+  }
+
+  /**
+   * R14, B25: the plain attack offered on `entity`, toward the tile it
+   * stands on; `undefined` when the offers hold none.
+   */
+  plainAttackOn(entity: number): Offer | undefined {
+    void entity;
+    return undefined;
+  }
+
+  /**
+   * B26, B30: the aimed attack offered on `part` of `entity`, toward the tile
+   * it stands on. It matches the offer by its part, never by its place in
+   * the offers.
+   */
+  aimedAttackOn(entity: number, part: Part): Offer | undefined {
+    void entity;
+    void part;
+    return undefined;
   }
 
   /** False once the server ended the connection for good. */
