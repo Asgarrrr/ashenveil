@@ -1,6 +1,80 @@
+use core::ops::Range;
+
 use alloc::vec::Vec;
 
+use ash_core::draw::{self, Purpose};
+use ash_core::entity::EntityId;
+
 use super::*;
+use crate::body::Body;
+
+/// Any seed and any subject: the aims of these tests read their draws.
+const SEED: u64 = 7;
+const SUBJECT: EntityId = EntityId::new(3);
+
+/// B19: the blood of a biped, which no aim reads.
+const BLOOD: u32 = 20;
+
+/// The aim of `aim` in `body`, a biped, and the indices it consumed for the
+/// purpose aim.
+fn aimed_in(body: Body, aim: Function) -> (Option<Part>, Range<u64>) {
+    let plan = BodyPlan::Biped;
+    let mut draws = Draws::of_unit_test(SEED, SUBJECT);
+    let named = plan.aimed(aim, |part| body.state(plan, part), &mut draws);
+    let consumed = draws
+        .consumed()
+        .find(|&(purpose, _)| purpose == Purpose::Aim)
+        .map(|(_, consumed)| consumed);
+    (named, consumed.expect("every purpose has a range"))
+}
+
+/// B6, B8: a biped whose head took two hits: 4 points less 3 twice, so out
+/// of use.
+fn without_a_head() -> Body {
+    Body::whole(BodyPlan::Biped, BLOOD)
+        .hit(BodyPlan::Biped, Part::Head)
+        .hit(BodyPlan::Biped, Part::Head)
+}
+
+/// B43, spec 0005, readings: the head alone carries think on a biped, so an
+/// aim at think names it, and a pick among one consumes no index. No world
+/// reaches this through live, whose two carriers always both qualify.
+#[test]
+fn an_aim_that_one_part_qualifies_for_names_it_and_draws_nothing() {
+    let whole = Body::whole(BodyPlan::Biped, BLOOD);
+
+    assert_eq!(aimed_in(whole, Function::Think), (Some(Part::Head), 0..0));
+}
+
+/// B43, B46: the head and the torso carry live on a biped. Whole, both
+/// qualify, and one draw for the purpose aim picks between them in plan
+/// order.
+#[test]
+fn an_aim_that_two_parts_qualify_for_draws_once_and_picks_in_plan_order() {
+    let whole = Body::whole(BodyPlan::Biped, BLOOD);
+    let two = NonZeroU64::new(2).expect("2 is not zero");
+    let picked = draw::below(draw::draw(SEED, Purpose::Aim, SUBJECT, 0), two);
+    let expected = [Part::Head, Part::Torso][usize::try_from(picked).expect("below 2")];
+
+    assert_eq!(aimed_in(whole, Function::Live), (Some(expected), 0..1));
+}
+
+/// B43: an aim never names a part out of use. With the head out of use the
+/// torso alone carries live, so it is named with no draw.
+#[test]
+fn an_aim_never_names_a_part_out_of_use() {
+    assert_eq!(
+        aimed_in(without_a_head(), Function::Live),
+        (Some(Part::Torso), 0..0)
+    );
+}
+
+/// B43: with no part that carries the aim and is in use, the aim names
+/// nothing and draws nothing: the creature attacks plainly.
+#[test]
+fn an_aim_with_no_part_that_qualifies_names_none_and_draws_nothing() {
+    assert_eq!(aimed_in(without_a_head(), Function::Think), (None, 0..0));
+}
 
 /// B6, B25: the weights of each plan add up to 20, the range of a hit
 /// location draw.

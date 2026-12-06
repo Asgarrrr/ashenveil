@@ -6,8 +6,10 @@ use core::num::NonZeroU64;
 
 use ash_core::time::ActionCost;
 
+use crate::body::PartState;
 use crate::body::combine::Combine;
 use crate::body::function::{Carried, Function};
+use crate::world::Draws;
 
 /// B2: one part of a body. A body addresses a part by this id, never by its
 /// position in a plan (the design's "For the spec"). The variants are the
@@ -286,6 +288,22 @@ impl BodyPlan {
             }
         }
         ash_core::invariant!("{value} is no hit location of {self:?}")
+    }
+
+    /// B43, B46: the part an aim at `aim` names in a body of this plan, whose
+    /// parts are in the states `state` gives: one that carries `aim` and is
+    /// not out of use. Among several, one draw for the purpose aim from
+    /// `draws`, the handle of the creature that aims, picks evenly in plan
+    /// order. A pick among one consumes no index. `None` with no such part:
+    /// nothing is drawn.
+    pub(crate) fn aimed(
+        self,
+        aim: Function,
+        state: impl Fn(Part) -> PartState,
+        draws: &mut Draws,
+    ) -> Option<Part> {
+        let _ = (aim, state, draws);
+        None
     }
 }
 

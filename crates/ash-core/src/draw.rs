@@ -22,16 +22,20 @@ pub enum Purpose {
     /// Which part a plain hit lands on (B25). Its subject is the attacker
     /// (B46).
     HitLocation,
+    /// Which of several parts a creature with an aim names (B43). Its
+    /// subject is the creature that aims (B46).
+    Aim,
 }
 
 impl Purpose {
     /// Every purpose. A handle keeps one count for each.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Attack,
         Self::Roam,
         Self::Target,
         Self::Step,
         Self::HitLocation,
+        Self::Aim,
     ];
 
     /// Its explicit code, never renumbered (ADR 0006, clause 2).
@@ -42,6 +46,7 @@ impl Purpose {
             Self::Target => 3,
             Self::Step => 4,
             Self::HitLocation => 5,
+            Self::Aim => 6,
         }
     }
 }

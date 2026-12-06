@@ -321,7 +321,8 @@ fn over_the_long_run_each_count_is_the_number_of_draws_of_its_purpose() {
             0,
             0,
             0,
-            acts_where(character, is_a_hit)
+            acts_where(character, is_a_hit),
+            0
         ]
     );
     for creature in creatures {
@@ -334,7 +335,8 @@ fn over_the_long_run_each_count_is_the_number_of_draws_of_its_purpose() {
                 roams,
                 0,
                 0,
-                acts_where(creature, is_a_hit)
+                acts_where(creature, is_a_hit),
+                0
             ],
             "{creature:?}"
         );

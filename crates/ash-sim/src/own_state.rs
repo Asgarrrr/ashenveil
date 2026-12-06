@@ -5,6 +5,7 @@ use ash_core::entity::EntityId;
 use ash_core::time::Time;
 
 use crate::belief::Belief;
+use crate::body::function::Function;
 use crate::drive::Drive;
 use crate::intention::{Distance, Intention};
 use crate::regard::{self, MemoryOfAHarm, Regard};
@@ -55,6 +56,12 @@ impl<'e> OwnState<'e> {
     /// it is what the entity knows of itself (B33, ADR 0007, clause 1).
     pub(crate) fn strikes(&self) -> bool {
         self.strikes
+    }
+
+    /// B43, C39: the aim of its species, which no rule and no choice writes.
+    /// A creature reads it (the design's Decisions).
+    pub(crate) fn aim(&self) -> Option<Function> {
+        self.parameters.aim
     }
 
     /// C21: the drives of the entity, the highest-ranked first.

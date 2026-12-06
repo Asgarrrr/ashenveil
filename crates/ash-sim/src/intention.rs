@@ -469,14 +469,50 @@ fn moves_to(reached: &[(TilePosition, u32)], tile: TilePosition) -> Option<u32> 
         .map(|&(_, moves)| moves)
 }
 
-/// The offered plain attack on `target`, when there is one (A3). A creature
-/// names no part before S6 of spec 0008 (B43).
-fn attack_on(perception: &Perception<'_>, offers: &[Offer], target: EntityId) -> Option<Action> {
+/// A3, B43: the offered attack on `target`, when the viewer is offered one.
+/// A viewer with an aim names a part of `target` that carries it and is not
+/// out of use, as `BodyPlan::aimed` picks it from what the viewer perceives
+/// of that body (B34). It attacks plainly with no aim, with no such part, or
+/// with no offer of an aimed attack: a viewer with no see holds none (B31).
+fn attack_on(
+    perception: &Perception<'_>,
+    own_state: &OwnState<'_>,
+    draws: &mut Draws,
+    offers: &[Offer],
+    target: EntityId,
+) -> Option<Action> {
     let from = perception.position(perception.viewer());
-    offers.iter().map(|offer| offer.action).find(|&action| {
+    let plain = offers.iter().map(|offer| offer.action).find(|&action| {
         matches!(action, Action::Attack { direction, aim: None }
             if perception.occupant(from.step(direction)) == Some(target))
-    })
+    })?;
+    let Action::Attack { direction, .. } = plain else {
+        ash_core::invariant!("{plain:?} is no attack")
+    };
+    let aimable = |action: Action| matches!(action, Action::Attack { direction: toward, aim: Some(_) } if toward == direction);
+    let Some(aim) = own_state.aim() else {
+        return Some(plain);
+    };
+    if !offers.iter().any(|offer| aimable(offer.action)) {
+        return Some(plain);
+    }
+    let signs = perception.sensed_health(target).body;
+    let plan = signs.plan();
+    let state = |part| match signs.part(part) {
+        Some(signs) => signs.state,
+        None => ash_core::invariant!("{plan:?} holds no {part:?}"),
+    };
+    let Some(part) = plan.aimed(aim, state, draws) else {
+        return Some(plain);
+    };
+    let aimed = Action::Attack {
+        direction,
+        aim: Some(part),
+    };
+    if !offers.iter().any(|offer| offer.action == aimed) {
+        ash_core::invariant!("{aimed:?} names a part of {target:?} that is not offered")
+    }
+    Some(aimed)
 }
 
 /// C23, C25: the act of the viewer on `target`, which it senses, while it
@@ -495,7 +531,7 @@ fn act_on(
     target: EntityId,
     value: u32,
 ) -> Option<Action> {
-    if let Some(attack) = attack_on(perception, offers, target) {
+    if let Some(attack) = attack_on(perception, own_state, draws, offers, target) {
         return Some(attack);
     }
     // B45, C25, C30: a creature that strikes nothing holds no attack. Beside
