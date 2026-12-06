@@ -291,7 +291,7 @@ pub(crate) fn event(store: &Store, entity: EntityId) -> Vec<Effect> {
         // and its last blood point and its own death are the last changes a
         // character perceives.
         effects.extend(combat::perceived_numbers(store, entity, at, body, drain));
-        effects.extend(death::effects(store, entity, at));
+        effects.extend(death::effects(store, entity, at, death::Cause::Blood));
         return effects;
     }
     effects.push(rescheduled(plan, entity, body, &left, remainder));

@@ -234,6 +234,7 @@ fn two_stores_that_differ_by_one_field_differ() {
                     entity,
                     position: CHARACTER_START,
                     died: death::Died::Character,
+                    cause: death::Cause::Hit,
                 },
             ));
         }),
@@ -591,6 +592,46 @@ fn a_neutral_creature_that_the_hit_kills_changes_no_disposition() {
     let embodied: Vec<EntityId> = world.store().entities().collect();
     assert_eq!(embodied, [attacker]);
     assert_eq!(world.awaited(), attacker);
+}
+
+/// D1, B22: a death carries its cause. A hit that leaves the value of live
+/// nothing gives the hit; blood that reaches zero gives blood. Each arm
+/// kills one neutral creature the other way, so the two causes cannot be
+/// swapped.
+#[test]
+fn a_death_by_a_hit_carries_the_hit_and_a_death_by_blood_carries_blood() {
+    let plan = BodyPlan::Quadruped;
+    let causes = |blood, hits| {
+        let mut world = World::new(0, Speed::new(1));
+        let attacker = world.awaited();
+        reseed(&mut world, |seed| {
+            first_strike_hits(seed, attacker) && lands_on(seed, attacker, 0, plan) == Part::Head
+        });
+        create(
+            &mut world,
+            Species::NeutralCreature.parameters(),
+            TilePosition { x: 2, y: 1, z: 0 },
+            Controller::Simulation,
+            struck(plan, blood, Part::Head, hits),
+        );
+
+        assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
+
+        world
+            .store()
+            .corpses()
+            .iter()
+            .map(|corpse| corpse.cause)
+            .collect::<Vec<death::Cause>>()
+    };
+
+    // B6, B13: the head of a quadruped holds 4 points, so a hit on a head
+    // already at 1 takes it out of use and live becomes nothing.
+    assert_eq!(causes(16, 1), [death::Cause::Hit]);
+    // B20 to B22: a whole quadruped lives through the hit, and the wound it
+    // opened drains its last blood point at 100, before the turns of that
+    // time.
+    assert_eq!(causes(1, 0), [death::Cause::Blood]);
 }
 
 /// F4: `apply` writes the body a damage carries, as carried, and decides
@@ -1690,7 +1731,7 @@ fn the_changes_after_a_count_read_none_of_the_earlier_changes() {
     wait_until(&mut world, arrived_and_awaited);
     let stranger = world.awaited();
     world.apply(Effects {
-        in_order: death::effects(world.store(), stranger, world.clock()),
+        in_order: death::effects(world.store(), stranger, world.clock(), death::Cause::Hit),
         draws: None,
     });
 

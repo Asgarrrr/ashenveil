@@ -180,7 +180,7 @@ fn hit(store: &Store, target: EntityId, part: Part) -> Vec<Effect> {
         remainder,
     }];
     if function::value(plan, body, Function::Live).is_nothing() {
-        effects.extend(death::effects(store, target, at));
+        effects.extend(death::effects(store, target, at, death::Cause::Hit));
         return effects;
     }
     let wound = Wound::opened(part, at);
