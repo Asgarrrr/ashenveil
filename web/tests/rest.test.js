@@ -46,7 +46,18 @@ function tag(names, name) {
   return found;
 }
 const MESSAGES = ["snapshot", "awaited", "perceived", "refused", "quarantined", "controller_taken"];
-const CHANGES = ["act", "death", "condition", "disposition", "arrival", "health", "part_state", "bleeds", "strikes"];
+const CHANGES = [
+  "act",
+  "death",
+  "condition",
+  "disposition",
+  "arrival",
+  "health",
+  "part_state",
+  "bleeds",
+  "strikes",
+  "blood_mark",
+];
 const OUTCOMES = ["stepped", "waited", "bumped", "hit", "missed", "warned"];
 /** B26: the aimed attack holds its own tag, after the plain one. */
 const ACTIONS = ["wait", "move", "attack", "aimed_attack"];
@@ -138,6 +149,7 @@ const changeBody = {
   part_state: (change) => [tag(PARTS, change.part), tag(PART_STATES, change.state)],
   bleeds: (change) => [change.bleeds ? 1 : 0],
   strikes: (change) => [change.strikes ? 1 : 0],
+  blood_mark: (change) => position(change.position),
 };
 const messageBody = {
   snapshot: (message) => [
@@ -159,6 +171,7 @@ const messageBody = {
         ...(corpse.entity === null ? [0] : [1, ...u32(corpse.entity)]),
       ]),
     ),
+    ...list(message.blood_marks.map(position)),
   ],
   awaited: (message) => [
     ...u64(message.time),
@@ -267,6 +280,7 @@ const snapshot = (time, entities) => ({
   terrain: Array(25).fill("floor"),
   entities,
   corpses: [],
+  blood_marks: [],
 });
 
 const WAIT = { action: { kind: "wait" }, cost: 50 };

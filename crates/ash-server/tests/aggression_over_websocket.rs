@@ -259,6 +259,11 @@ impl Session {
                     entity: corpse.entity,
                 })
                 .collect(),
+            blood_marks: snapshot
+                .blood_marks
+                .into_iter()
+                .map(|mark| mark.position)
+                .collect(),
         })
     }
 

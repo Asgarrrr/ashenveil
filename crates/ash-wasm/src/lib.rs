@@ -193,8 +193,14 @@ fn snapshot_json(snapshot: &Snapshot) -> String {
             )
         },
     );
+    let blood_marks = list(&snapshot.blood_marks, |position| {
+        format!(
+            r#"{{"x":{},"y":{},"z":{}}}"#,
+            position.x, position.y, position.z
+        )
+    });
     format!(
-        r#"{{"kind":"snapshot","time":{},"width":{},"terrain":[{terrain}],"entities":[{entities}],"corpses":[{corpses}]}}"#,
+        r#"{{"kind":"snapshot","time":{},"width":{},"terrain":[{terrain}],"entities":[{entities}],"corpses":[{corpses}],"blood_marks":[{blood_marks}]}}"#,
         snapshot.time.units(),
         snapshot.width
     )
@@ -368,6 +374,13 @@ fn change_json(change: PerceivedChange) -> String {
         ),
         ChangeKind::Bleeds(bleeds) => ("bleeds", format!(r#","bleeds":{bleeds}"#)),
         ChangeKind::Strikes(strikes) => ("strikes", format!(r#","strikes":{strikes}"#)),
+        ChangeKind::BloodMark(position) => (
+            "blood_mark",
+            format!(
+                r#","position":{{"x":{},"y":{},"z":{}}}"#,
+                position.x, position.y, position.z
+            ),
+        ),
     };
     format!(
         r#"{{"kind":"{kind}","time":{},"entity":{}{field}}}"#,

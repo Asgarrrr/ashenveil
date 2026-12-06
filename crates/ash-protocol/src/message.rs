@@ -366,6 +366,9 @@ pub enum ChangeKind {
     /// carrier of strike (B15, B45): the sign `SensedHealth::can_strike`
     /// shows, sent when it changes.
     Strikes(bool),
+    /// The step of the entity, which bleeds, left a blood mark on this tile,
+    /// the tile it left: the change right after that step (B24).
+    BloodMark(TilePosition),
 }
 
 /// What an action did (A11), naming its target where it has one. Never the
@@ -417,6 +420,9 @@ pub struct Snapshot {
     pub entities: Vec<PerceivedEntity>,
     /// In the order of the deaths.
     pub corpses: Vec<PerceivedCorpse>,
+    /// The tile of each blood mark, row by row from the north, each row from
+    /// the west (B24).
+    pub blood_marks: Vec<TilePosition>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -916,6 +922,7 @@ impl Wire for PerceivedChange {
             ChangeKind::PartState { .. } => 6,
             ChangeKind::Bleeds(_) => 7,
             ChangeKind::Strikes(_) => 8,
+            ChangeKind::BloodMark(_) => 9,
         };
         tag.write(out);
         self.time.write(out);
@@ -934,6 +941,7 @@ impl Wire for PerceivedChange {
             }
             ChangeKind::Bleeds(bleeds) => bleeds.write(out),
             ChangeKind::Strikes(strikes) => strikes.write(out),
+            ChangeKind::BloodMark(position) => position.write(out),
         }
     }
 
@@ -970,6 +978,7 @@ impl Wire for PerceivedChange {
             },
             7 => ChangeKind::Bleeds(bool::read(input)?),
             8 => ChangeKind::Strikes(bool::read(input)?),
+            9 => ChangeKind::BloodMark(TilePosition::read(input)?),
             _ => return Err(DecodeError),
         };
         Ok(Self { time, entity, kind })
@@ -1029,6 +1038,7 @@ impl Wire for Snapshot {
         self.terrain.write(out);
         self.entities.write(out);
         self.corpses.write(out);
+        self.blood_marks.write(out);
     }
 
     fn read(input: &mut Reader<'_>) -> Result<Self, DecodeError> {
@@ -1038,6 +1048,7 @@ impl Wire for Snapshot {
             terrain: Vec::read(input)?,
             entities: Vec::read(input)?,
             corpses: Vec::read(input)?,
+            blood_marks: Vec::read(input)?,
         };
         let width = usize::try_from(snapshot.width).map_err(|_| DecodeError)?;
         // A zero width has no remainder: it is refused with the ragged rows.

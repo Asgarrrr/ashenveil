@@ -151,19 +151,41 @@ fn the_snapshot_json_names_each_condition() {
     assert_eq!(named, names.map(|(name, _)| name));
 }
 
-/// The JSON of a snapshot whose entities each show the signs of a whole
-/// quadruped body, with the condition and the strike of `signs` (B34, B35,
-/// B45).
-fn sensed_snapshot_json(signs: impl Iterator<Item = (Condition, bool)>) -> String {
+/// B24: the web draws each blood mark of a snapshot on its tile, x, y then
+/// z, and replaces its marks from it.
+#[test]
+fn the_snapshot_json_names_the_tile_of_each_blood_mark() {
+    let snapshot = Snapshot {
+        blood_marks: vec![TilePosition { x: 3, y: 2, z: 1 }],
+        ..empty_snapshot()
+    };
+
+    let json = decode_server_message(&ServerMessage::Snapshot(snapshot).encode())
+        .expect("the snapshot decodes");
+    assert!(
+        json.ends_with(r#""blood_marks":[{"x":3,"y":2,"z":1}]}"#),
+        "{json}"
+    );
+}
+
+/// A snapshot of a width of 1, one tile, a floor, no entity, no corpse and
+/// no blood mark.
+fn empty_snapshot() -> Snapshot {
     // This crate cannot name a `Time`, so the snapshot starts from its
-    // bytes: tag 0 and the time, a width of 1, one tile, a floor, no
-    // entity and no corpse.
+    // bytes: tag 0 and the time, then the fields above.
     let empty = [
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     ];
     let Ok(ServerMessage::Snapshot(empty)) = ServerMessage::decode(&empty) else {
         panic!("the empty snapshot does not decode");
     };
+    empty
+}
+
+/// The JSON of a snapshot whose entities each show the signs of a whole
+/// quadruped body, with the condition and the strike of `signs` (B34, B35,
+/// B45).
+fn sensed_snapshot_json(signs: impl Iterator<Item = (Condition, bool)>) -> String {
     let snapshot = Snapshot {
         entities: signs
             .map(|(condition, can_strike)| PerceivedEntity {
@@ -181,7 +203,7 @@ fn sensed_snapshot_json(signs: impl Iterator<Item = (Condition, bool)>) -> Strin
                 }),
             })
             .collect(),
-        ..empty
+        ..empty_snapshot()
     };
 
     decode_server_message(&ServerMessage::Snapshot(snapshot).encode())

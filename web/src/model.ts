@@ -8,6 +8,7 @@ import type {
   PerceivedChange,
   PerceivedCorpse,
   PerceivedEntity,
+  Position,
   SensedHealth,
   ServerMessage,
   Terrain,
@@ -51,6 +52,8 @@ export class PerceivedWorld {
   readonly entities = new Map<number, PerceivedEntity>();
   /** Every corpse perceived, in the order of the deaths (D2, D4). */
   corpses: PerceivedCorpse[] = [];
+  /** The tile of every blood mark perceived (B24). A mark names no one. */
+  bloodMarks: Position[] = [];
   /** The entity this client controls, once the server awaits it. */
   controlled: number | undefined;
   /** The offers of the controlled entity; empty when not awaited. */
@@ -79,6 +82,8 @@ export class PerceivedWorld {
         }
         // A copy: a later death adds to it, never to the message.
         this.corpses = [...message.corpses];
+        // A copy: a later mark adds to it, never to the message.
+        this.bloodMarks = [...message.blood_marks];
         break;
       case "awaited":
         this.time = message.time;
@@ -153,6 +158,12 @@ export class PerceivedWorld {
         can_strike: true,
       };
       this.entities.set(entity, { entity, position, disposition: null, health });
+      return;
+    }
+    if (change.kind === "blood_mark") {
+      // B24: the step of an entity that bleeds left blood on the tile it
+      // left. The simulation sends no second mark for one tile.
+      this.bloodMarks.push(change.position);
       return;
     }
     if (change.kind === "death") {

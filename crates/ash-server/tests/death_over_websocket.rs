@@ -128,6 +128,7 @@ fn change_names(change: &PerceivedChange, entity: EntityId) -> bool {
             | ChangeKind::Health(_)
             | ChangeKind::Bleeds(_)
             | ChangeKind::Strikes(_)
+            | ChangeKind::BloodMark(_)
             | ChangeKind::PartState { .. } => false,
             ChangeKind::Act(
                 Outcome::Bumped(target)
@@ -149,6 +150,8 @@ fn names(message: &ServerMessage, entity: EntityId) -> bool {
             terrain: _,
             entities,
             corpses: _,
+            // B24: a blood mark names no one.
+            blood_marks: _,
         }) => entities.iter().any(|perceived| {
             let PerceivedEntity {
                 entity: perceived,

@@ -7,6 +7,7 @@ use ash_core::time::ActionCost;
 
 use super::*;
 use crate::body::PartState;
+use crate::body::mark::BloodMark;
 use crate::body::plan::{BodyPlan, Part};
 use crate::combat::Condition;
 use crate::controller::Choice;
@@ -217,7 +218,7 @@ fn two_stores_that_differ_by_one_field_differ() {
     let world = World::skeleton(0);
     let entity = world.awaited();
     type Edit = fn(&mut Store, EntityId);
-    let edits: [(&str, Edit); 6] = [
+    let edits: [(&str, Edit); 7] = [
         ("issued id", |store, _| {
             store.ids.issue();
         }),
@@ -244,6 +245,11 @@ fn two_stores_that_differ_by_one_field_differ() {
                 dead: entity,
                 id: entity,
                 first_recognized_corpse: 0,
+            });
+        }),
+        ("blood mark", |store, _| {
+            store.blood_marks.push(BloodMark {
+                position: CHARACTER_START,
             });
         }),
     ];

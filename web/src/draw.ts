@@ -165,15 +165,21 @@ export function logLine(world: PerceivedWorld, change: PerceivedChange): string 
       return `${who} turns ${change.disposition}`;
     case "arrival":
       return `${who} arrives`;
+    case "blood_mark":
+      return `${who} leaves blood behind`;
   }
 }
 
 /** The color of a corpse: apart from every entity, which it never is (D2). */
 const CORPSE_COLOR = "#a87";
+/** The color of a blood mark: apart from every corpse and every entity (B24). */
+const BLOOD_MARK_COLOR = "#b22";
 
 /**
- * The terrain, then one glyph for each corpse, then one for each entity, in
- * its color. An entity standing on a corpse hides it (D3).
+ * The terrain, then one glyph for each blood mark, then one for each corpse,
+ * then one for each entity, in its color. A mark lies under the corpses and
+ * the entities of its tile (B24), and an entity standing on a corpse hides it
+ * (D3).
  */
 export function drawMap(canvas: HTMLCanvasElement, world: PerceivedWorld): void {
   canvas.width = world.width * TILE;
@@ -191,6 +197,10 @@ export function drawMap(canvas: HTMLCanvasElement, world: PerceivedWorld): void 
   context.font = `${TILE - 6}px monospace`;
   context.textAlign = "center";
   context.textBaseline = "middle";
+  context.fillStyle = BLOOD_MARK_COLOR;
+  for (const { x, y } of world.bloodMarks) {
+    context.fillText("~", (x + 0.5) * TILE, (y + 0.5) * TILE);
+  }
   context.fillStyle = CORPSE_COLOR;
   for (const { position: { x, y } } of world.corpses) {
     context.fillText("%", (x + 0.5) * TILE, (y + 0.5) * TILE);

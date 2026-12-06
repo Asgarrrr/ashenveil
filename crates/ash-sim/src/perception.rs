@@ -10,6 +10,7 @@ use crate::action::Offer;
 use crate::body::bleeding::Drain;
 use crate::body::blood::Blood;
 use crate::body::function::{self, Carried};
+use crate::body::mark::BloodMark;
 use crate::body::plan::{BodyPlan, PARTS, Part};
 use crate::body::{self, Body, PartState};
 use crate::combat::{self, Condition};
@@ -70,6 +71,10 @@ pub enum ChangeKind {
     /// follows: the change after that death (D7, D10). It is the first
     /// change the stranger perceives (D11).
     Arrival(TilePosition),
+    /// The step of the entity, which bleeds, left this blood mark on the tile
+    /// it left: the change right after that step, at the same time (B24). The
+    /// mark itself names no one: a snapshot shows it with no entity.
+    BloodMark(BloodMark),
 }
 
 /// What an action did (A11), naming its target where it has one. Never the
@@ -117,7 +122,10 @@ pub(crate) fn perceives(character: EntityId, change: &PerceivedChange) -> bool {
         | ChangeKind::Bleeds(_)
         | ChangeKind::Strikes(_) => change.entity != character,
         ChangeKind::Disposition { toward, .. } => toward == character,
-        ChangeKind::Act(_) | ChangeKind::Death | ChangeKind::Arrival(_) => true,
+        ChangeKind::Act(_)
+        | ChangeKind::Death
+        | ChangeKind::Arrival(_)
+        | ChangeKind::BloodMark(_) => true,
     }
 }
 
@@ -457,6 +465,9 @@ pub struct Snapshot {
     pub entities: Vec<PerceivedEntity>,
     /// Every corpse, in the order of the deaths (D2, D4).
     pub corpses: Vec<PerceivedCorpse>,
+    /// Every blood mark, row by row from the north, each row from the west
+    /// (B24).
+    pub blood_marks: Vec<BloodMark>,
 }
 
 /// The turn of the awaited character, for its own controller alone (R9,

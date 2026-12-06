@@ -18,6 +18,7 @@ use ash_core::draw::{self, Purpose};
 use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::{Direction, TilePosition};
 use ash_sim::action::{Action, Refused};
+use ash_sim::body::mark::BloodMark;
 use ash_sim::body::plan::{BodyPlan, Part};
 use ash_sim::controller::Controller;
 use ash_sim::perception::{ChangeKind, Disposition, Outcome, OwnHealth, PerceivedChange};
@@ -511,12 +512,18 @@ fn a_struck_neutral_creature_turns_hostile_and_strikes_at_its_next_turn_and_warn
         expected.push(change(0, creature, ChangeKind::Act(first)));
         expected.push(change(50, watcher, ChangeKind::Act(Outcome::Waited)));
         expected.push(change(50, creature, ChangeKind::Act(second)));
+        expected.push(change(
+            100,
+            character,
+            ChangeKind::Act(Outcome::Stepped(Direction::West)),
+        ));
+        if hit(first) || hit(second) {
+            // B24: a hit left the character bleeding, so its step leaves blood
+            // on the tile it left.
+            let mark = BloodMark { position: at(3, 1) };
+            expected.push(change(100, character, ChangeKind::BloodMark(mark)));
+        }
         expected.extend([
-            change(
-                100,
-                character,
-                ChangeKind::Act(Outcome::Stepped(Direction::West)),
-            ),
             change(100, watcher, ChangeKind::Act(Outcome::Waited)),
             turned(100, creature, character, Disposition::Warning),
             change(100, creature, ChangeKind::Act(warn)),

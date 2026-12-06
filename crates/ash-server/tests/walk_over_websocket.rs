@@ -100,8 +100,9 @@ fn expected_snapshot(world: &World) -> ServerMessage {
                 health: health::to_wire(perceived.health),
             })
             .collect(),
-        // A walk kills nothing.
+        // A walk kills nothing, and wounds nothing that could bleed.
         corpses: Vec::new(),
+        blood_marks: Vec::new(),
     })
 }
 

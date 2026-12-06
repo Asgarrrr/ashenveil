@@ -64,6 +64,7 @@ fn acts(world: &World) -> Vec<Act> {
             | ChangeKind::Health(_)
             | ChangeKind::Bleeds(_)
             | ChangeKind::Strikes(_)
+            | ChangeKind::BloodMark(_)
             | ChangeKind::PartState { .. } => {
                 panic!("unexpected {change:?}")
             }
