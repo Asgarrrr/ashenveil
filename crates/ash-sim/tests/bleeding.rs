@@ -28,12 +28,14 @@ use ash_sim::action::Action;
 use ash_sim::body::plan::{BodyPlan, Part};
 use ash_sim::combat::Condition;
 use ash_sim::controller::Controller;
-use ash_sim::perception::{ChangeKind, Outcome, OwnHealth, PerceivedHealth};
+use ash_sim::perception::{ChangeKind, Outcome, OwnHealth};
 use ash_sim::species::Species;
 use ash_sim::world::{Setup, World};
 
 #[path = "perception/change.rs"]
 mod change;
+#[path = "world/duel.rs"]
+mod duel;
 #[path = "draw/location.rs"]
 mod location;
 #[path = "perception/perceived.rs"]
@@ -47,8 +49,8 @@ mod strike;
 #[path = "world/tile.rs"]
 mod tile;
 
+use duel::{STRIKER_SPEED, TARGET_TILE, attacker_of_a_duel, duel, own};
 use location::lands_on;
-use perceived::perceived;
 use perceived_by::perceived_by;
 use seed::seed_where;
 use strike::strikes;
@@ -57,41 +59,8 @@ use tile::at;
 /// The tile every world of this target starts its first character on.
 const START: TilePosition = TilePosition { x: 1, y: 1, z: 0 };
 
-/// The tile east of the start tile, where the target of every duel stands.
-const TARGET_TILE: TilePosition = TilePosition { x: 2, y: 1, z: 0 };
-
-/// R6: the speed of an attacker that strikes ten times faster than its
-/// target moves, so several wounds open before the first blood point leaves.
-const STRIKER_SPEED: u64 = 10;
-
 /// Turns after which a run that has not reached its time fails.
 const MOST_TURNS: usize = 20_000;
-
-/// Two entities side by side, both under a player's controller so that
-/// neither acts on its own: the attacker on the start tile of every world,
-/// and a target of `species` east of it. The test drives every turn.
-fn duel(
-    seed: u64,
-    attacker_speed: u64,
-    species: Species,
-    target_speed: u64,
-) -> (World, EntityId, EntityId) {
-    let mut setup = Setup::new(seed, Speed::new(attacker_speed));
-    let attacker = setup.awaited();
-    let target = setup.create_entity(
-        species.parameters().with_speed(Speed::new(target_speed)),
-        TARGET_TILE,
-        Controller::Player,
-    );
-    (setup.start(), attacker, target)
-}
-
-/// The attacker of every duel. Ids do not depend on the seed, so a predicate
-/// on the draws of the attacker reads it before its world exists.
-fn attacker_of_a_duel() -> EntityId {
-    let (_, attacker, _) = duel(0, 1, Species::Character, 1);
-    attacker
-}
 
 /// What `entity` does while a run advances: an entity with the start tile or
 /// a wall west of it waits, every other entity bumps into the entity west of
@@ -141,15 +110,6 @@ fn idle_until(world: &mut World, until: u64, seed: u64) {
         "seed {seed}: {MOST_TURNS} turns leave the clock at {:?}, short of {until}",
         world.clock()
     );
-}
-
-/// B33: the numbers of the body of `entity`, which only its own controller
-/// receives (R18). Test evidence, as the offers of a creature are.
-fn own(world: &World, entity: EntityId) -> OwnHealth {
-    match perceived(world, entity, entity).health {
-        PerceivedHealth::Own(own) => own,
-        PerceivedHealth::Sensed(_) => panic!("{entity:?} reads no numbers of its own"),
-    }
 }
 
 /// B20, B33: the bleeding of `entity` per 100 time units, and the blood its
