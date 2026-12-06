@@ -11,7 +11,7 @@
 use std::net::SocketAddr;
 
 use ash_core::entity::EntityId;
-use ash_core::tile::Direction;
+use ash_core::tile::{Direction, TilePosition};
 use ash_core::time::Time;
 use ash_protocol::message::{
     Action, ChangeKind, ClientMessage, Outcome, Part, PerceivedChange, ResumeToken, ServerMessage,
@@ -187,7 +187,8 @@ fn a_struck_client_heals_on_its_4th_wait_and_each_turn_carries_its_healing_numbe
     // H1: the client steps off the start tile. The move adds no waiting
     // time, and the second character has nothing left to strike: it waits.
     // B20, B23: the wound drains its first point of blood at 100, before the
-    // turns of that time.
+    // turns of that time. B24: it bleeds, so the step leaves blood on the
+    // start tile.
     let (changes, turn) = session.command(Action::Move(Direction::South));
     assert_eq!(
         changes,
@@ -196,6 +197,11 @@ fn a_struck_client_heals_on_its_4th_wait_and_each_turn_carries_its_healing_numbe
                 50,
                 character,
                 ChangeKind::Act(Outcome::Stepped(Direction::South))
+            ),
+            change(
+                50,
+                character,
+                ChangeKind::BloodMark(TilePosition { x: 1, y: 1, z: 0 })
             ),
             change(
                 100,

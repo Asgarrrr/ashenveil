@@ -22,6 +22,7 @@ use ash_core::tile::{Direction, TilePosition};
 use ash_core::time::Time;
 use ash_sim::action::Action;
 use ash_sim::body::PartState;
+use ash_sim::body::mark::BloodMark;
 use ash_sim::body::plan::{BodyPlan, Part};
 use ash_sim::combat::Condition;
 use ash_sim::controller::Controller;
@@ -337,15 +338,24 @@ fn a_move_adds_no_waiting_time_and_the_waiting_time_adds_up_across_it() {
         (CHARACTER_HEALING, 150, 850)
     );
 
-    // H1: the move heals nothing and adds no waiting time.
+    // H1: the move heals nothing and adds no waiting time. B24: the wound
+    // still bleeds, so the step leaves blood on the start tile.
     let (time, changes) = pair.play(Action::Move(Direction::South));
+    let start = TilePosition { x: 1, y: 1, z: 0 };
     assert_eq!(
         changes,
-        [PerceivedChange {
-            time,
-            entity: first,
-            kind: ChangeKind::Act(Outcome::Stepped(Direction::South)),
-        }]
+        [
+            PerceivedChange {
+                time,
+                entity: first,
+                kind: ChangeKind::Act(Outcome::Stepped(Direction::South)),
+            },
+            PerceivedChange {
+                time,
+                entity: first,
+                kind: ChangeKind::BloodMark(BloodMark { position: start }),
+            },
+        ]
     );
     assert_eq!(torso_of(&pair.world, first), (5, TORSO));
     // B20, B21: the move costs 100, and the wound drains its 3rd blood

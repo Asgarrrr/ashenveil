@@ -37,14 +37,15 @@
 // twice. The first hit left it wounded (A10), the second killed it (A8).
 // In between, it hit entity 0 on its left leg (A13), which leaves every move
 // of entity 0 at 134 (B14). Entity 0 then moved east, onto the tile the
-// creature left.
+// creature left. Its wound still bled, so the step left a blood mark on
+// (3, 1), the tile it left (B24).
 //
 // `fixtures/stranger.json`: the struck entry of the server,
 // `serve_with_struck_character`, another world with no creature. Entity 1,
 // a character east of entity 0, strikes it on each of its turns. Entity 0
 // waited until it died, and its stranger, entity 2, arrived on (1, 1) at
 // the end of the ellipsis, 10 000 later. Entity 1 struck the stranger,
-// which then moved south.
+// which then moved south, bleeding: a blood mark on (1, 1) (B24).
 //
 // The map is 30 by 20 (spec 0005, S2). Its old room, with the doors at
 // (8, 4) and (4, 5) to the rest of the map:
@@ -101,15 +102,21 @@ function replay(stream) {
   return world;
 }
 
-/** A snapshot at time 0 of a floor of 5 by 5 tiles holding `entities` and `corpses`. */
-const snapshot = (entities, corpses = []) => ({
+/**
+ * A snapshot at time 0 of a floor of 5 by 5 tiles holding `entities`,
+ * `corpses` and a blood mark on each tile of `bloodMarks`.
+ */
+const snapshot = (entities, corpses = [], bloodMarks = []) => ({
   kind: "snapshot",
   time: 0,
   width: 5,
   terrain: Array(25).fill("floor"),
   entities,
   corpses,
+  blood_marks: bloodMarks,
 });
+/** The tile (`x`, `y`) of level 0. */
+const tile = (x, y) => ({ x, y, z: 0 });
 /** The corpse at (`x`, `y`) of what died, naming `entity` or no entity (`null`). */
 const corpse = (x, y, died, entity) => ({ position: { x, y, z: 0 }, died, entity });
 /** The change the death of `entity` at time 0 is. */
@@ -547,6 +554,67 @@ test("a snapshot replaces the corpses", () => {
   world.apply(snapshot(cast.slice(0, 1), later));
 
   assert.deepEqual(world.corpses, later);
+});
+
+const isBloodMark = (message) => message.kind === "perceived" && message.change.kind === "blood_mark";
+
+test("a perceived blood mark adds its tile to the marks, and a snapshot replaces them", () => {
+  // B24: the recorded step of entity 0 left blood on (3, 1), the tile it
+  // left, and the change names that tile.
+  const left = indexOf(death, isBloodMark);
+  assert.deepEqual(replay(death.slice(0, left)).bloodMarks, []);
+  const world = replay(death);
+  assert.deepEqual(world.bloodMarks, [tile(3, 1)]);
+  assert.equal(logLine(world, world.log.find(({ kind }) => kind === "blood_mark")), "500  @ leaves blood behind");
+
+  // The stranger's snapshot came before its own step left a mark.
+  assert.deepEqual(replay(stranger).bloodMarks, [tile(1, 1)]);
+
+  const marks = [tile(2, 2), tile(0, 4)];
+  world.apply(snapshot([perceivedEntity(0, 1, 1, null, whole())], [], marks));
+  assert.deepEqual(world.bloodMarks, marks);
+});
+
+test("the map draws each blood mark on its tile, under the corpses and the entities", () => {
+  // The character stands on the first mark, the corpse lies on the second,
+  // and the third lies alone, west of the creature's column by three tiles.
+  const world = new PerceivedWorld();
+  world.apply(
+    snapshot(
+      [perceivedEntity(0, 2, 1, null, whole()), perceivedEntity(3, 4, 3, "neutral")],
+      [corpse(3, 2, "creature", 1)],
+      [tile(2, 1), tile(3, 2), tile(1, 3)],
+    ),
+  );
+  world.apply({ kind: "awaited", time: 0, entity: 0, actions: [] });
+  const tiles = [];
+  const glyphs = [];
+  const context = {
+    fillRect() {
+      tiles.push(this.fillStyle);
+    },
+    fillText(text, x, y) {
+      glyphs.push({ text, point: [x, y], style: this.fillStyle });
+    },
+  };
+  drawMap({ getContext: () => context }, world);
+
+  // The three marks first, then the corpse, then the two entities.
+  assert.equal(glyphs.length, 6);
+  const [onCharacter, onCorpse, alone, corpseAt, character, creature] = glyphs.map(({ point }) => point);
+  assert.deepEqual(onCharacter, character);
+  assert.deepEqual(onCorpse, corpseAt);
+  // One tile is half the step from the character to the creature.
+  const step = [0, 1].map((axis) => (creature[axis] - character[axis]) / 2);
+  assert.deepEqual(alone, [character[0] - step[0], creature[1]]);
+  // A mark is no corpse, no entity and no terrain: it is drawn apart.
+  const [first, second, third, ...others] = glyphs.map(({ style }) => style);
+  assert.ok(first === second && second === third, `${[first, second, third]}`);
+  assert.ok(!others.includes(first), `${first} is the style of a corpse or an entity`);
+  assert.ok(!tiles.includes(first), `${first} is the style of a tile`);
+  const [firstText, secondText, thirdText, ...otherTexts] = glyphs.map(({ text }) => text);
+  assert.ok(firstText === secondText && secondText === thirdText);
+  assert.ok(!otherTexts.includes(firstText), `${firstText} is the glyph of a corpse or an entity`);
 });
 
 test("a corpse decodes to its tile, what died and the entity it names", () => {
@@ -1390,7 +1458,10 @@ test("the recorded death of the character hands the client its stranger", () => 
     logLine(world, own),
     `${arrival}  @ has head 4/4, eyes 2/2, torso 8/8, right arm 4/4, left arm 4/4, right leg 1/4, left leg 4/4, blood 20/20`,
   );
-  const [under, ...standing] = glyphs(world);
+  // B24: the bleeding stranger's step south left blood on (1, 1), under the
+  // corpse.
+  const [mark, under, ...standing] = glyphs(world);
+  assert.deepEqual([mark.text, mark.point], ["~", under.point]);
   assert.equal(under.text, "%");
   assert.deepEqual(
     standing.map(({ text }) => text),

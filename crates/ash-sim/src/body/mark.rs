@@ -7,6 +7,7 @@ use alloc::vec::Vec;
 use ash_core::entity::EntityId;
 use ash_core::tile::TilePosition;
 
+use crate::body;
 use crate::effect::Effect;
 use crate::perception::{ChangeKind, PerceivedChange};
 use crate::world::Store;
@@ -48,10 +49,16 @@ pub(crate) fn left(store: &Store, entity: EntityId, left: TilePosition) -> Vec<E
     ]
 }
 
-/// B24: whether the step of `entity` off `left` leaves blood there.
+/// B24: whether the step of `entity` off `left` leaves blood there: it
+/// bleeds now, and no mark lies there yet. A wound that stopped at this time
+/// has already left the store (B23, reading 7).
 fn leaves_blood(store: &Store, entity: EntityId, left: TilePosition) -> bool {
-    let _ = (store, entity, left);
-    false
+    let mark = BloodMark { position: left };
+    body::drain_of(store, entity, store.clock()).bleeds()
+        && store
+            .blood_marks()
+            .binary_search_by_key(&mark.key(), |held| held.key())
+            .is_err()
 }
 
 #[cfg(test)]

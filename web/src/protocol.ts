@@ -125,8 +125,9 @@ export type PerceivedHealth = OwnHealth | SensedHealth;
  * its wounds stops (B20, B34), a hit or a wait leaves another entity
  * striking nothing or striking again (B45), a hit leaves the character
  * itself with this body (B33), an attack leaves a creature in another
- * disposition (A4), or a stranger arrives on a tile after the death it
- * follows (D10).
+ * disposition (A4), a stranger arrives on a tile after the death it
+ * follows (D10), or the step of an entity that bleeds leaves a blood mark on
+ * the tile it left (B24).
  */
 export type PerceivedChange = { time: number; entity: number } & (
   | { kind: "act"; outcome: Outcome }
@@ -138,6 +139,7 @@ export type PerceivedChange = { time: number; entity: number } & (
   | { kind: "health"; health: OwnHealth }
   | { kind: "disposition"; disposition: Disposition }
   | { kind: "arrival"; position: Position }
+  | { kind: "blood_mark"; position: Position }
 );
 
 export type Terrain = "floor" | "wall";
@@ -188,6 +190,11 @@ export type ServerMessage =
       entities: PerceivedEntity[];
       /** In the order of the deaths. */
       corpses: PerceivedCorpse[];
+      /**
+       * B24: the tile of each blood mark, row by row from the north, each row
+       * from the west. A mark names no one.
+       */
+      blood_marks: Position[];
     }
   | {
       kind: "awaited";
