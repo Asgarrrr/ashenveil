@@ -278,11 +278,12 @@ impl<'w> Perception<'w> {
     /// the condition. Never a number (R18).
     ///
     /// For an entity sensed only by a past strike or bump, it reads the body
-    /// that entity holds now, not one the contact gave. A creature reads it
-    /// only for the target of its attack, which stands where it senses it
-    /// (B43), and a creature rule must not read it for any other: the
-    /// creature would act on the true state of an entity out of its senses
-    /// (pillar 2, C19).
+    /// that entity holds now, not one the contact gave. A creature perceives
+    /// the signs of what it senses (B34, rule 15), so a creature rule may
+    /// read it for an entity it senses where it stands, as `occupant` gives
+    /// one. A creature rule must not read it for an entity sensed only by a
+    /// past contact: the creature would act on the true state of an entity
+    /// out of its senses (pillar 2, C19).
     pub(crate) fn sensed_health(&self, entity: EntityId) -> SensedHealth {
         let sensed = self.sensed(entity).entity;
         sensed_health(
