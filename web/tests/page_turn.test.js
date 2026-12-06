@@ -238,6 +238,7 @@ function drawn(world, { logOpen = true } = {}) {
     status: {},
     clock: {},
     me: list(),
+    selection: list(),
     entities: list(),
     actions: list(),
     turn: list(),

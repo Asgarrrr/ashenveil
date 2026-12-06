@@ -15,6 +15,7 @@ import type {
   PerceivedEntity,
 } from "./protocol.js";
 import { openness, type Stop } from "./rest.js";
+import { letters } from "./selection.js";
 import { strip } from "./turn.js";
 
 const TILE = 32;
@@ -29,6 +30,8 @@ export interface View {
   clock: HTMLElement;
   /** D2: the character's own body in numbers. */
   me: HTMLElement;
+  /** D4: the selection, under "Me". */
+  selection: HTMLElement;
   entities: HTMLElement;
   actions: HTMLElement;
   /** D7: "this turn" and the turns before it. */
@@ -44,6 +47,7 @@ export interface View {
  * (A3, B26).
  * `resting`: a rest repeats the wait (H8).
  * `stopped`: why the last rest stopped at a turn, until the next key (H9).
+ * `selected`: the entity of the selection (D4).
  */
 export function draw(
   view: View,
@@ -52,22 +56,26 @@ export function draw(
   armed: Armed | undefined,
   resting: boolean,
   stopped: Stop | undefined,
+  selected: number | undefined,
 ): void {
-  drawMap(view.map, world);
+  // D3: the letters walk the whole log, so the lines share one reading.
+  const names = letters(world);
+  drawMap(view.map, world, selected);
   view.status.textContent = status(world, connected, armed, resting, stopped);
   view.clock.textContent = String(world.time);
   view.me.replaceChildren(...ownBody(world).map(item));
+  view.selection.replaceChildren(...selectionLine(world, names, selected).map(item));
   view.entities.replaceChildren(
-    ...[...world.entities.values()].map((perceived) => item(entityLine(world, perceived))),
+    ...[...world.entities.values()].map((perceived) => item(entityLine(world, perceived, names))),
   );
   view.actions.replaceChildren(
     ...world.offers.map(({ action, cost }) => item(`${describe(world, action)}: ${cost}`)),
     ...restLine(world).map(item),
   );
   const { greyed, thisTurn } = strip(world, STRIP_LINES);
-  const current = thisTurn.map((change) => item(logLine(world, change)));
+  const current = thisTurn.map((change) => item(logLine(world, change, names)));
   view.turn.replaceChildren(
-    ...greyed.flat().map((change) => Object.assign(item(logLine(world, change)), { className: "greyed" })),
+    ...greyed.flat().map((change) => Object.assign(item(logLine(world, change, names)), { className: "greyed" })),
     ...current,
   );
   // D7: the first line of "this turn" stays in view, also when the page
@@ -79,7 +87,10 @@ export function draw(
     view.log.replaceChildren(
       ...warnGroups(world.log)
         .reverse()
-        .map(({ last, count }) => item(count === 1 ? logLine(world, last) : `${logLine(world, last)} (×${count})`)),
+        .map(({ last, count }) => {
+          const line = logLine(world, last, names);
+          return item(count === 1 ? line : `${line} (×${count})`);
+        }),
     );
   }
 }
@@ -135,24 +146,41 @@ function color(world: PerceivedWorld, entity: number): string {
 }
 
 /**
+ * D4: the selection, by its letter and its disposition; nothing without one.
+ * A character has no disposition.
+ */
+function selectionLine(world: PerceivedWorld, names: Map<number, string>, selected: number | undefined): string[] {
+  const perceived = selected === undefined ? undefined : world.entities.get(selected);
+  if (perceived === undefined) {
+    return [];
+  }
+  const named = name(world, names, perceived.entity);
+  return [perceived.disposition === null ? named : `${named}: ${perceived.disposition}`];
+}
+
+/**
  * The line the entity list shows for `perceived`: its name, then the points
  * of each part of its body, its blood and what its wounds drain (B33), or
  * the state of each part with what it carries, whether it bleeds and its
  * condition (B34, B35). The controlled character shows its healing numbers
  * beside its parts (H7, H10, B41).
  */
-export function entityLine(world: PerceivedWorld, perceived: PerceivedEntity): string {
+export function entityLine(
+  world: PerceivedWorld,
+  perceived: PerceivedEntity,
+  names: Map<number, string> = letters(world),
+): string {
   const { entity, health } = perceived;
   if (health.kind === "sensed") {
     const parts = health.parts.map(
       ({ part, state, carries }) => `${words(part)} ${words(state)} (${carries.join(", ")})`,
     );
     const signs = health.bleeds ? `${words(health.condition)}, bleeding` : words(health.condition);
-    return [`${name(world, entity)}: ${signs}`, ...parts].join("; ");
+    return [`${name(world, names, entity)}: ${signs}`, ...parts].join("; ");
   }
   const parts = health.parts.map(({ part, current, max }) => `${words(part)} ${current}/${max}`);
   const body = [
-    `${name(world, entity)}: ${parts.join(", ")}`,
+    `${name(world, names, entity)}: ${parts.join(", ")}`,
     `blood ${health.blood}/${health.blood_max}`,
     ...(health.bleeding === 0
       ? []
@@ -167,11 +195,15 @@ export function entityLine(world: PerceivedWorld, perceived: PerceivedEntity): s
 }
 
 /** The line the log shows for `change`: when, who, and what it did. */
-export function logLine(world: PerceivedWorld, change: PerceivedChange): string {
-  const who = `${change.time}  ${name(world, change.entity)}`;
+export function logLine(
+  world: PerceivedWorld,
+  change: PerceivedChange,
+  names: Map<number, string> = letters(world),
+): string {
+  const who = `${change.time}  ${name(world, names, change.entity)}`;
   switch (change.kind) {
     case "act":
-      return `${who} ${happened(world, change.outcome)}`;
+      return `${who} ${happened(world, names, change.outcome)}`;
     case "death":
       return `${who} dies`;
     case "condition":
@@ -202,11 +234,11 @@ const BLOOD_MARK_COLOR = "#b22";
 
 /**
  * The terrain, then one glyph for each blood mark, then one for each corpse,
- * then one for each entity, in its color. A mark lies under the corpses and
- * the entities of its tile (B24), and an entity standing on a corpse hides it
- * (D3).
+ * then one for each entity, in its color, then the outline of the selection
+ * (D4). A mark lies under the corpses and the entities of its tile (B24),
+ * and an entity standing on a corpse hides it (D3).
  */
-export function drawMap(canvas: HTMLCanvasElement, world: PerceivedWorld): void {
+export function drawMap(canvas: HTMLCanvasElement, world: PerceivedWorld, selected: number | undefined): void {
   canvas.width = world.width * TILE;
   canvas.height = world.height * TILE;
   const context = canvas.getContext("2d");
@@ -230,10 +262,25 @@ export function drawMap(canvas: HTMLCanvasElement, world: PerceivedWorld): void 
   for (const { position: { x, y } } of world.corpses) {
     context.fillText("%", (x + 0.5) * TILE, (y + 0.5) * TILE);
   }
+  const names = letters(world);
   for (const [entity, { position: { x, y } }] of world.entities) {
     context.fillStyle = color(world, entity);
-    context.fillText(entity === world.controlled ? "@" : "e", (x + 0.5) * TILE, (y + 0.5) * TILE);
+    context.fillText(name(world, names, entity), (x + 0.5) * TILE, (y + 0.5) * TILE);
   }
+  const outlined = selected === undefined ? undefined : world.entities.get(selected);
+  if (outlined !== undefined) {
+    const { x, y } = outlined.position;
+    context.strokeStyle = SELECTION_COLOR;
+    context.strokeRect(x * TILE + 1, y * TILE + 1, TILE - 2, TILE - 2);
+  }
+}
+
+/** D4: the outline of the selection: apart from the terrain and every glyph. */
+const SELECTION_COLOR = "#fff";
+
+/** D4: the tile under the pixel (`x`, `y`) of the map. */
+export function tileAt(x: number, y: number): { x: number; y: number } {
+  return { x: Math.floor(x / TILE), y: Math.floor(y / TILE) };
 }
 
 /** Why a rest stopped, or why none is open (H9, H10, B41). */
@@ -295,8 +342,12 @@ function status(
   }
 }
 
-function name(world: PerceivedWorld, entity: number): string {
-  return entity === world.controlled ? "@" : `entity ${entity}`;
+/**
+ * D3: `@` for the controlled entity, the letter of any other. A character
+ * this client drove before has no letter: its id keeps the name.
+ */
+function name(world: PerceivedWorld, names: Map<number, string>, entity: number): string {
+  return entity === world.controlled ? "@" : (names.get(entity) ?? `entity ${entity}`);
 }
 
 /** The codec names a condition, a part and a part state in snake case. */
@@ -304,21 +355,21 @@ function words(name: Condition | Part | PartState): string {
   return name.replaceAll("_", " ");
 }
 
-function happened(world: PerceivedWorld, outcome: Outcome): string {
+function happened(world: PerceivedWorld, names: Map<number, string>, outcome: Outcome): string {
   switch (outcome.kind) {
     case "stepped":
       return `steps ${outcome.direction}`;
     case "waited":
       return "waits";
     case "bumped":
-      return `bumps into ${name(world, outcome.target)}`;
+      return `bumps into ${name(world, names, outcome.target)}`;
     // B36: a hit names the part it landed on.
     case "hit":
-      return `hits ${name(world, outcome.target)} on the ${words(outcome.part)}`;
+      return `hits ${name(world, names, outcome.target)} on the ${words(outcome.part)}`;
     case "missed":
-      return `misses ${name(world, outcome.target)}`;
+      return `misses ${name(world, names, outcome.target)}`;
     case "warned":
-      return `warns ${name(world, outcome.target)}`;
+      return `warns ${name(world, names, outcome.target)}`;
   }
 }
 
