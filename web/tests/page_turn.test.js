@@ -150,11 +150,13 @@ test("when the strip overflows, the oldest greyed turn drops first, then the oth
 });
 
 test("a turn longer than the strip keeps every line, its first line first", () => {
-  const long = [waited(350, CREATURE), stepped(400, CREATURE, "west"), waited(450, CREATURE), waited(500, CREATURE)];
+  // Longer than any strip of the page.
+  const long = [stepped(250, CREATURE, "west"), ...Array.from({ length: 40 }, (_, i) => waited(300 + 50 * i, CREATURE))];
   const world = worldOf([...firstTurn, ...secondTurn, ...long]);
 
   assert.deepEqual(strip(world, 2), { greyed: [], thisTurn: long });
-  // The page scrolls the strip back to the first line of this turn.
+  // The page drops the greyed turns, and scrolls the strip back to the first
+  // line of this turn.
   const page = drawn(world);
   assert.equal(page.turn.scrollTop, 0);
   assert.equal(page.turn.items[0].textContent, logLine(world, long[0]));

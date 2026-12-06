@@ -13,17 +13,27 @@ import type {
   PerceivedChange,
   PerceivedEntity,
 } from "./protocol.js";
+import { ownBody } from "./own_body.js";
 import { openness, type Stop } from "./rest.js";
+import { strip } from "./turn.js";
 
 const TILE = 32;
+
+/** The lines "this turn" holds before it scrolls: `#turn` in `index.html` is this high. */
+const STRIP_LINES = 6;
 
 /** The page elements the drawing fills. */
 export interface View {
   map: HTMLCanvasElement;
   status: HTMLElement;
   clock: HTMLElement;
+  /** D2: the character's own body in numbers. */
+  me: HTMLElement;
   entities: HTMLElement;
   actions: HTMLElement;
+  /** D7: "this turn" and the turns before it. */
+  turn: HTMLElement;
+  /** D7: the full log, newest first. */
   log: HTMLElement;
 }
 
@@ -44,6 +54,7 @@ export function draw(
   drawMap(view.map, world);
   view.status.textContent = status(world, connected, armed, resting, stopped);
   view.clock.textContent = String(world.time);
+  view.me.replaceChildren(...ownBody(world).map(item));
   view.entities.replaceChildren(
     ...[...world.entities.values()].map((perceived) => item(entityLine(world, perceived))),
   );
@@ -51,6 +62,13 @@ export function draw(
     ...world.offers.map(({ action, cost }) => item(`${describe(world, action)}: ${cost}`)),
     ...restLine(world).map(item),
   );
+  const { greyed, thisTurn } = strip(world, STRIP_LINES);
+  view.turn.replaceChildren(
+    ...greyed.flat().map((change) => Object.assign(item(logLine(world, change)), { className: "greyed" })),
+    ...thisTurn.map((change) => item(logLine(world, change))),
+  );
+  // D7: when "this turn" overflows the strip, its first line stays in view.
+  view.turn.scrollTop = 0;
   view.log.replaceChildren(
     ...warnGroups(world.log)
       .slice(-20)
