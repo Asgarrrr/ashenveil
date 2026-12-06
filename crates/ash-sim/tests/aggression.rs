@@ -213,13 +213,14 @@ fn a_hostile_creature_next_to_the_character_strikes_on_each_of_its_turns() {
             );
             (world.start(), creature)
         };
-        // Its first attack hits, its second misses (A6), and both name the
-        // torso (B43, B44).
+        // Its first attack hits and names the torso (B43, B44), which sets
+        // when it acts again. Its second misses (A6): the time of that miss
+        // does not depend on its aim.
         let (_, creature) = next_to_the_character(0);
         let seed = seed_where(|seed| {
             strikes(seed, creature, 0)
                 && !strikes(seed, creature, 1)
-                && (0..2).all(|index| aims_at(seed, creature, index) == Part::Torso)
+                && aims_at(seed, creature, 0) == Part::Torso
         });
         let (mut world, creature) = next_to_the_character(seed);
         let character = world.awaited();
