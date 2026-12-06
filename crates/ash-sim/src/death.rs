@@ -52,6 +52,7 @@ pub(crate) fn effects(store: &Store, entity: EntityId, at: Time) -> Vec<Effect> 
         Species::BeingHostileByNature | Species::NeutralCreature => Died::Creature,
     };
     let mut effects = alloc::vec![
+        Effect::ScheduleBody { entity, due: None },
         Effect::Remove { entity },
         Effect::LeaveCorpse(Corpse {
             entity,

@@ -67,7 +67,10 @@ fn without_health(changes: &[PerceivedChange]) -> Vec<PerceivedChange> {
         .filter(|change| {
             !matches!(
                 change.kind,
-                ChangeKind::Health(_) | ChangeKind::PartState { .. } | ChangeKind::Condition(_)
+                ChangeKind::Health(_)
+                    | ChangeKind::PartState { .. }
+                    | ChangeKind::Bleeds(_)
+                    | ChangeKind::Condition(_)
             )
         })
         .copied()
@@ -520,6 +523,9 @@ fn a_stranger_perceives_its_own_numbers_and_never_its_own_condition() {
             waited(10_200),
             waited(10_250),
             hit,
+            // B20, B34: the hit opened a wound, a sign the striker perceives
+            // before the condition.
+            change(10_300, stranger, ChangeKind::Bleeds(true)),
             change(10_300, stranger, ChangeKind::Condition(Condition::Wounded)),
         ]
     );

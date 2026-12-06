@@ -511,6 +511,17 @@ impl World {
                     in_order: death::arrival(self.store(), dead),
                     draws: None,
                 },
+                // B23, ADR 0006: the event of a body comes before the turns
+                // and the arrivals of its time, and draws nothing.
+                Entry::Body(entity) => match self.lookup(entity) {
+                    Lookup::NotEmbodied => {
+                        ash_core::invariant!("the body of the dead {entity:?} holds an event")
+                    }
+                    Lookup::Embodied(_) => Effects {
+                        in_order: body::event(self.store(), entity),
+                        draws: None,
+                    },
+                },
                 Entry::Turn(entity) => match self.lookup(entity) {
                     Lookup::NotEmbodied => Effects {
                         in_order: alloc::vec![Effect::Unschedule],
@@ -599,6 +610,11 @@ impl World {
                     entity,
                     body,
                     remainder,
+                }
+                | Effect::Bleed {
+                    entity,
+                    body,
+                    remainder,
                 } => {
                     let changed = self.entity_mut(entity);
                     changed.body = body;
@@ -616,6 +632,14 @@ impl World {
                     waiting.waiting_time = waiting_time;
                 }
                 Effect::Wound { entity, wound } => self.entity_mut(entity).wounds.push(wound),
+                // B20, reading 7: a wound that stopped leaves the store.
+                Effect::StopWounds { entity, at } => self
+                    .entity_mut(entity)
+                    .wounds
+                    .retain(|wound| wound.bleeds_at(at)),
+                Effect::ScheduleBody { entity, due } => {
+                    self.store.scheduler.reschedule_body(entity, due);
+                }
                 // C11: a new harm by a species sets the time again.
                 Effect::Remember { entity, memory } => {
                     let memories = &mut self.entity_mut(entity).memories;

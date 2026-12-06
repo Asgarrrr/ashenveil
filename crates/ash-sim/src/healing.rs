@@ -55,12 +55,15 @@ pub(crate) fn waited(store: &Store, entity: EntityId, cost: ActionCost) -> Vec<E
     let wounds = store.wounds(entity);
     let during = Drain::of(plan, before, wounds.iter().copied(), at);
     let drain = Drain::of(plan, body, wounds.iter().copied(), at);
-    let mut effects = alloc::vec![Effect::Wait {
-        entity,
-        body,
-        remainder: counted,
-        waiting_time: kept,
-    }];
+    let mut effects = alloc::vec![
+        Effect::Wait {
+            entity,
+            body,
+            remainder: counted,
+            waiting_time: kept,
+        },
+        body::rescheduled(plan, entity, body, wounds, counted),
+    ];
     effects.extend(combat::perceived_health(
         store,
         entity,

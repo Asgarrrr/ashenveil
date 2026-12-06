@@ -255,13 +255,14 @@ fn a_character_struck_to_death_leaves_a_character_corpse_and_a_stranger_on_the_s
         .step_by(50)
         .map(|time| change(time, striker, waited));
     // B9: twice 5 is more than 8, so the first hit leaves the torso unhurt;
-    // twice 2 is 8 or less, so the second leaves it hurt. B35: the body is
-    // wounded from the first hit on, so the condition changes once. H6: the
-    // victim waits three times before it dies and accumulates 150 of the
-    // 200 that one point costs a character, so it regains none.
+    // twice 2 is 8 or less, so the second leaves it hurt. B20, B35: the body
+    // is wounded and bleeding from the first hit on, so neither sign changes
+    // again. H6: the victim waits three times before it dies and accumulates
+    // 150 of the 200 that one point costs a character, so it regains none.
     let expected: Vec<PerceivedChange> = [
         change(0, victim, waited),
         change(0, striker, hit),
+        change(0, victim, ChangeKind::Bleeds(true)),
         change(0, victim, ChangeKind::Condition(Condition::Wounded)),
         change(50, victim, waited),
         change(100, striker, hit),
@@ -285,9 +286,21 @@ fn a_character_struck_to_death_leaves_a_character_corpse_and_a_stranger_on_the_s
     let changes = world.perceived_changes().to_vec();
     assert_eq!(signs(&changes), expected, "seed {seed}");
     // B6, B8, B33: the torso of a biped holds 8 points and a hit takes 3.
+    // B20, B21: the wound of the first hit drains 1 blood per 100 time
+    // units, so a point leaves at 100; the second hit leaves the torso hurt,
+    // which halves retain, so the two wounds then drain 4 per 100 and a
+    // point leaves every 25, up to the death.
     assert_eq!(
         torso_numbers(&changes),
-        [(0, 5, 8), (100, 2, 8)],
+        [
+            (0, 5, 8),
+            (100, 5, 8),
+            (100, 2, 8),
+            (125, 2, 8),
+            (150, 2, 8),
+            (175, 2, 8),
+            (200, 2, 8),
+        ],
         "seed {seed}"
     );
 
@@ -660,7 +673,15 @@ fn crowd_to_the_death(seed: u64) -> Option<(Crowd, Before)> {
         // it never makes the striker ready: it ends there.
         |world| !living(world, victim) || (!living(world, west_of_first) && living(world, first)),
     );
-    let died = died && !living(&crowd.world, victim);
+    // B13, B22: a victim that bleeds out dies between two turns, several
+    // turns after the last strike, where the claims of the test below find
+    // no lethal hit and stale snapshots. This run serves only when a hit
+    // empties a carrier of live, the death right behind it.
+    let by_a_hit = matches!(
+        crowd.world.perceived_changes().get(seen + 1),
+        Some(change) if change.entity == victim && change.kind == ChangeKind::Death
+    );
+    let died = died && !living(&crowd.world, victim) && by_a_hit;
     died.then_some((crowd, (before, seen)))
 }
 
@@ -807,14 +828,15 @@ fn the_death_of_a_character_changes_nothing_else() {
     assert_eq!(disposition(striker), Some(None));
     assert!(!reads_itself_whole(&world, striker));
     // C5: the striker is not the target of the creature that killed two
-    // characters, so it perceives it neutral. H6, B38: a creature heals 2
-    // points on each wait, so the one hit it took is long filled when the
-    // victim dies, and the striker perceives it unhurt, as it does the
-    // creature no blow touched.
+    // characters, so it perceives it neutral. B38: the creature no blow
+    // touched shows a whole body. How far the healing of the other one has
+    // gone by the death depends on the run: its points go to the blood its
+    // wound drained first (B20, B39), and the snapshots above already hold
+    // its condition to what the striker perceived before the death.
     for creature in [second, third] {
         assert_eq!(disposition(creature), Some(Some(Disposition::Neutral)));
-        assert_eq!(condition_of(&world, striker, creature), Condition::Unhurt);
     }
+    assert_eq!(condition_of(&world, striker, third), Condition::Unhurt);
 
     // D6: no other entity has a stranger, living or dead.
     for other in viewers.into_iter().chain([first, second, third]) {
@@ -1049,32 +1071,40 @@ fn a_stranger_dies_in_turn_and_a_second_stranger_arrives() {
     // arrival of its own stranger, 10 000 after the death.
     let second = stranger_after(&world, first);
     // B25: the strikes that kill a stranger come after the three the seed
-    // pins, so their location is free: the lethal hit is the last one the
-    // striker landed on the stranger, whatever part it named.
-    let lethal = world
+    // pins, so their location is free. B22: what runs out of the stranger
+    // first, a carrier of live or its blood, is free with them, so the
+    // death is read from the list and not from the hit before it.
+    let died = world
         .perceived_changes()
         .iter()
-        .rposition(|change| {
-            change.entity == striker
-                && matches!(
-                    change.kind,
-                    ChangeKind::Act(Outcome::Hit { target, .. }) if target == first
-                )
-        })
-        .expect("the striker hit the stranger");
-    let time = world.perceived_changes()[lethal].time.units();
+        .position(|change| change.entity == first && change.kind == ChangeKind::Death)
+        .expect("the stranger died");
+    let changes = world.perceived_changes().to_vec();
+    let time = changes[died].time.units();
     let waited = ChangeKind::Act(Outcome::Waited);
-    let expected: Vec<PerceivedChange> = [change(time, first, ChangeKind::Death)]
-        .into_iter()
-        .chain(
-            (time + 100..time + 10_000)
-                .step_by(50)
-                .map(|at| change(at, striker, waited)),
-        )
-        .chain([change(time + 10_000, second, ChangeKind::Arrival(START))])
-        .collect();
-    assert_eq!(world.perceived_changes()[lethal + 1..], expected);
-    assert!(lethal >= seen);
+    // A8, B22: what killed it came at the time of the death, right before.
+    assert_eq!(changes[died - 1].time, changes[died].time);
+    // D19: the striker waits through the ellipsis, for 50 at a time (R6),
+    // and nothing else happens until the arrival of the second stranger,
+    // 10 000 after the death (D18).
+    let (waits, arrival) = changes[died + 1..].split_at(changes.len() - died - 2);
+    assert!(
+        waits
+            .iter()
+            .all(|change| (change.entity, change.kind) == (striker, waited)),
+        "{waits:?}"
+    );
+    assert!(
+        waits
+            .windows(2)
+            .all(|pair| pair[1].time.units() - pair[0].time.units() == 50),
+        "{waits:?}"
+    );
+    assert_eq!(
+        arrival,
+        [change(time + 10_000, second, ChangeKind::Arrival(START))]
+    );
+    assert!(died >= seen);
     assert_eq!(deaths(&world), [victim, first]);
 
     // F3, D6: `stranger_of` answers each one. F2: every id is new.

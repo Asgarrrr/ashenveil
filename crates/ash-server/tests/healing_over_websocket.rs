@@ -168,13 +168,26 @@ fn a_struck_client_heals_on_its_4th_wait_and_each_turn_carries_its_healing_numbe
                     part: Part::Torso,
                 })
             ),
-            change(0, character, ChangeKind::Health(body::with(Part::Torso, 5))),
+            // B20, B21: the wound on an unhurt torso drains 1 of blood per
+            // 100 time units, 3 in all.
+            change(
+                0,
+                character,
+                ChangeKind::Health(body::draining(
+                    body::with(Part::Torso, 5),
+                    body::BLOOD,
+                    1,
+                    3
+                ))
+            ),
         ]
     );
     assert_eq!(turn, (Time::new(50), character, [200, 0, 600]));
 
     // H1: the client steps off the start tile. The move adds no waiting
     // time, and the second character has nothing left to strike: it waits.
+    // B20, B23: the wound drains its first point of blood at 100, before the
+    // turns of that time.
     let (changes, turn) = session.command(Action::Move(Direction::South));
     assert_eq!(
         changes,
@@ -184,28 +197,49 @@ fn a_struck_client_heals_on_its_4th_wait_and_each_turn_carries_its_healing_numbe
                 character,
                 ChangeKind::Act(Outcome::Stepped(Direction::South))
             ),
+            change(
+                100,
+                character,
+                ChangeKind::Health(body::draining(body::with(Part::Torso, 5), 19, 1, 2))
+            ),
             waited(100, SECOND),
         ]
     );
-    assert_eq!(turn, (Time::new(150), character, [200, 0, 600]));
+    // B41: the body misses the 3 points of its torso and the point of blood
+    // its wound drained, 4 at 200 each.
+    assert_eq!(turn, (Time::new(150), character, [200, 0, 800]));
 
     // H3, H4: each wait adds 50 to the waiting time, and each turn carries
     // it. The client's wait comes first at each time: it became due first.
-    for wait in 1..4 {
+    // B20, B21, B23: the wound drains its second point of blood at 200 and
+    // its last at 300, each before the turns of its time. B41: the time to a
+    // whole body counts 200 for each point the body misses, parts and blood
+    // alike, less the waiting time it already holds.
+    for (wait, drained, blood) in [(1, Some((1, 1)), 18), (2, None, 18), (3, Some((0, 0)), 17)] {
         let time = 100 + 50 * wait;
         let (changes, turn) = session.command(Action::Wait);
-        assert_eq!(
-            changes,
-            [waited(time, character), waited(time, SECOND)],
-            "wait {wait}"
-        );
+        let mut expected = vec![waited(time, character), waited(time, SECOND)];
+        if let Some((bleeding, still)) = drained {
+            expected.push(change(
+                time + 50,
+                character,
+                ChangeKind::Health(body::draining(
+                    body::with(Part::Torso, 5),
+                    blood,
+                    bleeding,
+                    still,
+                )),
+            ));
+        }
+        assert_eq!(changes, expected, "wait {wait}");
         let waiting = 50 * wait;
+        let missing = 3 + (body::BLOOD - blood);
         assert_eq!(
             turn,
             (
                 Time::new(time + 50),
                 character,
-                [200, waiting, 600 - waiting]
+                [200, waiting, 200 * u64::from(missing) - waiting]
             ),
             "wait {wait}"
         );
@@ -219,15 +253,15 @@ fn a_struck_client_heals_on_its_4th_wait_and_each_turn_carries_its_healing_numbe
             };
             assert_eq!(
                 split(std::slice::from_ref(turn)).1,
-                (Time::new(250), character, [200, 100, 500])
+                (Time::new(250), character, [200, 100, 900])
             );
         }
     }
 
-    // H4, H6, B33, B39: the 4th wait brings the waiting time to 200. Its
-    // reply holds the wait, then the torso at 6 of 8, the only part that
-    // misses a point, at its time. The next turn carries a waiting time of
-    // zero, and 2 points to regain.
+    // H4, H6, B33, B39: the 4th wait brings the waiting time to 200. The
+    // point it regains goes to the blood, which a whole body needs before
+    // any part, so the torso still holds 5 of 8 and the blood 18 of 20. The
+    // next turn carries a waiting time of zero, and 5 points to regain.
     let (changes, turn) = session.command(Action::Wait);
     assert_eq!(
         changes,
@@ -236,10 +270,10 @@ fn a_struck_client_heals_on_its_4th_wait_and_each_turn_carries_its_healing_numbe
             change(
                 300,
                 character,
-                ChangeKind::Health(body::with(Part::Torso, 6))
+                ChangeKind::Health(body::draining(body::with(Part::Torso, 5), 18, 0, 0))
             ),
             waited(300, SECOND),
         ]
     );
-    assert_eq!(turn, (Time::new(350), character, [200, 0, 400]));
+    assert_eq!(turn, (Time::new(350), character, [200, 0, 1_000]));
 }

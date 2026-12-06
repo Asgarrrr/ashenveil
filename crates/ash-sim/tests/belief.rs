@@ -20,7 +20,7 @@ use ash_core::tile::{Direction, Terrain, TilePosition};
 use ash_sim::action::Action;
 use ash_sim::body::plan::{BodyPlan, Part};
 use ash_sim::controller::Controller;
-use ash_sim::perception::{ChangeKind, Disposition, PerceivedChange};
+use ash_sim::perception::{ChangeKind, Disposition, Outcome, PerceivedChange};
 use ash_sim::species::{Parameters, Species};
 use ash_sim::world::{Setup, World};
 
@@ -565,10 +565,15 @@ fn a_creature_that_senses_the_death_of_its_target_holds_no_intention_after_its_n
             |_, _| Action::Wait,
             |world| !world.is_embodied(character),
         );
-        let acted = outcomes_of(&world, creature).len();
-        assert_eq!(world.draw_count(creature, Purpose::Roam), 0, "seed {seed}");
-
-        wait_for_turns(&mut world, creature, acted + 1);
+        // B20, B23: the character can bleed out, and a body event runs before
+        // the turns of its time, so its death can come right before a turn of
+        // the creature. That turn is then already the first one without a
+        // target: the creature stepped, where every turn before it struck.
+        let outcomes = outcomes_of(&world, creature);
+        if !matches!(outcomes.last(), Some(Outcome::Stepped(_))) {
+            assert_eq!(world.draw_count(creature, Purpose::Roam), 0, "seed {seed}");
+            wait_for_turns(&mut world, creature, outcomes.len() + 1);
+        }
 
         assert_eq!(world.draw_count(creature, Purpose::Roam), 1, "seed {seed}");
     }

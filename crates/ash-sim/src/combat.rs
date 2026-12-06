@@ -192,6 +192,7 @@ fn hit(store: &Store, target: EntityId, part: Part) -> Vec<Effect> {
         entity: target,
         wound,
     });
+    effects.push(body::rescheduled(plan, target, body, &wounds, remainder));
     effects.extend(perceived_health(
         store,
         target,

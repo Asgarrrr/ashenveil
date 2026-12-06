@@ -35,6 +35,18 @@ pub fn with(part: Part, current: u32) -> OwnHealth {
     of(|held, max| if held == part { current } else { max })
 }
 
+/// B20, B21, B33: `numbers` as a body that bleeds carries them: `blood`
+/// left, `bleeding` drained per 100 time units, and `still` to drain before
+/// its wounds close.
+pub fn draining(numbers: OwnHealth, blood: u32, bleeding: u64, still: u32) -> OwnHealth {
+    OwnHealth {
+        blood,
+        bleeding,
+        still_to_drain: still,
+        ..numbers
+    }
+}
+
 /// The numbers of a biped body whose each part holds what `points` gives
 /// it, from the part and its maximum. Its blood is whole and nothing
 /// drains: a body that bleeds overrides `blood`, `bleeding` and

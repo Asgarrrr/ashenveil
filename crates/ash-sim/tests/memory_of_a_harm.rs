@@ -443,6 +443,14 @@ fn a_second_strike_at_15_000_keeps_it_warning_at_20_025_and_35_000_and_it_turns_
 
     let changes = changes_from(&world, character, creature, 15_200);
     let mut expected = warns(creature, character, 15_200, last);
+    // B21, B23: the wound of the strike at 15 000 bleeds for 300 time units,
+    // and the body event that ends its bleeding runs before the turns of
+    // 15 300.
+    let stops = expected
+        .iter()
+        .position(|change| change.time.units() == 15_300)
+        .expect("the creature warns at 15 300");
+    expected.insert(stops, change(15_300, creature, ChangeKind::Bleeds(false)));
     expected.push(turned(last + 25, creature, character, Disposition::Neutral));
     assert_eq!(changes[..expected.len()], expected[..]);
     assert_eq!(

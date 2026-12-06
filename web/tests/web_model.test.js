@@ -151,25 +151,41 @@ const own = (plan, points = () => undefined) => ({
   parts: PLANS[plan].map(([part, max]) => ({ part, current: points(part) ?? max, max })),
   blood: BLOOD[plan],
   blood_max: BLOOD[plan],
+  bleeding: 0,
+  still_to_drain: 0,
 });
 /** B38: the numbers of the whole body of a character. */
 const whole = () => own("biped");
 /** The numbers of the body of a character whose `part` holds `current` points. */
 const hurtAt = (part, current) => own("biped", (held) => (held === part ? current : undefined));
 /**
+ * B20, B21, B33: `numbers` as a body that bleeds carries them: `blood` left,
+ * `bleeding` drained per 100 time units, and `still` to drain before its
+ * wounds close.
+ */
+const draining = (numbers, blood, bleeding, still) => ({
+  ...numbers,
+  blood,
+  bleeding,
+  still_to_drain: still,
+});
+/**
  * B34, B35: the signs another body shows: the state of each part of `plan`,
  * unhurt unless `states` names it, what each part carries, and `condition`.
  */
-const signs = (plan, condition, states = {}) => ({
+const signs = (plan, condition, states = {}, bleeds = false) => ({
   kind: "sensed",
   plan,
   parts: PLANS[plan].map(([part, , carries]) => ({ part, state: states[part] ?? "unhurt", carries })),
+  bleeds,
   condition,
 });
-/** The signs of the body of a creature. */
-const creature = (condition = "unhurt", states = {}) => signs("quadruped", condition, states);
+/** The signs of the body of a creature, which bleeds when `bleeds` (B20). */
+const creature = (condition = "unhurt", states = {}, bleeds = false) =>
+  signs("quadruped", condition, states, bleeds);
 /** The signs of the body of another character. */
-const otherCharacter = (condition = "unhurt", states = {}) => signs("biped", condition, states);
+const otherCharacter = (condition = "unhurt", states = {}, bleeds = false) =>
+  signs("biped", condition, states, bleeds);
 const perceivedEntity = (entity, x, y, disposition, health = creature()) => ({
   entity,
   position: { x, y, z: 0 },
@@ -299,6 +315,7 @@ test("the snapshot gives the character the numbers of its own body, and each cre
 });
 
 const u32 = (value) => [value, 0, 0, 0];
+const u64 = (value) => [...u32(value), 0, 0, 0, 0];
 /** B2: the tag of each part on the wire, in the order the protocol lists them. */
 const PART_TAGS = [
   "head",
@@ -329,18 +346,27 @@ const bodyBytes = (plan, perceived) => [
   ...u32(PLANS[plan].length),
   ...PLANS[plan].flatMap((row) => [PART_TAGS.indexOf(row[0]), ...perceived(row)]),
 ];
-/** B33: the bytes of the numbers of a body: its parts, then its blood. */
+/**
+ * B33: the bytes of the numbers of a body: its parts, its blood, then its
+ * bleeding and the blood its wounds will still drain, nothing here.
+ */
 const ownBytes = (plan, points = () => undefined) => [
   ...bodyBytes(plan, ([part, max]) => [...u32(points(part) ?? max), ...u32(max)]),
   ...u32(BLOOD[plan]),
   ...u32(BLOOD[plan]),
+  ...u64(0),
+  ...u32(0),
 ];
-/** B34: the bytes of the signs of a body: its parts, then its condition. */
-const sensedBytes = (plan, condition, states = {}) => [
+/**
+ * B34: the bytes of the signs of a body: its parts, whether it bleeds, then
+ * its condition.
+ */
+const sensedBytes = (plan, condition, states = {}, bleeds = false) => [
   ...bodyBytes(plan, ([part, , carries]) => [
     STATE_TAGS[states[part] ?? "unhurt"],
     ...FUNCTIONS.map((held) => (carries.includes(held) ? 1 : 0)),
   ]),
+  bleeds ? 1 : 0,
   CONDITION_TAGS[condition],
 ];
 
@@ -691,15 +717,19 @@ test("the log line of a death says who died", () => {
 
 test("the state of a struck part and the condition it changes are logged after their hit, on the entity they name alone", () => {
   const changed = indexOf(death, isConditionChange);
-  const before = replay(death.slice(0, changed - 1));
-  const hurt = replay(death.slice(0, changed));
+  // B20, B22: the hit also makes the body bleed, between the state of the
+  // part and the condition.
+  const before = replay(death.slice(0, changed - 2));
+  const hurt = replay(death.slice(0, changed - 1));
   const after = replay(death.slice(0, changed + 1));
 
   // B34, A11: the first hit left the torso of the hostile creature, entity
-  // 1, hurt, and the creature wounded, in that order and at its time.
-  assert.deepEqual(after.log.slice(-3), [
+  // 1, hurt, bleeding, and the creature wounded, in that order and at its
+  // time.
+  assert.deepEqual(after.log.slice(-4), [
     act(250, 0, { kind: "hit", target: 1, part: "torso" }),
     { kind: "part_state", time: 250, entity: 1, part: "torso", state: "hurt" },
+    { kind: "bleeds", time: 250, entity: 1, bleeds: true },
     { kind: "condition", time: 250, entity: 1, condition: "wounded" },
   ]);
   assert.deepEqual(healths(before), [
@@ -716,7 +746,7 @@ test("the state of a struck part and the condition it changes are logged after t
   ]);
   assert.deepEqual(healths(after), [
     [0, whole()],
-    [1, creature("wounded", { torso: "hurt" })],
+    [1, creature("wounded", { torso: "hurt" }, true)],
     [2, creature("unhurt")],
   ]);
   assert.deepEqual(positions(after), positions(before));
@@ -804,16 +834,19 @@ test("the entity list shows the parts of the character with their points, and th
     character,
     `@: ${WHOLE_PARTS}; blood 20/20 (healing time 200, waiting time 0, 0 to a whole body)`,
   );
-  // B34, B35: of another body, the condition, then the state of each part
-  // with the functions it carries.
+  // B34, B35: of another body, the condition, whether it bleeds (B20), then
+  // the state of each part with the functions it carries.
   assert.equal(
     hostile,
-    "entity 1: wounded; head unhurt (live, think); eyes unhurt (see); jaws unhurt (strike); torso hurt (live, retain);" +
+    "entity 1: wounded, bleeding; head unhurt (live, think); eyes unhurt (see); jaws unhurt (strike);" +
+      " torso hurt (live, retain);" +
       " front right leg unhurt (walk); front left leg unhurt (walk); rear right leg unhurt (walk); rear left leg unhurt (walk)",
   );
   assert.equal(summary(neutral), "entity 2: unhurt");
-  // Before the hit, the creature is whole and unhurt.
-  assert.deepEqual(lines(replay(death.slice(0, changed - 1))).map(summary), [
+  // Before the hit, the creature is whole and unhurt: the state of its part
+  // and the sign of its bleeding come between that hit and its condition
+  // (B22).
+  assert.deepEqual(lines(replay(death.slice(0, changed - 2))).map(summary), [
     `@: ${WHOLE_PARTS}`,
     "entity 1: unhurt",
     "entity 2: unhurt",
@@ -862,9 +895,11 @@ function drawn(world, attacking = false) {
 test("the page lists each entity the world holds, with its line, and no dead entity", () => {
   const listed = (last) => drawn(replay(death.slice(0, last + 1))).entities.lines.map(summary);
 
+  // B20, B34: the wound of the hit makes the creature bleed, which its line
+  // says after its condition.
   assert.deepEqual(listed(indexOf(death, isConditionChange)), [
     `@: ${WHOLE_PARTS}`,
-    "entity 1: wounded",
+    "entity 1: wounded, bleeding",
     "entity 2: unhurt",
   ]);
   // A8: the page drawn after the death lists the hostile creature no more.
@@ -872,11 +907,12 @@ test("the page lists each entity the world holds, with its line, and no dead ent
   assert.deepEqual(listed(indexOf(death, isDeath)), [`@: ${WHOLE_PARTS}`, "entity 2: unhurt"]);
 });
 
-test("the page logs a change of condition above the state of the part, above their hit", () => {
+test("the page logs a change of condition above the bleeding, above the state of the part, above their hit", () => {
   // The log shows the newest change first.
   const world = replay(death.slice(0, indexOf(death, isConditionChange) + 1));
-  assert.deepEqual(drawn(world).log.lines.slice(0, 3), [
+  assert.deepEqual(drawn(world).log.lines.slice(0, 4), [
     "250  entity 1 looks wounded",
+    "250  entity 1 starts to bleed",
     "250  entity 1 has its torso hurt",
     "250  @ hits entity 1 on the torso",
   ]);
@@ -924,12 +960,14 @@ test("the recorded attack makes the neutral creature hostile at its next turn, r
     [2, "hostile"],
   ]);
   assert.deepEqual(dispositions(replay(attack)), dispositions(after));
-  // C6, C7, A11: the hit, the state of the part it landed on and the change
-  // of condition it caused change no disposition. Entity 1 acts, then entity
-  // 2 at its turn: its change of disposition, then its strike.
-  assert.deepEqual(replay(attack.slice(0, changed + 2)).log.slice(-6), [
+  // C6, C7, A11: the hit, the state of the part it landed on, the sign of the
+  // body it left bleeding (B20, B22) and the change of condition it caused
+  // change no disposition. Entity 1 acts, then entity 2 at its turn: its
+  // change of disposition, then its strike.
+  assert.deepEqual(replay(attack.slice(0, changed + 2)).log.slice(-7), [
     act(200, 0, { kind: "hit", target: 2, part: "torso" }),
     { kind: "part_state", time: 200, entity: 2, part: "torso", state: "hurt" },
+    { kind: "bleeds", time: 200, entity: 2, bleeds: true },
     { kind: "condition", time: 200, entity: 2, condition: "wounded" },
     act(200, 1, { kind: "stepped", direction: "west" }),
     { kind: "disposition", time: 200, entity: 2, disposition: "hostile" },
@@ -1147,7 +1185,8 @@ test("after the death of its character, the model shows the stranger, controls i
   // D6: the model adds the stranger at its arrival, an unhurt character,
   // over the corpse of the dead one. An arrival carries no body: the
   // snapshot that follows it gives the stranger its parts (D11, B38).
-  const arriving = { kind: "sensed", plan: "biped", parts: [], condition: "unhurt" };
+  // B20: a body that arrives shows no bleeding.
+  const arriving = { kind: "sensed", plan: "biped", parts: [], bleeds: false, condition: "unhurt" };
   assert.deepEqual(
     [...world.entities.values()],
     [perceivedEntity(1, 2, 1, null, otherCharacter()), perceivedEntity(2, 1, 1, null, arriving)],
@@ -1216,7 +1255,14 @@ test("the recorded death of the character hands the client its stranger", () => 
       { kind: "death", time, entity: 0 },
       { kind: "arrival", time: arrival, entity: 2, position: { x: 1, y: 1, z: 0 } },
       act(arrival, 1, { kind: "hit", target: 2, part: "right_leg" }),
-      { kind: "health", time: arrival, entity: 2, health: hurtAt("right_leg", 1) },
+      // B20, B21: the wound drains 1 of blood per 100 time units, 3 in all,
+      // from the whole blood of a body that just arrived.
+      {
+        kind: "health",
+        time: arrival,
+        entity: 2,
+        health: draining(hurtAt("right_leg", 1), 20, 1, 3),
+      },
     ],
   );
   assert.equal(seen.kind, "snapshot");
@@ -1242,9 +1288,11 @@ test("the recorded death of the character hands the client its stranger", () => 
     [1, { x: 2, y: 1, z: 0 }],
     [2, { x: 1, y: 2, z: 0 }],
   ]);
+  // B20, B21: the step south of the stranger, 100 of cost, carried the world
+  // past the first loss of blood of its wound.
   assert.deepEqual(healths(world), [
     [1, otherCharacter()],
-    [2, hurtAt("right_leg", 1)],
+    [2, draining(hurtAt("right_leg", 1), 19, 1, 2)],
   ]);
   assert.deepEqual(world.corpses, [corpse(1, 1, "character", null)]);
   assert.equal(world.costOf(wait), 50);
@@ -1256,14 +1304,20 @@ test("the recorded death of the character hands the client its stranger", () => 
     [`${arrival}  @ arrives`, `${time}  entity 0 dies`],
   );
   // B33, B8: the first numbers were the dead character's, its torso falling
-  // from 8 to 5 then to 2; the last are its stranger's, which `@` now
-  // names.
+  // from 8 to 5 then to 2; the last are its stranger's, which `@` now names.
+  // B20: a body that bleeds gives its numbers again at each loss of blood,
+  // with the same parts, at times `bleeding.rs` pins; the parts leave their
+  // points at a hit alone.
+  const parts = ({ health }) => JSON.stringify(health.parts);
+  const numbered = world.log.filter(({ kind }) => kind === "health");
   assert.deepEqual(
-    world.log.filter(({ kind }) => kind === "health").map(({ time: at, entity, health }) => [at, entity, health]),
+    numbered
+      .filter((entry, index) => index === 0 || parts(entry) !== parts(numbered[index - 1]))
+      .map((entry) => [entry.time, entry.entity, parts(entry)]),
     [
-      [0, 0, hurtAt("torso", 5)],
-      [100, 0, hurtAt("torso", 2)],
-      [arrival, 2, hurtAt("right_leg", 1)],
+      [0, 0, parts({ health: hurtAt("torso", 5) })],
+      [100, 0, parts({ health: hurtAt("torso", 2) })],
+      [arrival, 2, parts({ health: hurtAt("right_leg", 1) })],
     ],
   );
   const [own] = world.log.filter(({ kind, entity }) => kind === "health" && entity === 2);
@@ -1355,27 +1409,34 @@ test("the recorded hits leave the torso of the character at 5 then 2 of 8, and n
   // B33, A11: entity 1 hit the torso of entity 0, then entity 0 perceived
   // the numbers of its own body.
   const { time } = after.log.at(-1);
+  // B20, B21: the wound drains 1 of blood per 100 time units, 3 in all.
+  const struck = draining(hurtAt("torso", 5), 20, 1, 3);
   assert.deepEqual(after.log.slice(-2), [
     act(time, 1, { kind: "hit", target: 0, part: "torso" }),
-    { kind: "health", time, entity: 0, health: hurtAt("torso", 5) },
+    { kind: "health", time, entity: 0, health: struck },
   ]);
   assert.deepEqual(healths(before), [
     [0, whole()],
     [1, otherCharacter()],
   ]);
   assert.deepEqual(healths(after), [
-    [0, hurtAt("torso", 5)],
+    [0, struck],
     [1, otherCharacter()],
   ]);
   assert.deepEqual(drawn(after).entities.lines.map(summary), [`@: ${HURT_TORSO_PARTS}`, "entity 1: unhurt"]);
 
-  // B8, B33: each hit entity 0 survived gave it the numbers of its body,
-  // its torso falling by 3 each time. No change named a sign of entity 1:
-  // nothing struck it.
+  // B8, B33: each hit entity 0 survived gave it the numbers of its body, its
+  // torso falling by 3 each time. B20: the losses of blood between the hits
+  // give those numbers again with the same parts, at times `bleeding.rs`
+  // pins. No change named a sign of entity 1: nothing struck it.
   const { log } = replay(stranger);
+  const parts = ({ health }) => JSON.stringify(health.parts);
+  const numbered = log.filter(({ kind, entity }) => kind === "health" && entity === 0);
   assert.deepEqual(
-    log.filter(({ kind, entity }) => kind === "health" && entity === 0).map(({ health }) => health),
-    [hurtAt("torso", 5), hurtAt("torso", 2)],
+    numbered
+      .filter((entry, index) => index === 0 || parts(entry) !== parts(numbered[index - 1]))
+      .map(parts),
+    [{ health: hurtAt("torso", 5) }, { health: hurtAt("torso", 2) }].map(parts),
   );
   assert.deepEqual(
     log.filter(({ kind }) => kind === "condition" || kind === "part_state"),
@@ -1386,7 +1447,8 @@ test("the recorded hits leave the torso of the character at 5 then 2 of 8, and n
 test("the model holds the healing numbers of the last turn, which the page shows beside the numbers of the body", () => {
   // H7, H10, B41: the turns of the recorded struck character. With a whole
   // body; then with its torso at 5 of 8, 600 to a whole body at 200 the
-  // point; then, after one wait of 50, with its torso at 2 of 8, 1200 less
+  // point; then, after one wait of 50, with its torso at 2 of 8 and one
+  // point of blood drained by its wounds (B20), 7 points at 200 each less
   // the 50 waited.
   const isTurn = (message) => message.kind === "awaited";
   const turns = stranger.flatMap((bytes, index) => (isTurn(decodeServerMessage(bytes)) ? [index] : []));
@@ -1395,15 +1457,18 @@ test("the model holds the healing numbers of the last turn, which the page shows
   assert.deepEqual(held, [
     { healingTime: 200, waitingTime: 0, timeToAWholeBody: 0 },
     { healingTime: 200, waitingTime: 0, timeToAWholeBody: 600 },
-    { healingTime: 200, waitingTime: 50, timeToAWholeBody: 1150 },
+    { healingTime: 200, waitingTime: 50, timeToAWholeBody: 1350 },
   ]);
   // The last turn replaces the numbers of the one before.
   const world = replay(stranger.slice(0, turns[2] + 1));
   world.apply({ kind: "awaited", time: 0, entity: 0, actions: [], healing_time: 20, waiting_time: 5, time_to_a_whole_body: 7 });
   assert.deepEqual(world.healingNumbers, { healingTime: 20, waitingTime: 5, timeToAWholeBody: 7 });
-  // Beside the numbers of the controlled character alone.
+  // Beside the numbers of the controlled character alone. B33: its line
+  // names the blood it has left and the drain of its two wounds, 4 per 100
+  // time units on a hurt torso with 10 still to drain (B20, B21).
   assert.deepEqual(drawn(world).entities.lines, [
-    "@: head 4/4, eyes 2/2, torso 2/8, right arm 4/4, left arm 4/4, right leg 4/4, left leg 4/4; blood 20/20 (healing time 20, waiting time 5, 7 to a whole body)",
+    "@: head 4/4, eyes 2/2, torso 2/8, right arm 4/4, left arm 4/4, right leg 4/4, left leg 4/4;" +
+      " blood 19/20; bleeding 4 per 100, 10 still to drain (healing time 20, waiting time 5, 7 to a whole body)",
     "entity 1: unhurt; head unhurt (live, think); eyes unhurt (see); torso unhurt (live, retain); right arm unhurt (strike);" +
       " left arm unhurt (strike); right leg unhurt (walk); left leg unhurt (walk)",
   ]);

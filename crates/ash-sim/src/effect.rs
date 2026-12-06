@@ -54,9 +54,23 @@ pub(crate) enum Effect {
         remainder: Remainder,
         waiting_time: u64,
     },
+    /// The loss of the bleeding of `entity`, counted up to the time of the
+    /// event of its body, leaves it this body and this remainder (B21).
+    Bleed {
+        entity: EntityId,
+        body: Body,
+        remainder: Remainder,
+    },
     /// A hit opened this wound on `entity` (B7, B11): it joins the wounds it
     /// holds, after those that opened before.
     Wound { entity: EntityId, wound: Wound },
+    /// The wounds of `entity` that stop at `at` leave it: no rule reads a
+    /// wound that stopped (B20, reading 7).
+    StopWounds { entity: EntityId, at: Time },
+    /// The next event of the body of `entity` is due at `due`, in place of
+    /// the entry its body holds now; `None` leaves it no entry (B23,
+    /// reading 8).
+    ScheduleBody { entity: EntityId, due: Option<Time> },
     /// `entity` leaves the world: it is no longer embodied (A8). Its id
     /// stays issued, and the scheduler keeps its entry (F2, F3).
     Remove { entity: EntityId },

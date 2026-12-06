@@ -83,7 +83,7 @@ fn torso(own: OwnHealth) -> (u32, u32) {
 /// character it belongs to (R18), so a test reads the numbers here and
 /// leaves the change out of the list it expects.
 fn torso_numbers(changes: &[PerceivedChange]) -> Vec<(u64, u32, u32)> {
-    changes
+    let mut numbers: Vec<(u64, u32, u32)> = changes
         .iter()
         .filter_map(|change| match change.kind {
             ChangeKind::Health(own) => {
@@ -92,7 +92,12 @@ fn torso_numbers(changes: &[PerceivedChange]) -> Vec<(u64, u32, u32)> {
             }
             _ => None,
         })
-        .collect()
+        .collect();
+    // B20: a body that bleeds gives its numbers again at each loss of blood,
+    // with the same torso. `bleeding.rs` pins those times; here one entry per
+    // change of the torso keeps the time of the hit that caused it.
+    numbers.dedup_by(|next, last| (next.1, next.2) == (last.1, last.2));
+    numbers
 }
 
 /// `changes` without the changes of numbers that `torso_numbers` reads.
@@ -114,6 +119,11 @@ fn torso_of(world: &World, character: EntityId) -> (u32, u32) {
 
 fn condition(time: u64, entity: EntityId, condition: Condition) -> PerceivedChange {
     change(time, entity, ChangeKind::Condition(condition))
+}
+
+/// B20, B34: the sign a body that starts or stops bleeding shows.
+fn bleeds(time: u64, entity: EntityId, bleeds: bool) -> PerceivedChange {
+    change(time, entity, ChangeKind::Bleeds(bleeds))
 }
 
 /// B36: the state `part` of `entity` reached, which every other character
@@ -224,6 +234,7 @@ fn a_hostile_creature_next_to_the_character_strikes_on_each_of_its_turns() {
                 act(0, character, Outcome::Waited),
                 turned_hostile(0, creature, character),
                 hit_the_torso(0, creature, character),
+                bleeds(0, character, true),
                 condition(0, character, Condition::Wounded),
                 act(50, character, Outcome::Waited),
                 act(cost, creature, Outcome::Missed(character)),
@@ -363,6 +374,7 @@ fn among_two_nearest_characters_the_draw_for_the_target_designates_the_one_it_st
                 act(0, east, Outcome::Waited),
                 turned_hostile(0, creature, struck),
                 hit_the_torso(0, creature, struck),
+                bleeds(0, struck, true),
                 condition(0, struck, Condition::Wounded),
             ],
             "seed {seed}"
@@ -446,6 +458,7 @@ fn its_target_pick_ranks_the_nearest_threats_in_creation_order() {
             act(0, north, Outcome::Waited),
             turned_hostile(0, creature, east),
             hit_the_torso(0, creature, east),
+            bleeds(0, east, true),
             condition(0, east, Condition::Wounded),
         ]
     );
@@ -466,7 +479,11 @@ fn the_character_it_does_not_strike_perceives_the_condition_and_the_struck_one_i
         // it perceives no change of disposition toward the struck one.
         let witnessed: Vec<PerceivedChange> = world.perceived_changes_of(witness).collect();
         let mut expected = waits.to_vec();
-        expected.extend([strike, condition(0, struck, Condition::Wounded)]);
+        expected.extend([
+            strike,
+            bleeds(0, struck, true),
+            condition(0, struck, Condition::Wounded),
+        ]);
         assert_eq!(witnessed, expected, "seed {seed}");
         // A9, B33: the struck character perceives its numbers, and no
         // condition.
@@ -584,6 +601,7 @@ fn a_neutral_creature_next_to_a_character_never_attacks_until_provoked() {
                 }
             ),
             part_state(0, creature, Part::Torso, PartState::Hurt),
+            bleeds(0, creature, true),
             condition(0, creature, Condition::Wounded),
             change(
                 0,
@@ -594,6 +612,7 @@ fn a_neutral_creature_next_to_a_character_never_attacks_until_provoked() {
                 },
             ),
             hit_the_torso(0, creature, character),
+            bleeds(0, character, true),
             condition(0, character, Condition::Wounded),
             hit_the_torso(50, creature, character),
             part_state(50, character, Part::Torso, PartState::Hurt),
@@ -788,11 +807,16 @@ fn in_the_skeleton_world_the_creature_kills_the_character_and_strikes_the_strang
     }
     // B36: a single hit leaves every part of a quadruped hurt or out of use,
     // so each hit changes the state of the part its draw named. Those states
-    // are the claim of `body.rs`; the condition and the death are the claim
-    // here.
+    // are the claim of `body.rs`, the bleeding sign of `bleeding.rs`; the
+    // condition and the death are the claim here.
     let seen: Vec<PerceivedChange> = world
         .perceived_changes_of(stranger)
-        .filter(|change| !matches!(change.kind, ChangeKind::PartState { .. }))
+        .filter(|change| {
+            !matches!(
+                change.kind,
+                ChangeKind::PartState { .. } | ChangeKind::Bleeds(_)
+            )
+        })
         .collect();
     let hits: Vec<usize> = seen
         .iter()

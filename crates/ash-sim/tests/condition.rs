@@ -1,8 +1,9 @@
 //! Acceptance of spec 0002, slice S4: the character sees the fight.
 //!
-//! B35 holds four conditions. Only the two a body of whole blood shows are
-//! reachable here: unhurt and wounded. Badly wounded and dying read the
-//! blood, which nothing lowers before the bleeding of spec 0008, slice S3.
+//! B35 holds four conditions. Only the two a body of nearly whole blood
+//! shows are reachable here: unhurt and wounded. Badly wounded and dying
+//! read a blood below half of its maximum, which no run of this target
+//! drains that far.
 //!
 //! The old room of the fixed map, with x to the east and y to the south;
 //! the character starts at (1, 1). The doors at (8, 4) and (4, 5) lead to
@@ -216,8 +217,19 @@ fn the_first_hit_moves_a_creature_from_unhurt_to_wounded_perceived_right_after_t
                     && matches!(state.kind, ChangeKind::PartState { .. })),
                 "seed {seed}, prey {prey}: {state:?}"
             );
+            // B20, B34: the hit opened a wound, so the bleeding comes
+            // between the state of the part and the condition.
             assert_eq!(
                 changes.get(hit + 2),
+                Some(&PerceivedChange {
+                    time,
+                    entity: target,
+                    kind: ChangeKind::Bleeds(true),
+                }),
+                "seed {seed}, prey {prey}"
+            );
+            assert_eq!(
+                changes.get(hit + 3),
                 Some(&PerceivedChange {
                     time,
                     entity: target,
@@ -229,7 +241,7 @@ fn the_first_hit_moves_a_creature_from_unhurt_to_wounded_perceived_right_after_t
             // condition, and the character never perceives its own (A9).
             assert_eq!(
                 condition_changes(&world, character),
-                [hit + 2],
+                [hit + 3],
                 "seed {seed}, prey {prey}"
             );
             let missed_first = changes[..hit]
@@ -277,11 +289,12 @@ fn the_lethal_hit_adds_no_condition_change() {
             }),
             "seed {seed}"
         );
-        // The creature changed condition once, after its first hit and the
-        // state of the part it landed on: a dead creature has no condition.
+        // The creature changed condition once, after its first hit, the
+        // state of the part it landed on and the bleeding it opened: a dead
+        // creature has no condition.
         assert_eq!(
             condition_changes(&world, character),
-            [first + 2],
+            [first + 3],
             "seed {seed}"
         );
     }
@@ -350,17 +363,25 @@ fn each_hit_on_a_character_shows_the_part_and_the_condition_to_the_other_and_its
         // each hit. Twice 5 is more than 8, so the part stays unhurt and the
         // body, no longer whole, turns wounded; twice 2 is 8 or less, so the
         // part turns hurt and the condition stays.
+        // B20, B34: the first hit opens the only wound of the duel, so the
+        // bleeding is a sign of that hit alone.
         let hits = [
-            (5, ChangeKind::Condition(Condition::Wounded)),
+            (
+                5,
+                vec![
+                    ChangeKind::Bleeds(true),
+                    ChangeKind::Condition(Condition::Wounded),
+                ],
+            ),
             (
                 2,
-                ChangeKind::PartState {
+                vec![ChangeKind::PartState {
                     part: Part::Torso,
                     state: PartState::Hurt,
-                },
+                }],
             ),
         ];
-        for (left, sign) in hits {
+        for (left, signs) in hits {
             let mut turns = 0;
             let time = loop {
                 assert!(
@@ -375,7 +396,14 @@ fn each_hit_on_a_character_shows_the_part_and_the_condition_to_the_other_and_its
                 let seen = world.perceived_changes().len();
                 let time = world.clock();
                 assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
-                let changes = &world.perceived_changes()[seen..];
+                // B23: an event of a body comes before the turns of its
+                // time, so the time holds out the next loss of blood, which
+                // the window after the attack would otherwise carry.
+                let changes: Vec<PerceivedChange> = world.perceived_changes()[seen..]
+                    .iter()
+                    .filter(|change| change.time == time)
+                    .copied()
+                    .collect();
                 if is_hit(changes[0], attacker, target) {
                     // A11, B33, B36: the hit, then the numbers of the target,
                     // then its sign, at the same time. No test builds the
@@ -391,11 +419,14 @@ fn each_hit_on_a_character_shows_the_part_and_the_condition_to_the_other_and_its
                     );
                     assert_eq!(
                         changes[2..],
-                        [PerceivedChange {
-                            time,
-                            entity: target,
-                            kind: sign,
-                        }],
+                        signs
+                            .iter()
+                            .map(|&kind| PerceivedChange {
+                                time,
+                                entity: target,
+                                kind,
+                            })
+                            .collect::<Vec<_>>(),
                         "seed {seed}, {left} points left"
                     );
                     break time;
@@ -410,6 +441,7 @@ fn each_hit_on_a_character_shows_the_part_and_the_condition_to_the_other_and_its
                     }],
                     "seed {seed}"
                 );
+
                 misses += 1;
             };
 

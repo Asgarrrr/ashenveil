@@ -310,7 +310,8 @@ fn a_reply_holds_a_hit_by_the_creature_then_the_numbers_of_the_body_of_the_chara
     let hit = hit.expect("asserted above");
     // A11, B6, B8, B33: right after the first hit, the numbers of its own
     // body, at the time of the hit: its torso at 5 of 8, every other part
-    // whole.
+    // whole, whole blood, and the drain of the one wound it carries, 1 per
+    // 100 time units and 3 in all (B20, B21).
     let ServerMessage::Perceived(hit_change) = reply[hit] else {
         unreachable!("the position matched a perceived change");
     };
@@ -319,7 +320,12 @@ fn a_reply_holds_a_hit_by_the_creature_then_the_numbers_of_the_body_of_the_chara
         ServerMessage::Perceived(WireChange {
             time: hit_change.time,
             entity: character,
-            kind: WireKind::Health(body::with(WirePart::Torso, 5)),
+            kind: WireKind::Health(body::draining(
+                body::with(WirePart::Torso, 5),
+                body::BLOOD,
+                1,
+                3
+            )),
         }),
         "{reply:?}"
     );

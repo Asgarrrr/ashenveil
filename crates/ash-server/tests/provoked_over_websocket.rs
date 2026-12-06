@@ -179,7 +179,7 @@ fn the_change_of_disposition_reaches_the_client_and_a_later_snapshot_shows_it() 
     let of_the_creature: Vec<PerceivedChange> = reply
         .iter()
         .filter(|change| change.entity == neutral)
-        .take(4)
+        .take(5)
         .copied()
         .collect();
     // B34, R18: of another body the client perceives signs, never numbers.
@@ -197,6 +197,13 @@ fn the_change_of_disposition_reaches_the_client_and_a_later_snapshot_shows_it() 
     assert_eq!(
         *after,
         [
+            // B20, B22: the wound makes the body bleed, and that sign comes
+            // before its condition.
+            PerceivedChange {
+                time: attacked,
+                entity: neutral,
+                kind: ChangeKind::Bleeds(true),
+            },
             PerceivedChange {
                 time: attacked,
                 entity: neutral,

@@ -128,6 +128,9 @@ impl Store {
             Entry::Arrival { dead } => {
                 ash_core::invariant!("the arrival after {dead:?} is awaited")
             }
+            Entry::Body(entity) => {
+                ash_core::invariant!("the event of the body of {entity:?} is awaited")
+            }
         }
     }
 

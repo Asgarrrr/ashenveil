@@ -260,17 +260,23 @@ fn each_hit_on(
 fn the_client_perceives_the_numbers_of_its_own_body_and_the_signs_of_the_character_it_strikes() {
     let mut session = Session::open();
     let (first, second) = (session.first, session.second);
-    let torso_at = |time, current| PerceivedChange {
-        time,
-        entity: first,
-        kind: ChangeKind::Health(body::with(Part::Torso, current)),
+    // B20, B33: a body that bleeds gives its numbers again at each loss of
+    // blood, so the points of the torso, and not the whole numbers, say what
+    // a hit left.
+    let torso_in = |change: &PerceivedChange| match change.kind {
+        ChangeKind::Health(own) => Some(
+            own.body
+                .part(Part::Torso)
+                .expect("a biped has a torso")
+                .current,
+        ),
+        _ => None,
     };
-
     // B33: the client waits until the torso of its character holds 2 of its
     // 8 points, one hit from falling out of use. Each hit it survives is
     // followed by the numbers of its own body, at the time of the hit: the
     // torso at 5, then at 2 (B8).
-    let left_two = |change: &PerceivedChange| change.kind == torso_at(Time::ZERO, 2).kind;
+    let left_two = |change: &PerceivedChange| torso_in(change) == Some(2);
     let mut waits = 0;
     while !changes(&session.received).iter().any(left_two) {
         assert!(
@@ -283,19 +289,27 @@ fn the_client_perceives_the_numbers_of_its_own_body_and_the_signs_of_the_charact
     }
     let waited = changes(&session.received);
     let hits = each_hit_on(first, &waited);
-    let after_hits: Vec<_> = hits.iter().map(|&(_, after)| after).collect();
+    let after_hits: Vec<_> = hits
+        .iter()
+        .map(|&(_, after)| (after.time, after.entity, torso_in(&after)))
+        .collect();
     let expected: Vec<_> = hits
         .iter()
         .zip([5, 2])
-        .map(|(&(hit, _), current)| torso_at(hit.time, current))
+        .map(|(&(hit, _), current)| (hit.time, first, Some(current)))
         .collect();
     assert_eq!((after_hits.len(), &after_hits), (2, &expected));
-    let given: Vec<_> = waited
+    // R18, B20: every reading of numbers in the window is of the client's own
+    // body, and the torso leaves its points at the hits alone: the losses of
+    // blood between them give the same torso again, at times `bleeding.rs`
+    // pins.
+    let mut given: Vec<_> = waited
         .iter()
         .filter(|change| matches!(change.kind, ChangeKind::Health(_)))
-        .copied()
+        .map(|change| (change.time, change.entity, torso_in(change)))
         .collect();
-    assert_eq!(given, after_hits);
+    given.dedup_by(|next, last| next.2 == last.2);
+    assert_eq!(given, expected);
 
     // B34, R18: the client strikes the second character once and hits. It
     // receives the signs of that character, right after the hit: the state
@@ -324,13 +338,21 @@ fn the_client_perceives_the_numbers_of_its_own_body_and_the_signs_of_the_charact
         (time, second, landed)
     );
     assert_ne!(state, PartState::Unhurt, "{struck:?}");
+    // B20, B22: the wound makes that body bleed, a sign before its condition.
     assert_eq!(
-        struck[2],
-        PerceivedChange {
-            time,
-            entity: second,
-            kind: ChangeKind::Condition(Condition::Wounded),
-        }
+        struck[2..4],
+        [
+            PerceivedChange {
+                time,
+                entity: second,
+                kind: ChangeKind::Bleeds(true),
+            },
+            PerceivedChange {
+                time,
+                entity: second,
+                kind: ChangeKind::Condition(Condition::Wounded),
+            },
+        ]
     );
 
     // A11, B13, D10: the next hit takes the torso of the client's character
@@ -387,7 +409,14 @@ fn the_client_perceives_the_numbers_of_its_own_body_and_the_signs_of_the_charact
             PerceivedChange {
                 time: arrived,
                 entity: stranger,
-                kind: ChangeKind::Health(body::with(Part::Torso, 5)),
+                // B20, B21: the wound on its unhurt torso drains 1 of blood
+                // per 100 time units, 3 in all.
+                kind: ChangeKind::Health(body::draining(
+                    body::with(Part::Torso, 5),
+                    body::BLOOD,
+                    1,
+                    3,
+                )),
             },
         ]
     );
