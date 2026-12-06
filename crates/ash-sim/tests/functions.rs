@@ -497,9 +497,9 @@ fn a_creature_whose_jaws_are_out_of_use_warns_until_its_pursuit_is_fruitless() {
 
     // C33, C34: the give-up time of a being hostile by nature is 800, counted
     // from the later of the time its intention began and its last attack,
-    // both 0. Its first warn comes at 200, the cost of the attack it took
-    // with its jaws hurt, and each warn costs 50: the first turn past 800 is
-    // the one at 850.
+    // both 0. Its first warn comes at 500 or 600, the cost of the aimed
+    // attack it took with its jaws hurt: 250 or 300, doubled (B15, B27, B43).
+    // Each warn costs 50: the first turn past 800 is the one at 850.
     assert_eq!(turned_neutral(&world, creature, character), Some(850));
     let acts = outcomes_of(&world, creature);
     let (attacks_taken, after) = acts.split_at(attacked);

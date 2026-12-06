@@ -4,11 +4,13 @@
 
 use core::num::NonZeroU64;
 
+use ash_core::draw::Purpose;
 use ash_core::time::ActionCost;
 
 use crate::body::PartState;
 use crate::body::combine::Combine;
 use crate::body::function::{Carried, Function};
+use crate::drive;
 use crate::world::Draws;
 
 /// B2: one part of a body. A body addresses a part by this id, never by its
@@ -302,8 +304,13 @@ impl BodyPlan {
         state: impl Fn(Part) -> PartState,
         draws: &mut Draws,
     ) -> Option<Part> {
-        let _ = (aim, state, draws);
-        None
+        let qualified = self
+            .parts()
+            .iter()
+            .filter(|planned| planned.carries().holds(aim))
+            .map(|planned| planned.part)
+            .filter(|&part| state(part) != PartState::OutOfUse);
+        drive::pick_evenly(draws, Purpose::Aim, qualified)
     }
 }
 

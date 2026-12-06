@@ -6,9 +6,7 @@
 //! starts at (1, 1). `world/ambush.rs` puts a being hostile by nature beside
 //! a character in the open hall, under the simulation (C1).
 
-use core::num::NonZeroU64;
-
-use ash_core::draw::{self, Purpose};
+use ash_core::draw::Purpose;
 use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::Direction;
 use ash_sim::action::Action;
@@ -20,6 +18,8 @@ use ash_sim::world::{Setup, World};
 
 #[path = "world/aim.rs"]
 mod aim;
+#[path = "draw/aimed.rs"]
+mod aimed;
 #[path = "world/ambush.rs"]
 mod ambush;
 #[path = "perception/attacks.rs"]
@@ -48,6 +48,7 @@ mod tile;
 mod turns;
 
 use aim::aim_east;
+use aimed::aims_at;
 use ambush::ambush;
 use attacks::attacks;
 use location::lands_on;
@@ -77,18 +78,6 @@ const ATTACKS: usize = 4;
 /// assertion. Three characters wait 5 each at speed 10, and an aimed attack
 /// of the creature costs 250 or 300.
 const MOST_WAITS: usize = 2_000;
-
-/// B43, B46: the part of a biped the aim draw number `index` of `creature`
-/// names on the world of `seed`, when both carriers of live qualify: the
-/// draw mapped below two picks among them in plan order.
-fn aims_at(seed: u64, creature: EntityId, index: u64) -> Part {
-    const TWO: NonZeroU64 = NonZeroU64::new(2).expect("2 is not zero");
-    let drawn = draw::below(draw::draw(seed, Purpose::Aim, creature, index), TWO);
-    match drawn {
-        0 => LIVE_OF_A_BIPED[0],
-        _ => LIVE_OF_A_BIPED[1],
-    }
-}
 
 /// The attacks `entity` made, hit or miss, on any target.
 fn attacks_of(world: &World, entity: EntityId) -> Vec<Outcome> {

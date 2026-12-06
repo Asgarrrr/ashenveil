@@ -713,13 +713,14 @@ test("after the death the world goes on without the dead creature", () => {
   const world = replay(death);
 
   // The character stepped onto the tile the dead creature left (A8). Its
-  // last move cost 134, the move of a body with one leg hurt (B14).
+  // last move cost 150, the move of a body with its head hurt (B17).
   assert.deepEqual(positions(world), [
     [0, { x: 4, y: 1, z: 0 }],
-    [2, { x: 3, y: 1, z: 0 }],
+    [2, { x: 4, y: 2, z: 0 }],
   ]);
-  assert.equal(world.time, 584);
-  assert.equal(world.costOf(strike("west")), 100, "the neutral creature stands west");
+  assert.equal(world.time, 650);
+  // B17: a hurt head raises the attack by half too.
+  assert.equal(world.costOf(strike("south")), 150, "the neutral creature stands south");
   assert.equal(world.log.filter(({ kind }) => kind === "death").length, 1);
   // R17: the client resumes with the count of the changes it holds, so the
   // log holds every perceived change: a death is one.
@@ -953,10 +954,10 @@ test("the page lists each entity the world holds, with its line, and no dead ent
     "entity 2: unhurt",
   ]);
   // A8: the page drawn after the death lists the hostile creature no more.
-  // A13, B8: its strike hit the left leg of the character, which that line
+  // A13, B8, B43: its strike named the head of the character, which that line
   // shows at 1 of 4.
   assert.deepEqual(listed(indexOf(death, isDeath)), [
-    `@: ${WHOLE_PARTS.replace("left leg 4/4", "left leg 1/4")}`,
+    `@: ${WHOLE_PARTS.replace("head 4/4", "head 1/4")}`,
     "entity 2: unhurt",
   ]);
 });

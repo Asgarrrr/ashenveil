@@ -31,6 +31,8 @@ use ash_sim::world::{Setup, World};
 
 #[path = "perception/act.rs"]
 mod act;
+#[path = "draw/aimed.rs"]
+mod aimed;
 #[path = "perception/attacks.rs"]
 mod attacks;
 #[path = "perception/change.rs"]
@@ -55,6 +57,7 @@ mod strike;
 mod tile;
 
 use act::act;
+use aimed::aims_at;
 use attacks::attacks;
 use change::change;
 use is_attack::is_attack;
@@ -195,9 +198,10 @@ fn to(world: &mut World, character: EntityId) {
 
 #[test]
 fn a_hostile_creature_next_to_the_character_strikes_on_each_of_its_turns() {
-    // A5, A14: 100 divided by the speed of the creature. The character
-    // waits for 50 each time.
-    for (speed, cost) in [(2, 50), (1, 100)] {
+    // A5, A14, B27: an attack at the torso of a biped costs 100 plus 150,
+    // divided by the speed of the creature. The character waits for 50 each
+    // time.
+    for (speed, cost) in [(2, 125), (1, 250)] {
         let next_to_the_character = |seed| {
             let mut world = Setup::new(seed, Speed::new(1));
             let creature = world.create_entity(
@@ -209,38 +213,45 @@ fn a_hostile_creature_next_to_the_character_strikes_on_each_of_its_turns() {
             );
             (world.start(), creature)
         };
-        // Its first attack hits a torso, its second misses (A6, B25).
+        // Its first attack hits, its second misses (A6), and both name the
+        // torso (B43, B44).
         let (_, creature) = next_to_the_character(0);
         let seed = seed_where(|seed| {
             strikes(seed, creature, 0)
                 && !strikes(seed, creature, 1)
-                && on_the_torso(seed, creature, 0, BodyPlan::Biped)
+                && (0..2).all(|index| aims_at(seed, creature, index) == Part::Torso)
         });
         let (mut world, creature) = next_to_the_character(seed);
         let character = world.awaited();
 
-        for _ in 0..2 {
+        // The character waits until the creature acts again. Its entry
+        // became due before the one of the character, so it acts first at
+        // an equal time (R8).
+        for _ in 0..MOST_TURNS {
+            if outcomes_of(&world, creature).len() == 2 {
+                break;
+            }
             assert_eq!(world.submit(Action::Wait), Ok(()));
         }
+        let waits = (50..cost)
+            .step_by(50)
+            .map(|time| act(time, character, Outcome::Waited));
 
         // B8, B37: the hit removes 3 of the 8 points of the torso; the miss
         // changes nothing else. B35: the body is no longer whole, so the
         // condition becomes wounded. The creature acts at zero, then once its
         // cost has passed. C6: it turns hostile at its first turn, right
         // before its strike.
-        assert_eq!(
-            signs(world.perceived_changes()),
-            [
-                act(0, character, Outcome::Waited),
-                turned_hostile(0, creature, character),
-                hit_the_torso(0, creature, character),
-                bleeds(0, character, true),
-                condition(0, character, Condition::Wounded),
-                act(50, character, Outcome::Waited),
-                act(cost, creature, Outcome::Missed(character)),
-            ],
-            "speed {speed}"
-        );
+        let mut expected = vec![
+            act(0, character, Outcome::Waited),
+            turned_hostile(0, creature, character),
+            hit_the_torso(0, creature, character),
+            bleeds(0, character, true),
+            condition(0, character, Condition::Wounded),
+        ];
+        expected.extend(waits);
+        expected.push(act(cost, creature, Outcome::Missed(character)));
+        assert_eq!(signs(world.perceived_changes()), expected, "speed {speed}");
         assert_eq!(
             torso_numbers(world.perceived_changes()),
             [(0, 5, 8)],
@@ -275,8 +286,8 @@ fn times_of_the_acts_of(world: &World, entity: EntityId) -> Vec<u64> {
 }
 
 /// C22, C25, C27: a pick among one attack draws nothing. The attack takes
-/// the first draw of the creature for its purpose, and its hit the first for
-/// the hit location (B46).
+/// the first draw of the creature for its purpose, and its aim the first for
+/// the purpose aim: an aimed hit draws no hit location (B43, B46).
 #[test]
 fn next_to_one_character_a_turn_of_the_creature_draws_the_attack_and_its_location() {
     let next_to_the_character = |seed| {
@@ -289,12 +300,12 @@ fn next_to_one_character_a_turn_of_the_creature_draws_the_attack_and_its_locatio
         (world.start(), creature)
     };
     // Its first draw for the purpose attack hits, its second misses (A6).
-    // B25: its first draw for the hit location lands on a torso.
+    // B43, B44: its first draw for the purpose aim names the torso.
     let (_, creature) = next_to_the_character(0);
     let seed = seed_where(|seed| {
         strikes(seed, creature, 0)
             && !strikes(seed, creature, 1)
-            && on_the_torso(seed, creature, 0, BodyPlan::Biped)
+            && aims_at(seed, creature, 0) == Part::Torso
     });
     let (mut world, creature) = next_to_the_character(seed);
     let character = world.awaited();
@@ -310,7 +321,8 @@ fn next_to_one_character_a_turn_of_the_creature_draws_the_attack_and_its_locatio
     );
     assert_eq!(world.draw_count(creature, Purpose::Target), 0);
     assert_eq!(world.draw_count(creature, Purpose::Attack), 1);
-    assert_eq!(world.draw_count(creature, Purpose::HitLocation), 1);
+    assert_eq!(world.draw_count(creature, Purpose::Aim), 1);
+    assert_eq!(world.draw_count(creature, Purpose::HitLocation), 0);
 }
 
 /// Two characters stand west and east of a hostile creature.

@@ -482,18 +482,21 @@ fn attack_on(
     target: EntityId,
 ) -> Option<Action> {
     let from = perception.position(perception.viewer());
-    let plain = offers.iter().map(|offer| offer.action).find(|&action| {
-        matches!(action, Action::Attack { direction, aim: None }
-            if perception.occupant(from.step(direction)) == Some(target))
+    let direction = offers.iter().find_map(|offer| match offer.action {
+        Action::Attack {
+            direction,
+            aim: None,
+        } if perception.occupant(from.step(direction)) == Some(target) => Some(direction),
+        _ => None,
     })?;
-    let Action::Attack { direction, .. } = plain else {
-        ash_core::invariant!("{plain:?} is no attack")
-    };
-    let aimable = |action: Action| matches!(action, Action::Attack { direction: toward, aim: Some(_) } if toward == direction);
+    let plain = Action::attack(direction);
     let Some(aim) = own_state.aim() else {
         return Some(plain);
     };
-    if !offers.iter().any(|offer| aimable(offer.action)) {
+    let aims = offers
+        .iter()
+        .any(|offer| matches!(offer.action, Action::Attack { aim: Some(_), .. }));
+    if !aims {
         return Some(plain);
     }
     let signs = perception.sensed_health(target).body;

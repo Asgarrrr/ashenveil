@@ -434,21 +434,24 @@ fn the_world_runs_on_past_the_scheduler_entry_of_the_dead_creature() {
         let seen = world.perceived_changes().len();
         let died_at = world.clock();
 
-        // The creature, at speed 1, acted for 100 at most (R6): its entry is
-        // due before the character has waited four times, for 25 each (R6).
-        let waits: u64 = 80;
-        for _ in 0..waits {
+        // The creature, at speed 1, acted for 300 at most, an aim at a head
+        // (R6, B27): its entry is due before the character has waited twelve
+        // times, for 25 each, or 38 with a hurt head (R6, B17).
+        let mut paid = 0;
+        for _ in 0..80 {
+            paid += world
+                .offers_of(character)
+                .iter()
+                .find(|offer| offer.action == Action::Wait)
+                .map(|offer| offer.cost.units())
+                .expect("a wait is always offered");
             assert_eq!(world.submit(Action::Wait), Ok(()));
             // The world never awaits the dead creature.
             assert_eq!(world.awaited(), character, "seed {seed}");
         }
 
         // R7: the clock ran at the character's cost alone.
-        assert_eq!(
-            world.clock().units() - died_at.units(),
-            waits * 25,
-            "seed {seed}"
-        );
+        assert_eq!(world.clock().units() - died_at.units(), paid, "seed {seed}");
         let after = &world.perceived_changes()[seen..];
         // The dead creature acts nothing and is never named again.
         assert!(

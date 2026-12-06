@@ -24,6 +24,8 @@ use ash_sim::perception::{ChangeKind, Disposition, Outcome, PerceivedChange};
 use ash_sim::species::{Parameters, Species};
 use ash_sim::world::{Setup, World};
 
+#[path = "draw/aimed.rs"]
+mod aimed;
 #[path = "perception/attacks.rs"]
 mod attacks;
 #[path = "perception/change.rs"]
@@ -41,6 +43,7 @@ mod strike;
 #[path = "world/tile.rs"]
 mod tile;
 
+use aimed::aims_at;
 use attacks::attacks;
 use change::change;
 use location::lands_on;
@@ -66,6 +69,13 @@ fn kills_with_torso_hits(seed: u64, killer: EntityId) -> bool {
         strikes(seed, killer, index)
             && lands_on(seed, killer, index, BodyPlan::Biped) == Part::Torso
     })
+}
+
+/// B43, B44: whether the first two strikes of `killer`, a being hostile by
+/// nature, both hit and both name the head of the biped it strikes: a head
+/// of 4 points takes 3 a hit (B6, B8), so the second hit kills (B13).
+fn kills_with_head_hits(seed: u64, killer: EntityId) -> bool {
+    (0..2).all(|index| strikes(seed, killer, index) && aims_at(seed, killer, index) == Part::Head)
 }
 
 /// The commands a run may take before it fails its test.
@@ -584,12 +594,12 @@ fn a_creature_that_senses_its_target_killed_by_another_entity_holds_no_intention
  {
     // C31, amendment 3, amendment 4: in the hall, a second being hostile
     // by nature, the killer, at speed 2, strikes the character next to it
-    // at 0, 50 and 100, three hits on one torso on these seeds. The creature
-    // 6 moves away targets the character at zero and steps toward it at 0
-    // and 100, 4 tiles away at the death: it never strikes. R8: it acts
-    // before the killer at 100, so it senses the death at its next turn, at
-    // 200, where it holds no intention and regards no other entity as a
-    // threat, so it roams; it does not walk on to the tile of the corpse.
+    // at 0 and 150, two hits on its head on these seeds: an aim at the head
+    // costs 300 (B27). The creature 6 moves away targets the character at
+    // zero and steps toward it at 0 and 100, 4 tiles away at the death: it
+    // never strikes. It senses the death at its next turn, at 200, where it
+    // holds no intention and regards no other entity as a threat, so it
+    // roams; it does not walk on to the tile of the corpse.
     let setup = |seed| {
         let mut world = Setup::new(seed, Speed::new(1));
         let character = world.create_entity(
@@ -607,7 +617,7 @@ fn a_creature_that_senses_its_target_killed_by_another_entity_holds_no_intention
         (world.start(), character, killer, creature)
     };
     let (_, _, killer, _) = setup(0);
-    let seeds: [u64; 4] = seeds_where(|seed| kills_with_torso_hits(seed, killer));
+    let seeds: [u64; 4] = seeds_where(|seed| kills_with_head_hits(seed, killer));
     for seed in seeds {
         let (mut world, character, killer, creature) = setup(seed);
 
@@ -621,7 +631,7 @@ fn a_creature_that_senses_its_target_killed_by_another_entity_holds_no_intention
             .collect();
         assert_eq!(
             died,
-            [change(100, character, ChangeKind::Death)],
+            [change(150, character, ChangeKind::Death)],
             "seed {seed}"
         );
         let struck = |attacker| {
@@ -630,7 +640,7 @@ fn a_creature_that_senses_its_target_killed_by_another_entity_holds_no_intention
                 .filter(|&outcome| attacks(outcome, character))
                 .count()
         };
-        assert_eq!((struck(killer), struck(creature)), (3, 0), "seed {seed}");
+        assert_eq!((struck(killer), struck(creature)), (2, 0), "seed {seed}");
         assert_eq!(act_times(&world, creature), [0, 100, 200], "seed {seed}");
         assert_eq!(world.draw_count(creature, Purpose::Roam), 1, "seed {seed}");
     }
