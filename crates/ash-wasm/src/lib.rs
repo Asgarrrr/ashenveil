@@ -175,6 +175,8 @@ fn health_json(health: PerceivedHealth) -> String {
             body,
             blood,
             blood_max,
+            bleeding,
+            still_to_drain,
         }) => {
             let parts = body
                 .parts()
@@ -189,11 +191,15 @@ fn health_json(health: PerceivedHealth) -> String {
                 .collect::<Vec<_>>()
                 .join(",");
             format!(
-                r#"{{"kind":"own","plan":"{}","parts":[{parts}],"blood":{blood},"blood_max":{blood_max}}}"#,
+                r#"{{"kind":"own","plan":"{}","parts":[{parts}],"blood":{blood},"blood_max":{blood_max},"bleeding":{bleeding},"still_to_drain":{still_to_drain}}}"#,
                 plan_name(body.plan())
             )
         }
-        PerceivedHealth::Sensed(SensedHealth { body, condition }) => {
+        PerceivedHealth::Sensed(SensedHealth {
+            body,
+            bleeds,
+            condition,
+        }) => {
             let parts = body
                 .parts()
                 .map(|(part, signs)| {
@@ -207,7 +213,7 @@ fn health_json(health: PerceivedHealth) -> String {
                 .collect::<Vec<_>>()
                 .join(",");
             format!(
-                r#"{{"kind":"sensed","plan":"{}","parts":[{parts}],"condition":"{}"}}"#,
+                r#"{{"kind":"sensed","plan":"{}","parts":[{parts}],"bleeds":{bleeds},"condition":"{}"}}"#,
                 plan_name(body.plan()),
                 condition_name(condition)
             )
@@ -320,6 +326,7 @@ fn change_json(change: PerceivedChange) -> String {
                 part_state_name(state)
             ),
         ),
+        ChangeKind::Bleeds(bleeds) => ("bleeds", format!(r#","bleeds":{bleeds}"#)),
     };
     format!(
         r#"{{"kind":"{kind}","time":{},"entity":{}{field}}}"#,

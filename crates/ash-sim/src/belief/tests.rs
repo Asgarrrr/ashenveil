@@ -17,6 +17,7 @@ const COMMANDS: usize = 400;
 /// belief.
 #[test]
 fn an_entity_whose_intention_ended_holds_no_belief() {
+    let mut marked_the_death = 0_u32;
     for seed in 0..16 {
         let mut world = World::new(seed, Speed::new(1));
         let at = |x| TilePosition { x, y: 6, z: 0 };
@@ -47,16 +48,26 @@ fn an_entity_whose_intention_ended_holds_no_belief() {
             let own_state = world.store().own_state(creature);
             (own_state.intention().is_some(), own_state.belief())
         };
+        // B20, B23: the character can bleed out, and a body event runs before
+        // the turns of its time, so its death can fall right before the turn
+        // of the creature that ends the intention. No state is then left to
+        // read between the two.
         let (intends, belief) = own_state(&world);
-        assert!(intends, "seed {seed}");
-        assert!(
-            belief.is_some_and(|belief| belief.target_died),
-            "seed {seed}: {belief:?}"
-        );
+        if intends {
+            assert!(
+                belief.is_some_and(|belief| belief.target_died),
+                "seed {seed}: {belief:?}"
+            );
+            marked_the_death += 1;
 
-        let acted = acts(&world);
-        wait_until(&mut world, &|world| acts(world) > acted);
+            let acted = acts(&world);
+            wait_until(&mut world, &|world| acts(world) > acted);
+        }
 
         assert_eq!(own_state(&world), (false, None), "seed {seed}");
     }
+    assert!(
+        marked_the_death > 0,
+        "no seed read the creature between the death and its next turn"
+    );
 }

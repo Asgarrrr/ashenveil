@@ -12,7 +12,9 @@ use ash_core::time::Time;
 
 use crate::belief::Belief;
 use crate::body::Body;
+use crate::body::blood::Remainder;
 use crate::body::plan::BodyPlan;
+use crate::body::wound::Wound;
 use crate::controller::Controller;
 use crate::death::Corpse;
 use crate::intention::Intention;
@@ -33,6 +35,14 @@ pub(super) struct Entity {
     pub(super) parameters: Parameters,
     /// B2, B19: the current points of each part of its plan, and its blood.
     pub(super) body: Body,
+    /// B11, B20, F6: the wounds its hits opened, in the order they opened. A
+    /// wound that stopped is dropped (reading 7). Written by the rules of the
+    /// body alone (C39).
+    pub(super) wounds: Vec<Wound>,
+    /// B21, F6: what its bleeding drained short of a whole blood point, and
+    /// the time up to which that loss is counted. Written by the rules of
+    /// the body alone (C39).
+    pub(super) remainder: Remainder,
     /// H3, H4: the time units waited since the last point regained.
     pub(super) waiting_time: u64,
     /// C11, F6: at most one memory of a harm per species, written by the
@@ -117,6 +127,9 @@ impl Store {
             Entry::Turn(character) => character,
             Entry::Arrival { dead } => {
                 ash_core::invariant!("the arrival after {dead:?} is awaited")
+            }
+            Entry::Body(entity) => {
+                ash_core::invariant!("the event of the body of {entity:?} is awaited")
             }
         }
     }
@@ -253,6 +266,20 @@ impl Store {
     /// R18); every other character reads the signs of B34.
     pub(crate) fn body(&self, entity: EntityId) -> Body {
         self.entity(entity).body
+    }
+
+    /// B11, B20: the wounds of `entity` that bleed, in the order they
+    /// opened. Only its own controller may learn their numbers (B33, R18);
+    /// every other character reads whether it bleeds (B34).
+    pub(crate) fn wounds(&self, entity: EntityId) -> &[Wound] {
+        &self.entity(entity).wounds
+    }
+
+    /// B21: what the bleeding of `entity` drained short of a whole blood
+    /// point, and the time up to which that loss is counted. No character
+    /// perceives it (B33).
+    pub(crate) fn remainder(&self, entity: EntityId) -> Remainder {
+        self.entity(entity).remainder
     }
 
     /// The body plan of `entity` (B1). Its species gives it, and no rule

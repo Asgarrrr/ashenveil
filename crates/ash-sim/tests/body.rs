@@ -16,23 +16,24 @@
 //! 5 ####.####
 //! ```
 
-use ash_core::entity::{EntityId, Speed};
-use ash_core::tile::{Direction, TilePosition};
+use ash_core::entity::EntityId;
+use ash_core::tile::Direction;
 use ash_core::time::Time;
 use ash_sim::action::Action;
 use ash_sim::body::function::{self, Function};
 use ash_sim::body::plan::{BodyPlan, Part};
 use ash_sim::body::{Body, PartState};
 use ash_sim::combat::Condition;
-use ash_sim::controller::Controller;
 use ash_sim::perception::{ChangeKind, Outcome, OwnHealth, PerceivedChange, PerceivedHealth};
 use ash_sim::species::Species;
-use ash_sim::world::{Setup, World};
+use ash_sim::world::World;
 
 #[path = "perception/act.rs"]
 mod act;
 #[path = "perception/change.rs"]
 mod change;
+#[path = "world/duel.rs"]
+mod duel;
 #[path = "draw/location.rs"]
 mod location;
 #[path = "perception/perceived.rs"]
@@ -46,66 +47,30 @@ mod strike;
 
 use act::act;
 use change::change;
+use duel::{STRIKER_SPEED, TARGET_TILE, attacker_of_a_duel, duel, own};
 use location::lands_on;
 use perceived::perceived;
 use perceived_by::perceived_by;
 use seed::seed_where;
 use strike::strikes;
 
-/// The tile east of the start tile, where the target of every duel stands.
-const TARGET_TILE: TilePosition = TilePosition { x: 2, y: 1, z: 0 };
-
-/// R6: the speed of an attacker that strikes ten times faster than its
-/// target waits, so the target heals nothing between two blows.
-const STRIKER_SPEED: u64 = 10;
-
 /// Turns after which a rest that has not filled a body fails.
 const MOST_TURNS: usize = 400;
 
-/// Two entities side by side, both under a player's controller so that
-/// neither acts on its own: the attacker on the start tile of every world,
-/// and a target of `species` east of it. The test drives every turn.
-fn duel(
-    seed: u64,
-    attacker_speed: u64,
-    species: Species,
-    target_speed: u64,
-) -> (World, EntityId, EntityId) {
-    let mut setup = Setup::new(seed, Speed::new(attacker_speed));
-    let attacker = setup.awaited();
-    let target = setup.create_entity(
-        species.parameters().with_speed(Speed::new(target_speed)),
-        TARGET_TILE,
-        Controller::Player,
-    );
-    (setup.start(), attacker, target)
-}
-
-/// The attacker of every duel. Ids do not depend on the seed, so a predicate
-/// on the draws of the attacker reads it before its world exists.
-fn attacker_of_a_duel() -> EntityId {
-    let (_, attacker, _) = duel(0, 1, Species::Character, 1);
-    attacker
-}
-
 /// `actor` takes `action` at its next turn, every other entity waiting until
-/// then (H1). The time it acted at.
+/// then (H1). The time it acted at. The bound fails by assertion instead of
+/// hanging when a death leaves no turn of `actor` to come (B22, D1).
+#[track_caller]
 fn act_as(world: &mut World, actor: EntityId, action: Action) -> Time {
-    while world.awaited() != actor {
+    for _ in 0..MOST_TURNS {
+        if world.awaited() == actor {
+            let time = world.clock();
+            assert_eq!(world.submit(action), Ok(()));
+            return time;
+        }
         assert_eq!(world.submit(Action::Wait), Ok(()));
     }
-    let time = world.clock();
-    assert_eq!(world.submit(action), Ok(()));
-    time
-}
-
-/// B33: the numbers of the body of `entity`, which only its own controller
-/// receives (R18). Test evidence, as the offers of a creature are.
-fn own(world: &World, entity: EntityId) -> OwnHealth {
-    match perceived(world, entity, entity).health {
-        PerceivedHealth::Own(own) => own,
-        PerceivedHealth::Sensed(_) => panic!("{entity:?} reads no numbers of its own"),
-    }
+    panic!("{MOST_TURNS} turns bring no turn of {actor:?}")
 }
 
 /// B2: the current points of `part` of `entity`.
@@ -150,7 +115,10 @@ fn signs_of(world: &World, viewer: EntityId, entity: EntityId) -> Vec<PerceivedC
             change.entity == entity
                 && matches!(
                     change.kind,
-                    ChangeKind::Condition(_) | ChangeKind::PartState { .. } | ChangeKind::Health(_)
+                    ChangeKind::Condition(_)
+                        | ChangeKind::PartState { .. }
+                        | ChangeKind::Bleeds(_)
+                        | ChangeKind::Health(_)
                 )
         })
         .collect()
@@ -191,8 +159,8 @@ fn a_plain_hit_lands_on_the_part_its_draw_names() {
             assert_eq!(points.current, points.max, "{part:?}");
         }
     }
-    // B6, B22: the blood of a character is 20, and no rule of this slice
-    // lowers it.
+    // B6, B19: the blood of a character is 20, and the wound the hit opened
+    // has drained none of it yet (B21).
     assert_eq!((struck.blood.current, struck.blood.max), (20, 20));
 
     // B36: the hit names the part, and both characters perceive it.
@@ -220,13 +188,18 @@ fn a_plain_hit_lands_on_the_part_its_draw_names() {
         state(&world, attacker, target, Part::Torso),
         PartState::Unhurt
     );
+    // B20, B34: the hit opened a wound, so the body bleeds, a sign that comes
+    // before the condition.
     assert_eq!(
         signs_of(&world, attacker, target),
-        [change(
-            hit.units(),
-            target,
-            ChangeKind::Condition(Condition::Wounded)
-        )]
+        [
+            change(hit.units(), target, ChangeKind::Bleeds(true)),
+            change(
+                hit.units(),
+                target,
+                ChangeKind::Condition(Condition::Wounded)
+            ),
+        ]
     );
 }
 
@@ -255,6 +228,7 @@ fn a_hit_that_leaves_a_part_hurt_shows_its_state_and_no_number() {
     assert_eq!(
         signs_of(&world, attacker, target),
         [
+            change(first.units(), target, ChangeKind::Bleeds(true)),
             change(
                 first.units(),
                 target,
@@ -419,9 +393,9 @@ fn rest_to_a_whole_body(world: &mut World, target: EntityId) {
     panic!("{MOST_TURNS} turns leave the body of {target:?} short of whole");
 }
 
-/// B39: the point goes to the part that misses the most points, the first in
-/// plan order among equals. The blood is at its maximum here, so no point
-/// goes to it.
+/// B39: the blood takes every point before any part, then the point goes to
+/// the part that misses the most points, the first in plan order among
+/// equals.
 #[test]
 fn a_wait_heals_the_part_that_misses_the_most_first_in_plan_order() {
     let (mut world, target, leg) = struck_on_the_torso_and_a_leg(healing_seed());
@@ -429,14 +403,38 @@ fn a_wait_heals_the_part_that_misses_the_most_first_in_plan_order() {
 
     rest_to_a_whole_body(&mut world, target);
 
-    // The torso misses 2 and the leg 3, so the leg takes the first point;
-    // then the torso wins the tie at 2 and 2 by plan order, and so on.
-    let regained: Vec<(u32, u32)> = own_numbers(&world, target)
+    let numbers: Vec<OwnHealth> = own_numbers(&world, target)
         .into_iter()
         .skip(struck)
-        .map(|own| (points_of(&own, Part::Torso), points_of(&own, leg)))
         .collect();
-    assert_eq!(regained, [(6, 1), (6, 2), (7, 2), (7, 3), (8, 3), (8, 4)]);
+    let parts = |own: &OwnHealth| (points_of(own, Part::Torso), points_of(own, leg));
+    // B20, B39: the two wounds drain blood, and no part takes a point back
+    // while the blood is short of its maximum.
+    assert!(
+        numbers
+            .iter()
+            .all(|own| own.blood.current == own.blood.max || parts(own) == (5, 1)),
+        "{:?}",
+        numbers
+            .iter()
+            .map(|own| (parts(own), own.blood.current))
+            .collect::<Vec<_>>()
+    );
+    // The torso misses 2 and the leg 3, so the leg takes the first point;
+    // then the torso wins the tie at 2 and 2 by plan order, and so on.
+    let regained = numbers
+        .iter()
+        .map(parts)
+        .fold(Vec::new(), |mut order, points| {
+            if order.last() != Some(&points) {
+                order.push(points);
+            }
+            order
+        });
+    assert_eq!(
+        regained,
+        [(5, 1), (6, 1), (6, 2), (7, 2), (7, 3), (8, 3), (8, 4)]
+    );
 }
 
 /// H5, B40: waiting time adds up only while the body is not whole, so a
@@ -446,10 +444,15 @@ fn a_whole_body_stops_adding_up_waiting_time() {
     let (mut world, target, _) = struck_on_the_torso_and_a_leg(healing_seed());
     rest_to_a_whole_body(&mut world, target);
     let waiting = |world: &mut World| {
-        while world.awaited() != target {
+        // The bound fails by assertion instead of hanging when a death
+        // leaves no turn of the target to come (B22, D1).
+        for _ in 0..MOST_TURNS {
+            if world.awaited() == target {
+                return world.turn(target).map(|turn| turn.waiting_time);
+            }
             assert_eq!(world.submit(Action::Wait), Ok(()));
         }
-        world.turn(target).map(|turn| turn.waiting_time)
+        panic!("{MOST_TURNS} turns bring no turn of {target:?}")
     };
     let before = waiting(&mut world);
     let numbers = own_numbers(&world, target).len();

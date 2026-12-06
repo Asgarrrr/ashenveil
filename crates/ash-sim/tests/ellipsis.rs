@@ -379,11 +379,14 @@ fn a_creature_wounded_before_the_death_heals_during_the_ellipsis() {
 
     // D12, A11, B35: the hit left the creature wounded, at the time of the
     // hit, before the death. H4, B38, B40: its waits during the ellipsis
-    // made it whole again, so unhurt, before the arrival, at its 2nd wait
+    // made it whole again, so unhurt, before the arrival, at its 4th wait
     // after the hit. The hit removed 3 of the 6 points of the torso the
-    // seed pinned (B37); a creature regains one point for each 20 of
-    // waiting (H3, C34), and a wait costs 50 at speed 1 (R6), so the first
-    // wait gives 2 points and the second the last one.
+    // seed pinned (B37), and the wound it opened drained 6 blood: the hurt
+    // torso halves retain, so the wound drains 2 per 100 over its 300 time
+    // units (B18, B20, B21). A creature regains one point for each 20 of
+    // waiting (H3, C34), and a wait costs 50 at speed 1 (R6), so its waits
+    // give 2 points, then 3 with the remainder, and the 4th reaches the 9
+    // the body misses. It roams between them, which heals nothing (H1).
     let died = death_time(&world, character);
     let conditions = conditions_of(&world, hostile);
     let changes = world.perceived_changes();
@@ -393,8 +396,8 @@ fn a_creature_wounded_before_the_death_heals_during_the_ellipsis() {
         .filter(|change| {
             change.entity == hostile && change.kind == ChangeKind::Act(Outcome::Waited)
         })
-        .nth(1)
-        .expect("2 waits of the creature after the hit");
+        .nth(3)
+        .expect("4 waits of the creature after the hit");
     assert_eq!(
         conditions
             .iter()

@@ -270,19 +270,27 @@ pub struct PartSigns {
 }
 
 /// B33: what the character perceives of its own body: the points and the
-/// maximum of each part of its plan, and its blood.
+/// maximum of each part of its plan, its blood, and what its wounds drain.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OwnHealth {
     pub body: PerceivedBody<PartPoints>,
     pub blood: u32,
     pub blood_max: u32,
+    /// B33: the blood it loses per 100 time units.
+    pub bleeding: u64,
+    /// B33: the blood its wounds will still drain at its present value of
+    /// retain.
+    pub still_to_drain: u32,
 }
 
 /// B34, B35: what the character perceives of another body: the state of
-/// each part of its plan, what each part carries, and its condition.
+/// each part of its plan, what each part carries, whether it bleeds, and its
+/// condition.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SensedHealth {
     pub body: PerceivedBody<PartSigns>,
+    /// B34: whether it bleeds, a sign and no number.
+    pub bleeds: bool,
     pub condition: Condition,
 }
 
@@ -341,6 +349,9 @@ pub enum ChangeKind {
     /// A hit or a wait left this part of the entity in another state (B9,
     /// B36).
     PartState { part: Part, state: PartState },
+    /// A hit left the entity bleeding, or the last of its wounds stopped
+    /// (B20, B34, B36).
+    Bleeds(bool),
 }
 
 /// What an action did (A11), naming its target where it has one. Never the
@@ -744,6 +755,8 @@ impl Wire for OwnHealth {
         self.body.write(out);
         self.blood.write(out);
         self.blood_max.write(out);
+        self.bleeding.write(out);
+        self.still_to_drain.write(out);
     }
 
     fn read(input: &mut Reader<'_>) -> Result<Self, DecodeError> {
@@ -751,6 +764,8 @@ impl Wire for OwnHealth {
             body: PerceivedBody::read(input)?,
             blood: u32::read(input)?,
             blood_max: u32::read(input)?,
+            bleeding: u64::read(input)?,
+            still_to_drain: u32::read(input)?,
         })
     }
 }
@@ -758,12 +773,14 @@ impl Wire for OwnHealth {
 impl Wire for SensedHealth {
     fn write(&self, out: &mut Vec<u8>) {
         self.body.write(out);
+        self.bleeds.write(out);
         self.condition.write(out);
     }
 
     fn read(input: &mut Reader<'_>) -> Result<Self, DecodeError> {
         Ok(Self {
             body: PerceivedBody::read(input)?,
+            bleeds: bool::read(input)?,
             condition: Condition::read(input)?,
         })
     }
@@ -864,6 +881,7 @@ impl Wire for PerceivedChange {
             ChangeKind::Arrival(_) => 4,
             ChangeKind::Health(_) => 5,
             ChangeKind::PartState { .. } => 6,
+            ChangeKind::Bleeds(_) => 7,
         };
         tag.write(out);
         self.time.write(out);
@@ -880,6 +898,7 @@ impl Wire for PerceivedChange {
                 part.write(out);
                 state.write(out);
             }
+            ChangeKind::Bleeds(bleeds) => bleeds.write(out),
         }
     }
 
@@ -914,6 +933,7 @@ impl Wire for PerceivedChange {
                 part: Part::read(input)?,
                 state: PartState::read(input)?,
             },
+            7 => ChangeKind::Bleeds(bool::read(input)?),
             _ => return Err(DecodeError),
         };
         Ok(Self { time, entity, kind })

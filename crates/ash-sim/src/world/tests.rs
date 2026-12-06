@@ -234,6 +234,7 @@ fn two_stores_that_differ_by_one_field_differ() {
                     entity,
                     position: CHARACTER_START,
                     died: death::Died::Character,
+                    cause: death::Cause::Hit,
                 },
             ));
         }),
@@ -316,6 +317,7 @@ fn a_passed_dead_entry_acts_nothing_and_leaves_one_entry_per_embodied_entity() {
             Effect::Damage {
                 entity: wounded,
                 body: struck(BodyPlan::Quadruped, 16, Part::Torso, 1),
+                remainder: Remainder::none_at(Time::ZERO),
             },
         ],
         draws: None,
@@ -342,10 +344,11 @@ fn a_passed_dead_entry_acts_nothing_and_leaves_one_entry_per_embodied_entity() {
 }
 
 /// B35, B36, B38: a hit is followed by a change of condition only when it
-/// leaves a whole body. The struck character perceives its own numbers
-/// first, then the new state of the part, then the condition (B33, B36). Two
-/// hits on the torso of a biped: 8 points, then 5, which is still unhurt,
-/// then 2, which is hurt (B9).
+/// leaves a whole body. The struck character perceives its own numbers at
+/// each hit (B33); their place among the other signs is the claim of
+/// `a_hit_shows_its_numbers_to_the_struck_character_alone`. Two hits on the
+/// torso of a biped: 8 points, then 5, which is still unhurt, then 2, which
+/// is hurt (B9).
 #[test]
 fn a_hit_adds_the_condition_only_when_it_leaves_a_whole_body() {
     // The target is a character, so the world stops at its turn.
@@ -385,31 +388,42 @@ fn a_hit_adds_the_condition_only_when_it_leaves_a_whole_body() {
         assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
     }
 
+    // B20, B23: the wound of the first hit drains blood, and that body event
+    // gives the target its numbers again before the turns of its time, so the
+    // numbers a hit left are the last ones of its time. `bleeding.rs` pins
+    // the times of the losses.
     let own = |time| {
         world
             .perceived_changes
             .iter()
             .filter(|change| change.time == time && change.entity == target)
-            .find_map(|change| match change.kind {
+            .filter_map(|change| match change.kind {
                 ChangeKind::Health(own) => Some(own),
                 _ => None,
             })
+            .next_back()
             .unwrap_or_else(|| panic!("the target perceives no numbers at {time:?}"))
     };
     let (first, second) = (times[0], times[1]);
     assert_ne!(first, second);
     let waited = ChangeKind::Act(Outcome::Waited);
+    // Without the numbers and the bleeding of the body: this claim is the
+    // place of the condition among the signs of the two hits.
+    let signs: Vec<PerceivedChange> = world
+        .perceived_changes
+        .iter()
+        .filter(|change| !matches!(change.kind, ChangeKind::Health(_) | ChangeKind::Bleeds(_)))
+        .copied()
+        .collect();
     assert_eq!(
-        world.perceived_changes,
+        signs,
         [
             hit(first),
-            of_target(first, ChangeKind::Health(own(first))),
             of_target(first, ChangeKind::Condition(Condition::Wounded)),
             // The two waits of the target, which leave it short of a point.
             of_target(first, waited),
             of_target(Time::new(50), waited),
             hit(second),
-            of_target(second, ChangeKind::Health(own(second))),
             of_target(
                 second,
                 ChangeKind::PartState {
@@ -457,23 +471,27 @@ fn a_hit_shows_its_numbers_to_the_struck_character_alone() {
         }),
     };
     let numbers = world.perceived_changes[1];
-    let condition = PerceivedChange {
+    let of_target = |kind| PerceivedChange {
         time: Time::ZERO,
         entity: target,
-        kind: ChangeKind::Condition(Condition::Wounded),
+        kind,
     };
+    // B20, B34: the sign of a body that bleeds reaches the other characters,
+    // where the struck one reads its drain among its numbers.
+    let bleeds = of_target(ChangeKind::Bleeds(true));
+    let condition = of_target(ChangeKind::Condition(Condition::Wounded));
     assert!(
         matches!(numbers.kind, ChangeKind::Health(_)) && numbers.entity == target,
         "{numbers:?}"
     );
-    assert_eq!(world.perceived_changes, [hit, numbers, condition]);
+    assert_eq!(world.perceived_changes, [hit, numbers, bleeds, condition]);
     assert_eq!(
         world.perceived_changes_of(target).collect::<Vec<_>>(),
         [hit, numbers]
     );
     assert_eq!(
         world.perceived_changes_of(attacker).collect::<Vec<_>>(),
-        [hit, condition]
+        [hit, bleeds, condition]
     );
 }
 
@@ -520,6 +538,8 @@ fn a_hit_across_two_states_shows_the_state_the_part_reached() {
                 part: Part::Eyes,
                 state: PartState::OutOfUse,
             }),
+            // B20, B22: the wound makes the body bleed, before its condition.
+            of_target(ChangeKind::Bleeds(true)),
             of_target(ChangeKind::Condition(Condition::Wounded)),
         ]
     );
@@ -574,6 +594,46 @@ fn a_neutral_creature_that_the_hit_kills_changes_no_disposition() {
     assert_eq!(world.awaited(), attacker);
 }
 
+/// D1, B22: a death carries its cause. A hit that leaves the value of live
+/// nothing gives the hit; blood that reaches zero gives blood. Each arm
+/// kills one neutral creature the other way, so the two causes cannot be
+/// swapped.
+#[test]
+fn a_death_by_a_hit_carries_the_hit_and_a_death_by_blood_carries_blood() {
+    let plan = BodyPlan::Quadruped;
+    let causes = |blood, hits| {
+        let mut world = World::new(0, Speed::new(1));
+        let attacker = world.awaited();
+        reseed(&mut world, |seed| {
+            first_strike_hits(seed, attacker) && lands_on(seed, attacker, 0, plan) == Part::Head
+        });
+        create(
+            &mut world,
+            Species::NeutralCreature.parameters(),
+            TilePosition { x: 2, y: 1, z: 0 },
+            Controller::Simulation,
+            struck(plan, blood, Part::Head, hits),
+        );
+
+        assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
+
+        world
+            .store()
+            .corpses()
+            .iter()
+            .map(|corpse| corpse.cause)
+            .collect::<Vec<death::Cause>>()
+    };
+
+    // B6, B13: the head of a quadruped holds 4 points, so a hit on a head
+    // already at 1 takes it out of use and live becomes nothing.
+    assert_eq!(causes(16, 1), [death::Cause::Hit]);
+    // B20 to B22: a whole quadruped lives through the hit, and the wound it
+    // opened drains its last blood point at 100, before the turns of that
+    // time.
+    assert_eq!(causes(1, 0), [death::Cause::Blood]);
+}
+
 /// F4: `apply` writes the body a damage carries, as carried, and decides
 /// nothing. The rule returns the state of the part and the condition.
 #[test]
@@ -594,6 +654,7 @@ fn a_damage_writes_the_body_it_carries_and_perceives_nothing() {
         in_order: alloc::vec![Effect::Damage {
             entity: creature,
             body,
+            remainder: Remainder::none_at(Time::ZERO),
         }],
         draws: None,
     });
@@ -649,6 +710,7 @@ fn a_damage_to_an_id_the_world_never_issued_crashes_as_never_issued() {
         in_order: alloc::vec![Effect::Damage {
             entity: EntityId::new(1),
             body: struck(BodyPlan::Quadruped, 16, Part::Torso, 1),
+            remainder: Remainder::none_at(Time::ZERO),
         }],
         draws: None,
     });
@@ -930,7 +992,11 @@ fn create(
         .occupant(position)
         .expect("the entity stands there");
     world.apply(Effects {
-        in_order: alloc::vec![Effect::Damage { entity, body }],
+        in_order: alloc::vec![Effect::Damage {
+            entity,
+            body,
+            remainder: Remainder::none_at(Time::ZERO),
+        }],
         draws: None,
     });
     entity
@@ -1279,6 +1345,7 @@ fn a_struck_creature_regains_a_point_at_each_wait_and_keeps_the_remainder() {
         in_order: alloc::vec![Effect::Damage {
             entity: creature,
             body: struck(plan, 16, Part::Torso, 1),
+            remainder: Remainder::none_at(Time::ZERO),
         }],
         draws: None,
     });
@@ -1664,7 +1731,7 @@ fn the_changes_after_a_count_read_none_of_the_earlier_changes() {
     wait_until(&mut world, arrived_and_awaited);
     let stranger = world.awaited();
     world.apply(Effects {
-        in_order: death::effects(world.store(), stranger),
+        in_order: death::effects(world.store(), stranger, world.clock(), death::Cause::Hit),
         draws: None,
     });
 

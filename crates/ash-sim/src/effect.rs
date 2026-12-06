@@ -9,6 +9,8 @@ use ash_core::time::Time;
 
 use crate::belief::Belief;
 use crate::body::Body;
+use crate::body::blood::Remainder;
+use crate::body::wound::Wound;
 use crate::controller::Controller;
 use crate::death::Corpse;
 use crate::intention::Intention;
@@ -35,15 +37,40 @@ pub(crate) enum Effect {
         entity: EntityId,
         position: TilePosition,
     },
-    /// A hit leaves `entity` this body (B7, B8).
-    Damage { entity: EntityId, body: Body },
-    /// The wait of `entity` leaves it this body, often unchanged, and this
-    /// waiting time (H3 to H5, B38, B39).
+    /// A hit leaves `entity` this body and this remainder of its bleeding:
+    /// every change of a body counts the loss up to its time first (B7, B8,
+    /// B21, reading 9).
+    Damage {
+        entity: EntityId,
+        body: Body,
+        remainder: Remainder,
+    },
+    /// The wait of `entity` leaves it this body, often unchanged, this
+    /// remainder of its bleeding and this waiting time (H3 to H5, B21, B38,
+    /// B39).
     Wait {
         entity: EntityId,
         body: Body,
+        remainder: Remainder,
         waiting_time: u64,
     },
+    /// The loss of the bleeding of `entity`, counted up to the time of the
+    /// event of its body, leaves it this body and this remainder (B21).
+    Bleed {
+        entity: EntityId,
+        body: Body,
+        remainder: Remainder,
+    },
+    /// A hit opened this wound on `entity` (B7, B11): it joins the wounds it
+    /// holds, after those that opened before.
+    Wound { entity: EntityId, wound: Wound },
+    /// The wounds of `entity` that stop at `at` leave it: no rule reads a
+    /// wound that stopped (B20, reading 7).
+    StopWounds { entity: EntityId, at: Time },
+    /// The next event of the body of `entity` is due at `due`, in place of
+    /// the entry its body holds now; `None` leaves it no entry (B23,
+    /// reading 8).
+    ScheduleBody { entity: EntityId, due: Option<Time> },
     /// `entity` leaves the world: it is no longer embodied (A8). Its id
     /// stays issued, and the scheduler keeps its entry (F2, F3).
     Remove { entity: EntityId },

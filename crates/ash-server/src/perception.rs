@@ -138,6 +138,7 @@ fn change_to_wire(change: SimChange) -> PerceivedChange {
                 part: part_to_wire(part),
                 state: part_state_to_wire(state),
             },
+            SimKind::Bleeds(bleeds) => ChangeKind::Bleeds(bleeds),
         },
     }
 }
@@ -177,6 +178,8 @@ fn own_to_wire(own: SimOwnHealth) -> OwnHealth {
         }),
         blood: own.blood.current,
         blood_max: own.blood.max,
+        bleeding: own.drain.bleeding().per_hundred(),
+        still_to_drain: own.drain.still(),
     }
 }
 
@@ -192,6 +195,7 @@ fn sensed_to_wire(sensed: SimSensedHealth) -> SensedHealth {
                 None => ash_core::invariant!("the plans disagree on {part:?}"),
             }
         }),
+        bleeds: sensed.bleeds,
         condition: condition_to_wire(sensed.condition),
     }
 }

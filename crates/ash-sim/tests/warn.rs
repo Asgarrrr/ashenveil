@@ -195,16 +195,22 @@ fn provoked_at(
     (world, character, creature)
 }
 
-/// `changes` without the state of the part a hit named. `ANY_SEEDS` leaves
-/// the location of a hit open (B25), and a single hit leaves every part of a
-/// quadruped hurt or out of use (B9), so the state that follows a hit here
-/// names a part no claim of this target picks. Those states are the claim of
-/// `body.rs`; the condition stays, since a whole body shows one condition
-/// whatever the part (B35).
-fn without_the_part_state(changes: &[PerceivedChange]) -> Vec<PerceivedChange> {
+/// `changes` without the state of the part a hit named and without the sign
+/// of a body that starts or stops bleeding. `ANY_SEEDS` leaves the location of
+/// a hit open (B25), and a single hit leaves every part of a quadruped hurt or
+/// out of use (B9), so the state that follows a hit here names a part no claim
+/// of this target picks. Those states are the claim of `body.rs`, the bleeding
+/// and the times it stops at the claim of `bleeding.rs` (B20); the condition
+/// stays, since a whole body shows one condition whatever the part (B35).
+fn without_the_body_signs(changes: &[PerceivedChange]) -> Vec<PerceivedChange> {
     changes
         .iter()
-        .filter(|change| !matches!(change.kind, ChangeKind::PartState { .. }))
+        .filter(|change| {
+            !matches!(
+                change.kind,
+                ChangeKind::PartState { .. } | ChangeKind::Bleeds(_)
+            )
+        })
         .copied()
         .collect()
 }
@@ -247,10 +253,11 @@ fn a_provoked_neutral_creature_warns_a_character_3_moves_away_at_each_of_its_tur
             .step_by(25)
             .map(|time| act(time, creature, Outcome::Warned(character)))
             .collect();
-        let at_3_moves: Vec<PerceivedChange> = changes_of(&world, character, creature)
-            .into_iter()
-            .filter(|change| change.time.units() >= 200)
-            .collect();
+        let at_3_moves: Vec<PerceivedChange> =
+            without_the_body_signs(&changes_of(&world, character, creature))
+                .into_iter()
+                .filter(|change| change.time.units() >= 200)
+                .collect();
         assert_eq!(at_3_moves, expected, "seed {seed}");
         assert_eq!(world.position(character), at(18, 6), "seed {seed}");
         assert_eq!(world.position(creature), at(21, 6), "seed {seed}");
@@ -281,7 +288,7 @@ fn adjacent_it_strikes_and_when_the_character_steps_back_one_tile_it_warns_and_d
             act(175, creature, Outcome::Warned(character)),
         ]);
         assert_eq!(
-            without_the_part_state(&changes_of(&world, character, creature)),
+            without_the_body_signs(&changes_of(&world, character, creature)),
             expected,
             "seed {seed}"
         );
@@ -517,7 +524,7 @@ fn a_character_across_a_wall_corner_is_two_moves_away_so_it_is_warned_not_struck
             act(175, creature, Outcome::Warned(character)),
         ]);
         assert_eq!(
-            without_the_part_state(&changes_of(&world, character, creature)),
+            without_the_body_signs(&changes_of(&world, character, creature)),
             expected,
             "seed {seed}"
         );

@@ -196,11 +196,15 @@ fn given_numbers(message: &ServerMessage) -> Vec<EntityId> {
                             body: _,
                             blood: _,
                             blood_max: _,
+                            bleeding: _,
+                            still_to_drain: _,
                         }) => Some(entity),
                         // B34: of another body, signs alone: the state of
-                        // each part, what it carries, and a condition.
+                        // each part, what it carries, whether it bleeds, and
+                        // a condition.
                         PerceivedHealth::Sensed(SensedHealth {
                             body: _,
+                            bleeds: true | false,
                             condition:
                                 Condition::Unhurt
                                 | Condition::Wounded
@@ -235,6 +239,8 @@ fn given_numbers(message: &ServerMessage) -> Vec<EntityId> {
                     body: _,
                     blood: _,
                     blood_max: _,
+                    bleeding: _,
+                    still_to_drain: _,
                 }),
         }) => vec![*entity],
         ServerMessage::Perceived(PerceivedChange {
@@ -265,6 +271,8 @@ fn given_numbers(message: &ServerMessage) -> Vec<EntityId> {
                     // B9: a state of a part is a kind, never a number.
                     state: PartState::Unhurt | PartState::Hurt | PartState::OutOfUse,
                 }
+                // B34: whether a body bleeds is a sign, never a number.
+                | ChangeKind::Bleeds(true | false)
                 | ChangeKind::Disposition(
                     Disposition::Hostile | Disposition::Neutral | Disposition::Warning,
                 )
@@ -361,7 +369,9 @@ fn the_client_perceives_the_numbers_of_its_own_body_and_the_condition_of_the_cre
     let [(at_part, sign), (at_condition, condition)] = signs[..] else {
         panic!("expected the state of a part and a condition, got {signs:?}");
     };
-    assert_eq!((at_part, at_condition), (hit + 1, hit + 2), "{received:?}");
+    // B20, B22: the sign of the body that starts to bleed sits between the
+    // state of the part and the condition.
+    assert_eq!((at_part, at_condition), (hit + 1, hit + 3), "{received:?}");
     assert_eq!(
         condition,
         PerceivedChange {

@@ -19,7 +19,7 @@ use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::{Direction, TilePosition};
 use ash_sim::action::{Action, Refused};
 use ash_sim::controller::Controller;
-use ash_sim::perception::{ChangeKind, Disposition, Outcome, PerceivedChange};
+use ash_sim::perception::{ChangeKind, Disposition, Outcome, OwnHealth, PerceivedChange};
 use ash_sim::regard::Regard;
 use ash_sim::species::Species;
 use ash_sim::world::{Setup, World};
@@ -78,13 +78,21 @@ fn without_the_body(changes: &[PerceivedChange]) -> Vec<PerceivedChange> {
         .collect()
 }
 
-/// B33: the time of each change of numbers of `entity` in `changes`.
-fn times_of_the_numbers(changes: &[PerceivedChange], entity: EntityId) -> Vec<u64> {
-    changes
+/// B33, B20: the time each change of numbers of `entity` in `changes` left it
+/// with other parts. A body that bleeds gives its numbers again at each loss
+/// of blood, with the same parts; `bleeding.rs` pins those times, so here a
+/// run of equal parts counts once, at the time it first appeared.
+fn times_of_the_parts(changes: &[PerceivedChange], entity: EntityId) -> Vec<u64> {
+    let mut numbers: Vec<(u64, OwnHealth)> = changes
         .iter()
-        .filter(|change| change.entity == entity && matches!(change.kind, ChangeKind::Health(_)))
-        .map(|change| change.time.units())
-        .collect()
+        .filter(|change| change.entity == entity)
+        .filter_map(|change| match change.kind {
+            ChangeKind::Health(own) => Some((change.time.units(), own)),
+            _ => None,
+        })
+        .collect();
+    numbers.dedup_by(|next, last| next.1.body == last.1.body);
+    numbers.into_iter().map(|(time, _)| time).collect()
 }
 
 /// The changes of disposition `character` perceived, in order.
@@ -297,11 +305,11 @@ fn adjacent_it_attacks_and_a_character_that_flees_in_a_straight_line_at_speed_1_
             1,
             "seed {seed}"
         );
-        // B33: the flight took no further hit, so the character perceived no
-        // further change of its numbers.
+        // B33: the flight took no further hit, so no later change of the
+        // character's numbers left it with other parts.
         assert_eq!(
-            times_of_the_numbers(&perceived_by(&world, character), character),
-            times_of_the_numbers(&struck, character),
+            times_of_the_parts(&perceived_by(&world, character), character),
+            times_of_the_parts(&struck, character),
             "seed {seed}"
         );
     }
@@ -409,6 +417,9 @@ fn a_struck_neutral_creature_turns_hostile_and_strikes_at_its_next_turn_and_warn
         // warning at the turn the character leaves into its band, and warns.
         let mut expected = vec![change(0, character, ChangeKind::Act(own))];
         if hit(own) {
+            // B22: the wound makes it bleed, and its sign comes before the
+            // condition.
+            expected.push(change(0, creature, ChangeKind::Bleeds(true)));
             expected.push(change(
                 0,
                 creature,
@@ -439,7 +450,7 @@ fn a_struck_neutral_creature_turns_hostile_and_strikes_at_its_next_turn_and_warn
         // B33: each hit of the creature gave the character the numbers of its
         // body, at the time of that hit.
         assert_eq!(
-            times_of_the_numbers(&perceived, character),
+            times_of_the_parts(&perceived, character),
             [(0, first), (50, second)]
                 .into_iter()
                 .filter(|&(_, outcome)| hit(outcome))
@@ -615,8 +626,8 @@ fn its_move_into_a_creature_hostile_to_it_is_a_bump() {
 #[test]
 fn the_death_of_its_target_ends_the_intention_at_its_next_turn_where_it_chooses_again() {
     // C31, C32: in the hall, the creature strikes the character next to it,
-    // its nearest threat, until it dies. The other character waits 4 moves
-    // away. At the creature's next turn, 100 after the lethal strike, its
+    // its nearest threat, until it dies, of a strike or of its blood. The
+    // other character waits 4 moves away. At the creature's next turn, its
     // intention ends and it targets the other character at once: no roam.
     for seed in ANY_SEEDS {
         let mut world = Setup::new(seed, Speed::new(1));
@@ -632,16 +643,20 @@ fn the_death_of_its_target_ends_the_intention_at_its_next_turn_where_it_chooses_
             |_, _| Action::Wait,
             |world| !world.is_embodied(target),
         );
-        let died = world
-            .perceived_changes()
-            .iter()
-            .find(|change| change.kind == ChangeKind::Death)
-            .map(|change| change.time.units())
-            .expect("the target died");
         let (seen, acted) = (
             perceived_by(&world, other).len(),
             outcomes_of(&world, creature).len(),
         );
+        // B23: the target can bleed out between two turns, so its death does
+        // not always fall on a turn of the creature. The creature's next turn
+        // comes 100 after its last one either way (A5).
+        let turn = perceived_by(&world, other)
+            .iter()
+            .filter(|change| change.entity == creature && matches!(change.kind, ChangeKind::Act(_)))
+            .map(|change| change.time.units())
+            .next_back()
+            .expect("the other character perceived the acts of the creature")
+            + 100;
         play(
             &mut world,
             |_, _| Action::Wait,
@@ -660,18 +675,14 @@ fn the_death_of_its_target_ends_the_intention_at_its_next_turn_where_it_chooses_
         assert_eq!(
             of_the_creature,
             [
-                turned(died + 100, creature, other, Disposition::Hostile),
-                change(
-                    died + 100,
-                    creature,
-                    ChangeKind::Act(Outcome::Stepped(step))
-                ),
+                turned(turn, creature, other, Disposition::Hostile),
+                change(turn, creature, ChangeKind::Act(Outcome::Stepped(step))),
             ],
             "seed {seed}"
         );
         assert_eq!(
             dispositions_perceived(&world, other),
-            [turned(died + 100, creature, other, Disposition::Hostile)],
+            [turned(turn, creature, other, Disposition::Hostile)],
             "seed {seed}"
         );
         assert_eq!(world.draw_count(creature, Purpose::Roam), 0, "seed {seed}");
@@ -761,6 +772,9 @@ fn a_struck_neutral_creature_shows_no_change_between_the_attack_and_its_next_tur
         let own = outcomes_of(&world, striker)[0];
         let mut expected = vec![change(0, striker, ChangeKind::Act(own))];
         if matches!(own, Outcome::Hit { .. }) {
+            // B22: the wound makes it bleed, and its sign comes before the
+            // condition.
+            expected.push(change(0, creature, ChangeKind::Bleeds(true)));
             expected.push(change(
                 0,
                 creature,
@@ -834,6 +848,9 @@ fn when_its_target_leaves_as_another_character_comes_next_to_it_it_turns_neutral
             change(100, creature, ChangeKind::Act(strike)),
         ];
         if matches!(strike, Outcome::Hit { .. }) {
+            // B22: the wound makes it bleed, and its sign comes before the
+            // condition.
+            expected.push(change(100, other, ChangeKind::Bleeds(true)));
             expected.push(change(
                 100,
                 other,
@@ -847,7 +864,7 @@ fn when_its_target_leaves_as_another_character_comes_next_to_it_it_turns_neutral
         );
         // B33: the hit gave the struck character the numbers of its body.
         assert_eq!(
-            times_of_the_numbers(&world.perceived_changes()[seen..], other),
+            times_of_the_parts(&world.perceived_changes()[seen..], other),
             if matches!(strike, Outcome::Hit { .. }) {
                 vec![100]
             } else {

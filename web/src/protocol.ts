@@ -85,6 +85,10 @@ export interface OwnHealth {
   parts: OwnPart[];
   blood: number;
   blood_max: number;
+  /** B33: the blood it loses per 100 time units. */
+  bleeding: number;
+  /** B33: the blood its wounds will still drain, at its value of retain. */
+  still_to_drain: number;
 }
 
 /** B34, B35: the signs another body shows, its parts in plan order. */
@@ -92,6 +96,8 @@ export interface SensedHealth {
   kind: "sensed";
   plan: BodyPlan;
   parts: SensedPart[];
+  /** B34: whether it bleeds, a sign and no number. */
+  bleeds: boolean;
   condition: Condition;
 }
 
@@ -105,8 +111,9 @@ export type PerceivedHealth = OwnHealth | SensedHealth;
  * A change the character perceives, stamped with the time it happened
  * (R17): an entity acts, an entity dies and leaves the world (A8), a hit
  * leaves another entity in another condition (B35) or one of its parts in
- * another state (B9), a hit leaves the character itself with this body
- * (B33), an attack leaves a creature in another disposition (A4), or a
+ * another state (B9), a hit leaves another entity bleeding or the last of
+ * its wounds stops (B20, B34), a hit leaves the character itself with this
+ * body (B33), an attack leaves a creature in another disposition (A4), or a
  * stranger arrives on a tile after the death it follows (D10).
  */
 export type PerceivedChange = { time: number; entity: number } & (
@@ -114,6 +121,7 @@ export type PerceivedChange = { time: number; entity: number } & (
   | { kind: "death" }
   | { kind: "condition"; condition: Condition }
   | { kind: "part_state"; part: Part; state: PartState }
+  | { kind: "bleeds"; bleeds: boolean }
   | { kind: "health"; health: OwnHealth }
   | { kind: "disposition"; disposition: Disposition }
   | { kind: "arrival"; position: Position }

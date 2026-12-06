@@ -109,9 +109,10 @@ function color(world: PerceivedWorld, entity: number): string {
 
 /**
  * The line the entity list shows for `perceived`: its name, then the points
- * of each part of its body and its blood (B33), or the state of each part
- * with what it carries and its condition (B34, B35). The controlled
- * character shows its healing numbers beside its parts (H7, H10, B41).
+ * of each part of its body, its blood and what its wounds drain (B33), or
+ * the state of each part with what it carries, whether it bleeds and its
+ * condition (B34, B35). The controlled character shows its healing numbers
+ * beside its parts (H7, H10, B41).
  */
 export function entityLine(world: PerceivedWorld, perceived: PerceivedEntity): string {
   const { entity, health } = perceived;
@@ -119,12 +120,16 @@ export function entityLine(world: PerceivedWorld, perceived: PerceivedEntity): s
     const parts = health.parts.map(
       ({ part, state, carries }) => `${words(part)} ${words(state)} (${carries.join(", ")})`,
     );
-    return [`${name(world, entity)}: ${words(health.condition)}`, ...parts].join("; ");
+    const signs = health.bleeds ? `${words(health.condition)}, bleeding` : words(health.condition);
+    return [`${name(world, entity)}: ${signs}`, ...parts].join("; ");
   }
   const parts = health.parts.map(({ part, current, max }) => `${words(part)} ${current}/${max}`);
   const body = [
     `${name(world, entity)}: ${parts.join(", ")}`,
     `blood ${health.blood}/${health.blood_max}`,
+    ...(health.bleeding === 0
+      ? []
+      : [`bleeding ${health.bleeding} per 100, ${health.still_to_drain} still to drain`]),
   ].join("; ");
   const numbers = world.healingNumbers;
   if (entity !== world.controlled || numbers === undefined) {
@@ -146,6 +151,8 @@ export function logLine(world: PerceivedWorld, change: PerceivedChange): string 
       return `${who} looks ${words(change.condition)}`;
     case "part_state":
       return `${who} has its ${words(change.part)} ${words(change.state)}`;
+    case "bleeds":
+      return change.bleeds ? `${who} starts to bleed` : `${who} stops bleeding`;
     case "health":
       return `${who} has ${change.health.parts
         .map(({ part, current, max }) => `${words(part)} ${current}/${max}`)

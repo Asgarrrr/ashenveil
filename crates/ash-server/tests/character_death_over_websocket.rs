@@ -318,19 +318,19 @@ fn assert_died_waiting(
     };
     let arrived = died + 10_000;
     // H6, B33: a wait that reaches the healing time gives a point, and the
-    // character perceives the numbers of its own body right after it, at
-    // the time of the wait.
-    let healed = rest
+    // character perceives the numbers of its own body right after it, at the
+    // time of the wait. B20, B23: its wounds then drain blood before the
+    // turns of each later time, which gives those numbers again; their times
+    // are the claim of `bleeding.rs`. R18: every reading is of its own body.
+    let numbers = rest
         .iter()
         .take_while(|change| matches!(change.kind, ChangeKind::Health(_)))
         .count();
     assert!(
-        rest[..healed]
-            .iter()
-            .all(|change| (change.time, change.entity) == (waited.time, dead)),
+        rest[..numbers].iter().all(|change| change.entity == dead),
         "{rest:?}"
     );
-    let [hit, death, arrival, after @ ..] = &rest[healed..] else {
+    let [hit, death, arrival, after @ ..] = &rest[numbers..] else {
         panic!("{rest:?}");
     };
     // B36: the lethal hit names the part its draw landed on, whichever it
@@ -428,10 +428,15 @@ fn the_reply_to_the_lethal_command_holds_the_death_the_arrival_and_the_stranger(
     assert_eq!(lethal[..changes.len()], changes);
     let snapshot = snapshot(&lethal[changes.len()]);
     assert_eq!(snapshot.time, session.world.clock());
-    // B6, B8: the torso of a biped holds 8 points and the hit took 3.
+    // B6, B8: the torso of a biped holds 8 points and the hit took 3. B20,
+    // B21: that wound drains 1 of blood per 100 time units, 3 in all.
     assert_eq!(
         snapshot.entities,
-        arrived(stranger, session.second, body::with(Part::Torso, 5))
+        arrived(
+            stranger,
+            session.second,
+            body::draining(body::with(Part::Torso, 5), body::BLOOD, 1, 3)
+        )
     );
     assert_eq!(snapshot.corpses, [UNNAMED_CHARACTER_CORPSE]);
     assert_eq!(lethal[changes.len() + 1], session.awaited(stranger));

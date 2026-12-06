@@ -187,7 +187,7 @@ fn a_missed_attack_on_the_neutral_creature_is_followed_by_its_change_of_disposit
 }
 
 #[test]
-fn a_hit_on_the_neutral_creature_is_followed_by_the_state_of_the_part_its_condition_then_its_disposition()
+fn a_hit_on_the_neutral_creature_is_followed_by_the_state_of_the_part_its_bleeding_its_condition_then_its_disposition()
  {
     let Passage {
         mut world,
@@ -201,8 +201,9 @@ fn a_hit_on_the_neutral_creature_is_followed_by_the_state_of_the_part_its_condit
     let changes = strike(&mut world, hunter, Action::Attack(Direction::South));
 
     // B36: the hit, then what the hit does to the creature. 3 of the 6
-    // points of a quadruped torso is hurt, and the body is no longer whole
-    // (B9, B35). Then the change of disposition. The creature is due right
+    // points of a quadruped torso is hurt, the wound makes it bleed, and the
+    // body is no longer whole (B9, B20, B22, B35). Then the change of
+    // disposition. The creature is due right
     // after the attack and at the same time, so this list cannot tell the
     // attack from the creature's turn: C7 is proved in
     // `pursuit.rs::a_struck_neutral_creature_shows_no_change_between_the_attack_and_its_next_turn`.
@@ -224,6 +225,11 @@ fn a_hit_on_the_neutral_creature_is_followed_by_the_state_of_the_part_its_condit
                     part: Part::Torso,
                     state: PartState::Hurt,
                 },
+            },
+            PerceivedChange {
+                time,
+                entity: creature,
+                kind: ChangeKind::Bleeds(true),
             },
             PerceivedChange {
                 time,

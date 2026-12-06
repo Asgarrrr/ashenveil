@@ -137,6 +137,7 @@ export class PerceivedWorld {
         kind: "sensed",
         plan: "biped",
         parts: [],
+        bleeds: false,
         condition: "unhurt",
       };
       this.entities.set(entity, { entity, position, disposition: null, health });
@@ -171,6 +172,16 @@ export class PerceivedWorld {
           held.part === change.part ? { ...held, state: change.state } : held,
         );
         this.entities.set(entity, { ...perceived, health: { ...perceived.health, parts } });
+      }
+      return;
+    }
+    if (change.kind === "bleeds") {
+      // B20, B34, B36: a hit left the entity bleeding, or the last of its
+      // wounds stopped. Only another character perceives it, so its health
+      // shows signs.
+      if (perceived !== undefined && perceived.health.kind === "sensed") {
+        const health = { ...perceived.health, bleeds: change.bleeds };
+        this.entities.set(entity, { ...perceived, health });
       }
       return;
     }

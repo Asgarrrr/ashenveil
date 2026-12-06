@@ -26,6 +26,10 @@ pub(crate) struct Corpse {
     pub(crate) entity: EntityId,
     pub(crate) position: TilePosition,
     pub(crate) died: Died,
+    /// D1, B22: what killed the entity. The store keeps it; no character
+    /// perceives it. A corpse shows what died, not how, and what a corpse
+    /// tells is the traces design's question.
+    pub(crate) cause: Cause,
 }
 
 /// What died: a character or a creature (D4).
@@ -35,32 +39,51 @@ pub enum Died {
     Creature,
 }
 
-/// D1, D2: the effects of the death of `entity`, which is embodied, in
-/// order: it leaves the world, its corpse lies on its tile, and every
-/// character perceives its death at the time of the lethal hit (A11). A
-/// dead character then opens an ellipsis: its stranger's arrival is
-/// pending to its end (D9, D17).
-pub(crate) fn effects(store: &Store, entity: EntityId) -> Vec<Effect> {
+/// D1, B22: what killed an entity. A hit that leaves the value of live
+/// nothing, or blood that reached zero. No other cause exists (D, out of
+/// scope).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Cause {
+    Hit,
+    Blood,
+}
+
+/// D1, D2: the effects of the death of `entity`, which is embodied, at `at`,
+/// in order: it leaves the world, its corpse lies on its tile, and every
+/// character perceives its death at the time of the lethal hit or of the
+/// last blood point it lost (A11, B22). A dead character then opens an
+/// ellipsis: its stranger's arrival is pending to its end (D9, D17). A dead
+/// entity is no longer embodied, so it holds no wound and no blood, and its
+/// body keeps no event (B23).
+///
+/// It takes `at` rather than reading the clock: a death by blood happens at
+/// the time of the event of its body, which comes before the turns of that
+/// time (B23), and every change and the arrival it schedules read it (D9).
+/// It takes `cause` for the same reason: the rule that kills knows whether
+/// a hit or the blood did it, and the death itself cannot tell.
+pub(crate) fn effects(store: &Store, entity: EntityId, at: Time, cause: Cause) -> Vec<Effect> {
     let died = match store.species(entity) {
         Species::Character => Died::Character,
         Species::BeingHostileByNature | Species::NeutralCreature => Died::Creature,
     };
     let mut effects = alloc::vec![
+        Effect::ScheduleBody { entity, due: None },
         Effect::Remove { entity },
         Effect::LeaveCorpse(Corpse {
             entity,
             position: store.position(entity),
             died,
+            cause,
         }),
         Effect::Perceive(PerceivedChange {
-            time: store.clock(),
+            time: at,
             entity,
             kind: ChangeKind::Death,
         }),
     ];
     effects.extend(belief::died(store, entity));
     if died == Died::Character {
-        let Some(due) = store.clock().units().checked_add(ellipsis()) else {
+        let Some(due) = at.units().checked_add(ellipsis()) else {
             ash_core::invariant!("the ellipsis after {entity:?} ends past the last time")
         };
         effects.push(Effect::ScheduleArrival {

@@ -46,7 +46,7 @@ function tag(names, name) {
   return found;
 }
 const MESSAGES = ["snapshot", "awaited", "perceived", "refused", "quarantined", "controller_taken"];
-const CHANGES = ["act", "death", "condition", "disposition", "arrival", "health", "part_state"];
+const CHANGES = ["act", "death", "condition", "disposition", "arrival", "health", "part_state", "bleeds"];
 const OUTCOMES = ["stepped", "waited", "bumped", "hit", "missed", "warned"];
 const ACTIONS = ["wait", "move", "attack"];
 const DIRECTIONS = ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"];
@@ -86,11 +86,17 @@ const signs = ({ state, carries }) => [
   tag(PART_STATES, state),
   ...FUNCTIONS.map((held) => (carries.includes(held) ? 1 : 0)),
 ];
-const ownHealth = (own) => [...body(own, points), ...u32(own.blood), ...u32(own.blood_max)];
+const ownHealth = (own) => [
+  ...body(own, points),
+  ...u32(own.blood),
+  ...u32(own.blood_max),
+  ...u64(own.bleeding),
+  ...u32(own.still_to_drain),
+];
 const health = (perceived) =>
   perceived.kind === "own"
     ? [0, ...ownHealth(perceived)]
-    : [1, ...body(perceived, signs), tag(CONDITIONS, perceived.condition)];
+    : [1, ...body(perceived, signs), perceived.bleeds ? 1 : 0, tag(CONDITIONS, perceived.condition)];
 const action = ({ kind, direction }) => (kind === "wait" ? [0] : [tag(ACTIONS, kind), tag(DIRECTIONS, direction)]);
 const outcome = (done) => {
   const head = tag(OUTCOMES, done.kind);
@@ -113,6 +119,7 @@ const changeBody = {
   arrival: (change) => position(change.position),
   health: (change) => ownHealth(change.health),
   part_state: (change) => [tag(PARTS, change.part), tag(PART_STATES, change.state)],
+  bleeds: (change) => [change.bleeds ? 1 : 0],
 };
 const messageBody = {
   snapshot: (message) => [
@@ -188,7 +195,8 @@ const TORSO = 8;
 
 /**
  * B33: the body a character reads of itself, its torso holding `current` of
- * `torsoMax` points and every other part whole.
+ * `torsoMax` points and every other part whole, with whole blood and
+ * nothing draining.
  */
 const ownBody = (current, torsoMax = TORSO) => ({
   kind: "own",
@@ -198,12 +206,25 @@ const ownBody = (current, torsoMax = TORSO) => ({
   ),
   blood: BLOOD,
   blood_max: BLOOD,
+  bleeding: 0,
+  still_to_drain: 0,
+});
+/**
+ * B33, B41: the body of a character whose every part is whole and whose
+ * wound still drains `still` blood, `blood` of its reserve already lost.
+ */
+const bleedingBody = (blood, bleeding, still) => ({
+  ...ownBody(TORSO),
+  blood,
+  bleeding,
+  still_to_drain: still,
 });
 /** B34, B35: the signs a whole body shows, as another character perceives it. */
 const unhurtBody = () => ({
   kind: "sensed",
   plan: "biped",
   parts: BIPED.map(([part, , carries]) => ({ part, state: "unhurt", carries })),
+  bleeds: false,
   condition: "unhurt",
 });
 /** A character on (`x`, `y`) whose torso holds `current` points, as it perceives itself. */
@@ -552,6 +573,29 @@ test("a rest stops at the turn of the stranger of its character", async () => {
   // It is over: the next key waits, for the stranger.
   page.press("KeyS");
   assert.deepEqual(page.socket.sent, [hello(0), waitOf(CHARACTER), waitOf(2)]);
+});
+
+test("a rest is open while a wound bleeds, and stops once the blood is whole", async () => {
+  // B41, H10: every part of this body is whole, so the blood its wound
+  // drained is the only thing it lacks. B39 fills the blood first, so the
+  // 3 blood lost are 600 time units of waiting.
+  const bleeding = { entity: CHARACTER, position: at(1, 1), disposition: null, health: bleedingBody(17, 1, 2) };
+  const page = await openPage([
+    snapshot(300, [bleeding]),
+    { ...turn(300, CHARACTER, TORSO, 0), time_to_a_whole_body: 600 },
+  ]);
+  assert.deepEqual(page.actions, ["wait: 50", "move east: 100", "rest: 600 to a whole body"]);
+
+  page.press("KeyR");
+  assert.deepEqual(page.socket.sent, [hello(0), waitOf(CHARACTER)]);
+
+  // B38, H9: the blood back at its maximum makes the body whole, and the
+  // rest stops at the turn that follows.
+  page.socket.receive(waited(300, CHARACTER), numbers(300, CHARACTER, TORSO));
+  page.socket.receive({ ...turn(350, CHARACTER, TORSO, 0), time_to_a_whole_body: 0 });
+
+  assert.deepEqual(page.socket.sent, [hello(0), waitOf(CHARACTER)]);
+  assert.equal(page.status, "Rest stopped: a whole body.");
 });
 
 test("a rest is open below a maximum other than the plan's", async () => {

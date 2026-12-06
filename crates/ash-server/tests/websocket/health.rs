@@ -33,6 +33,7 @@ fn sensed_to_wire(sensed: SimSensedHealth) -> WireSensedHealth {
                 carries: carried_to_wire(signs.carries),
             }
         }),
+        bleeds: sensed.bleeds,
         condition: change::condition_to_wire(sensed.condition),
     }
 }

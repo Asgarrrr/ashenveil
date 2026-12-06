@@ -4,25 +4,33 @@
 //!
 //! There is no total of points, current or maximum (B8).
 
+pub mod bleeding;
+pub mod blood;
 pub mod combine;
 pub mod function;
 pub mod plan;
+pub mod wound;
 
+use alloc::vec::Vec;
+
+use ash_core::entity::EntityId;
+use ash_core::time::Time;
+
+use bleeding::Drain;
+use blood::{Blood, Remainder};
 use plan::{BodyPlan, PARTS, Part};
+use wound::Wound;
+
+use crate::combat;
+use crate::death;
+use crate::effect::Effect;
+use crate::world::Store;
 
 /// B8: the points a hit removes from the part it lands on.
 const DAMAGE: u32 = 3;
 
 /// B38, B39: the points one reach of the healing time gives.
 const REGAINED: u32 = 1;
-
-/// B19: the blood reserve of an entity: a current number and a maximum. Its
-/// species sets the maximum (C34).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Blood {
-    pub current: u32,
-    pub max: u32,
-}
 
 /// B9: the state of one part. Derived from its points and its maximum,
 /// never saved.
@@ -79,6 +87,12 @@ impl Body {
     /// B19: its blood reserve.
     pub fn blood(self) -> Blood {
         self.blood
+    }
+
+    /// B21: this body with `blood` in place of its reserve, which the loss
+    /// of a bleeding leaves.
+    pub fn with_blood(self, blood: Blood) -> Self {
+        Self { blood, ..self }
     }
 
     /// B2: the current points of `part`. A part `plan` does not hold
@@ -167,6 +181,138 @@ impl Body {
             None => ash_core::invariant!("{plan:?} holds no {part:?}"),
         }
     }
+}
+
+/// B20, B33: what the wounds of `entity` drain at `at`: its bleeding and the
+/// blood the reserve will still lose (ADR 0008, clause 3). The loss is
+/// counted up to `at` first, so the hundredths it carries are the ones of
+/// `at` (B21, reading 9).
+pub(crate) fn drain_of(store: &Store, entity: EntityId, at: Time) -> Drain {
+    Drain::of(
+        store.body_plan(entity),
+        store.body(entity),
+        store.wounds(entity).iter().copied(),
+        counted(store, entity, at),
+        at,
+    )
+}
+
+/// B23, reading 8: the next event of the body `body` of `plan`: the earliest
+/// of a wound of `wounds` that stops and the time a whole blood point leaves
+/// at the bleeding of its wounds. `None` when that body holds no event. It
+/// is always later than the time `remainder` is counted to, so one body
+/// never falls due twice at one time.
+pub(crate) fn next_event(
+    plan: BodyPlan,
+    body: Body,
+    wounds: &[Wound],
+    remainder: Remainder,
+) -> Option<Time> {
+    let counted = remainder.counted();
+    let bleeding = Drain::of(plan, body, wounds.iter().copied(), remainder, counted).bleeding();
+    let stop = wounds
+        .iter()
+        .map(|wound| wound.stops())
+        .filter(|&stop| stop > counted)
+        .min();
+    match (stop, remainder.next_point(bleeding)) {
+        (Some(stop), Some(point)) => Some(stop.min(point)),
+        (only, None) | (None, only) => only,
+    }
+}
+
+/// B23, reading 8: the entry of the body of `entity` after the change the
+/// effects of a rule leave it: due at its next event, or no entry at all.
+pub(crate) fn rescheduled(
+    plan: BodyPlan,
+    entity: EntityId,
+    body: Body,
+    wounds: &[Wound],
+    remainder: Remainder,
+) -> Effect {
+    Effect::ScheduleBody {
+        entity,
+        due: next_event(plan, body, wounds, remainder),
+    }
+}
+
+/// B21, reading 9: the remainder of `entity` with the loss of its bleeding
+/// counted up to `at`, which every change of its body counts first. No whole
+/// blood point leaves here: the event of a body comes before every turn of
+/// its time (B23), so a point that was due has already left, and one that
+/// leaves here crashes through `invariant!`.
+pub(crate) fn counted(store: &Store, entity: EntityId, at: Time) -> Remainder {
+    let (plan, body) = (store.body_plan(entity), store.body(entity));
+    let remainder = store.remainder(entity);
+    let bleeding = Drain::of(
+        plan,
+        body,
+        store.wounds(entity).iter().copied(),
+        remainder,
+        remainder.counted(),
+    )
+    .bleeding();
+    let (blood, counted) = remainder.lost(body.blood(), bleeding, at);
+    if blood != body.blood() {
+        ash_core::invariant!("a blood point of {entity:?} left outside the event of its body")
+    }
+    counted
+}
+
+/// B21 to B23: the effects of the event of the body of `entity`, which is
+/// due now, in the order B23 gives: the wounds that stop, the blood lost,
+/// then the death of an entity whose blood reached zero. The loss over the
+/// interval that ends now is counted before any wound of this time is
+/// dropped (reading 9), and a wound that stopped leaves the store
+/// (reading 7). It reads no map and no tile (B47), and draws nothing
+/// (ADR 0006).
+pub(crate) fn event(store: &Store, entity: EntityId) -> Vec<Effect> {
+    let at = store.clock();
+    let (plan, before) = (store.body_plan(entity), store.body(entity));
+    let (wounds, remainder) = (store.wounds(entity), store.remainder(entity));
+    // Reading 9: the bleeding of the interval is the one its wounds gave
+    // when its loss was last counted.
+    let during = Drain::of(
+        plan,
+        before,
+        wounds.iter().copied(),
+        remainder,
+        remainder.counted(),
+    );
+    let (blood, remainder) = remainder.lost(before.blood(), during.bleeding(), at);
+    let body = before.with_blood(blood);
+    let left: Vec<Wound> = wounds
+        .iter()
+        .copied()
+        .filter(|wound| wound.bleeds_at(at))
+        .collect();
+    let drain = Drain::of(plan, body, left.iter().copied(), remainder, at);
+    let mut effects = Vec::new();
+    if left.len() != wounds.len() {
+        effects.push(Effect::StopWounds { entity, at });
+    }
+    effects.push(Effect::Bleed {
+        entity,
+        body,
+        remainder,
+    });
+    if body.blood().current == 0 {
+        // B22, B36, D5: an entity dies at the exact time its blood runs out,
+        // and its last blood point and its own death are the last changes a
+        // character perceives.
+        effects.extend(combat::perceived_numbers(store, entity, at, body, drain));
+        effects.extend(death::effects(store, entity, at, death::Cause::Blood));
+        return effects;
+    }
+    effects.push(rescheduled(plan, entity, body, &left, remainder));
+    effects.extend(combat::perceived_health(
+        store,
+        entity,
+        at,
+        (before, during),
+        (body, drain),
+    ));
+    effects
 }
 
 #[cfg(test)]

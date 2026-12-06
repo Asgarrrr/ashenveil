@@ -4,7 +4,8 @@ use ash_core::time::Time;
 
 use super::*;
 use crate::action::{self, Action};
-use crate::body::{Blood, PartState};
+use crate::body::PartState;
+use crate::body::blood::Blood;
 use crate::controller::Choice;
 use crate::controller::Controller;
 use crate::world::World;
@@ -88,8 +89,8 @@ fn a_hit_removes_3_points_from_the_part_its_location_draw_names_and_a_miss_none(
 }
 
 /// B35, B38: unhurt only for a whole body, wounded in any other state. The
-/// rows badly wounded and dying read the blood, which no rule of this slice
-/// lowers (B22): they arrive with the bleeding of S3.
+/// rows badly wounded and dying read the blood, which falls at the events of
+/// a body: `crates/ash-sim/tests/bleeding.rs` reaches them.
 #[test]
 fn a_whole_body_is_unhurt_and_a_body_short_of_one_point_is_wounded() {
     for plan in BodyPlan::ALL {
@@ -107,8 +108,8 @@ fn a_whole_body_is_unhurt_and_a_body_short_of_one_point_is_wounded() {
 }
 
 /// F4: the rule decides what a hit changes. `resolve` returns the new state
-/// of the part and the change of condition, after the hit (B36); `apply`
-/// only writes them.
+/// of the part, the sign of a body that starts to bleed and the change of
+/// condition, after the hit (B36); `apply` only writes them.
 #[test]
 fn the_resolution_of_a_hit_returns_the_part_state_and_the_condition_change() {
     let mut world = World::new(0, Speed::new(1));
@@ -151,9 +152,9 @@ fn the_resolution_of_a_hit_returns_the_part_state_and_the_condition_change() {
             }
         })
         .collect();
-    // B9, B35: 3 of the 6 points of a quadruped torso is hurt, and the body
-    // is no longer whole. The target is a creature, so it perceives no
-    // number of its own (B33).
+    // B9, B35: 3 of the 6 points of a quadruped torso is hurt, the wound
+    // makes it bleed (B20, B22), and the body is no longer whole. The target
+    // is a creature, so it perceives no number of its own (B33).
     assert_eq!(
         perceived,
         [
@@ -172,6 +173,11 @@ fn the_resolution_of_a_hit_returns_the_part_state_and_the_condition_change() {
                     part: Part::Torso,
                     state: PartState::Hurt
                 },
+            },
+            PerceivedChange {
+                time: world.clock(),
+                entity: target,
+                kind: ChangeKind::Bleeds(true),
             },
             PerceivedChange {
                 time: world.clock(),

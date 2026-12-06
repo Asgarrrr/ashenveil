@@ -93,16 +93,23 @@ impl Pair {
         }
     }
 
-    /// The second takes `second` on each of its turns until the world awaits
-    /// the first, which then takes `first`. Returns the time of the first's
-    /// action and the changes it made, the next turn of the second excluded.
-    fn play(&mut self, second: Action, first: Action) -> (Time, Vec<PerceivedChange>) {
-        while self.world.awaited() == self.second {
-            assert_eq!(self.world.submit(second), Ok(()), "{second:?}");
-        }
+    /// The second waits on each of its turns until the world awaits the
+    /// first, which then takes `first`. Returns the time of the first's
+    /// action and the changes of that time, the next turn of the second
+    /// excluded. B23: an event of a body comes before the turns of its time,
+    /// so the time holds out the next loss of blood, which the window after
+    /// the action would otherwise carry.
+    #[track_caller]
+    fn play(&mut self, first: Action) -> (Time, Vec<PerceivedChange>) {
+        self.up_to_the_first();
         let (time, seen) = (self.world.clock(), self.world.perceived_changes().len());
         assert_eq!(self.world.submit(first), Ok(()), "{first:?}");
-        (time, self.world.perceived_changes()[seen..].to_vec())
+        let changes = self.world.perceived_changes()[seen..]
+            .iter()
+            .filter(|change| change.time == time)
+            .copied()
+            .collect();
+        (time, changes)
     }
 
     /// The world awaits the second: it strikes west, toward the first, and
@@ -113,17 +120,30 @@ impl Pair {
         let strike = Action::Attack(Direction::West);
         assert_eq!(self.world.submit(strike), Ok(()));
         assert_eq!(torso_of(&self.world, self.first), (5, TORSO));
-        self.play(Action::Wait, Action::Wait)
+        self.play(Action::Wait)
     }
 
     /// The turn of the first, once the second has waited up to it.
+    #[track_caller]
     fn turn_of_first(&mut self) -> Turn {
-        while self.world.awaited() == self.second {
-            assert_eq!(self.world.submit(Action::Wait), Ok(()));
-        }
+        self.up_to_the_first();
         self.world
             .turn(self.first)
             .expect("the world awaits the first")
+    }
+
+    /// The second waits until the world awaits the first. The bound fails by
+    /// assertion instead of hanging when the first dies and no turn of it is
+    /// to come (B22, D1).
+    #[track_caller]
+    fn up_to_the_first(&mut self) {
+        for _ in 0..MOST_TURNS {
+            if self.world.awaited() == self.first {
+                return;
+            }
+            assert_eq!(self.world.submit(Action::Wait), Ok(()));
+        }
+        panic!("{MOST_TURNS} waits of the second bring no turn of the first");
     }
 }
 
@@ -142,6 +162,41 @@ fn torso_of(world: &World, character: EntityId) -> (u32, u32) {
             (points.current, points.max)
         }
         other => panic!("{character:?} perceives {other:?} of itself"),
+    }
+}
+
+/// B33: the points of the torso with its maximum, and the blood, that the
+/// numbers of `change` carry. Read from the change, not from the world after
+/// it: an event of the body between two turns drains more blood (B21, B23).
+fn numbers_in(change: PerceivedChange) -> ((u32, u32), u32) {
+    match change.kind {
+        ChangeKind::Health(own) => {
+            let points = own.body.part(Part::Torso).expect("a biped has a torso");
+            ((points.current, points.max), own.blood.current)
+        }
+        other => panic!("{other:?} carries no numbers"),
+    }
+}
+
+/// B33: the reading of its own numbers that `character` perceived right
+/// before `change`. A body event drains blood before the turns of its time
+/// and again between them (B21, B23), so only the list gives the state a
+/// turn started from.
+fn numbers_before(
+    world: &World,
+    character: EntityId,
+    change: PerceivedChange,
+) -> ((u32, u32), u32) {
+    let numbers: Vec<((u32, u32), u32)> = world
+        .perceived_changes_of(character)
+        .take_while(|seen| *seen != change)
+        .filter(|seen| seen.entity == character)
+        .filter(|seen| matches!(seen.kind, ChangeKind::Health(_)))
+        .map(numbers_in)
+        .collect();
+    match numbers.last() {
+        Some(&last) => last,
+        None => panic!("{character:?} perceived no numbers before {change:?}"),
     }
 }
 
@@ -188,20 +243,25 @@ fn is_the_numbers_of(change: PerceivedChange, time: Time, entity: EntityId) -> b
 /// Each wait of the first after the `done` waits since the hit: the wait
 /// alone up to the 3rd, then the wait and the numbers of its body on the
 /// 4th (H4, H6, B39). Of 200 time units of healing time, each wait gives 50
-/// (H2, H3). The blood is at its maximum, so the point goes to the torso,
-/// the only part that misses any (B39).
+/// (H2, H3). B21, B39: the wound of the hit has drained blood by the 4th
+/// wait, and the blood takes the point before any part, so the torso holds.
 fn assert_regains_on_the_4th_wait(pair: &mut Pair, done: usize) {
     let first = pair.first;
     for wait in done + 1..4 {
-        let (time, changes) = pair.play(Action::Wait, Action::Wait);
+        let (time, changes) = pair.play(Action::Wait);
         assert_eq!(changes, [waited(time, first)], "wait {wait}");
         assert_eq!(torso_of(&pair.world, first), (5, TORSO), "wait {wait}");
     }
-    let (time, changes) = pair.play(Action::Wait, Action::Wait);
+    let (time, changes) = pair.play(Action::Wait);
     assert_eq!(changes.len(), 2, "{changes:?}");
     assert_eq!(changes[0], waited(time, first));
     assert!(is_the_numbers_of(changes[1], time, first), "{changes:?}");
-    assert_eq!(torso_of(&pair.world, first), (6, TORSO));
+    let before = numbers_before(&pair.world, first, changes[1]);
+    assert_eq!(
+        numbers_in(changes[1]),
+        ((5, TORSO), before.1 + 1),
+        "from {before:?}"
+    );
 }
 
 #[test]
@@ -209,7 +269,7 @@ fn a_struck_character_regains_one_point_on_its_4th_wait() {
     let mut pair = Pair::new();
     let (first, second) = (pair.first, pair.second);
     // The first waits with a whole body, then the second strikes it.
-    pair.play(Action::Wait, Action::Wait);
+    pair.play(Action::Wait);
     let (time, changes) = pair.strike_then_wait();
     assert_eq!(
         (time, changes),
@@ -229,8 +289,8 @@ fn a_struck_character_regains_one_point_on_its_4th_wait() {
         own.last()
     );
     // R18, B34: the second perceives the waits of the first and no number.
-    // 6 of 8 is as unhurt as 5 of 8 and the body is still short of a point,
-    // so neither the state of the part nor the condition changes (B9, B35).
+    // The point went to the blood and 5 of 8 is unhurt, so no state of a part
+    // changes; the hit left the body wounded and bleeding (B9, B20, B35).
     let seen: Vec<_> = pair.world.perceived_changes_of(second).collect();
     assert_eq!(seen.last(), Some(&waited(at, first)));
     let health: Vec<_> = seen
@@ -238,18 +298,25 @@ fn a_struck_character_regains_one_point_on_its_4th_wait() {
         .filter(|change| {
             matches!(
                 change.kind,
-                ChangeKind::Health(_) | ChangeKind::PartState { .. } | ChangeKind::Condition(_)
+                ChangeKind::Health(_)
+                    | ChangeKind::PartState { .. }
+                    | ChangeKind::Bleeds(_)
+                    | ChangeKind::Condition(_)
             )
         })
         .copied()
         .collect();
+    let sign = |kind| PerceivedChange {
+        time: Time::ZERO,
+        entity: first,
+        kind,
+    };
     assert_eq!(
         health,
-        [PerceivedChange {
-            time: Time::ZERO,
-            entity: first,
-            kind: ChangeKind::Condition(Condition::Wounded),
-        }]
+        [
+            sign(ChangeKind::Bleeds(true)),
+            sign(ChangeKind::Condition(Condition::Wounded)),
+        ]
     );
 }
 
@@ -257,20 +324,21 @@ fn a_struck_character_regains_one_point_on_its_4th_wait() {
 fn a_move_adds_no_waiting_time_and_the_waiting_time_adds_up_across_it() {
     let mut pair = Pair::new();
     let first = pair.first;
-    pair.play(Action::Wait, Action::Wait);
+    pair.play(Action::Wait);
     pair.strike_then_wait();
     // The 1st wait after the hit is done: 2 more make 3. B41: the body
-    // misses the 3 points of its torso, each 200 of waiting away.
+    // misses the 3 points of its torso and the 2 blood its wound has
+    // drained by 200, each 200 of waiting away.
     for _ in 0..2 {
-        pair.play(Action::Wait, Action::Wait);
+        pair.play(Action::Wait);
     }
     assert_eq!(
         healing(&pair.turn_of_first()),
-        (CHARACTER_HEALING, 150, 450)
+        (CHARACTER_HEALING, 150, 850)
     );
 
     // H1: the move heals nothing and adds no waiting time.
-    let (time, changes) = pair.play(Action::Wait, Action::Move(Direction::South));
+    let (time, changes) = pair.play(Action::Move(Direction::South));
     assert_eq!(
         changes,
         [PerceivedChange {
@@ -280,17 +348,23 @@ fn a_move_adds_no_waiting_time_and_the_waiting_time_adds_up_across_it() {
         }]
     );
     assert_eq!(torso_of(&pair.world, first), (5, TORSO));
+    // B20, B21: the move costs 100, and the wound drains its 3rd blood
+    // point over them, so the body misses one more.
     assert_eq!(
         healing(&pair.turn_of_first()),
-        (CHARACTER_HEALING, 150, 450)
+        (CHARACTER_HEALING, 150, 1_050)
     );
 
-    // H4: the next wait brings the waiting time to 200.
-    let (time, changes) = pair.play(Action::Wait, Action::Wait);
+    // H4: the next wait brings the waiting time to 200. B39: its point goes
+    // to the blood, which leaves the body 5 points short.
+    let (time, changes) = pair.play(Action::Wait);
     assert_eq!(changes.len(), 2, "{changes:?}");
     assert_eq!(changes[0], waited(time, first));
     assert!(is_the_numbers_of(changes[1], time, first), "{changes:?}");
-    assert_eq!(healing(&pair.turn_of_first()), (CHARACTER_HEALING, 0, 400));
+    assert_eq!(
+        healing(&pair.turn_of_first()),
+        (CHARACTER_HEALING, 0, 1_000)
+    );
 }
 
 #[test]
@@ -303,19 +377,20 @@ fn waiting_with_a_whole_body_adds_no_waiting_time() {
             (CHARACTER_HEALING, 0, 0),
             "wait {wait}"
         );
-        let (time, changes) = pair.play(Action::Wait, Action::Wait);
+        let (time, changes) = pair.play(Action::Wait);
         assert_eq!(changes, [waited(time, pair.first)], "wait {wait}");
     }
     let (time, changes) = pair.strike_then_wait();
     assert_eq!(changes, [waited(time, pair.first)]);
 
-    // The wait after the hit is the 1st to count.
-    assert_eq!(healing(&pair.turn_of_first()), (CHARACTER_HEALING, 50, 550));
+    // The wait after the hit is the 1st to count. B41: the body misses the
+    // 3 points of its torso and the blood its wound drained by then.
+    assert_eq!(healing(&pair.turn_of_first()), (CHARACTER_HEALING, 50, 750));
     for wait in 2..4 {
-        let (time, changes) = pair.play(Action::Wait, Action::Wait);
+        let (time, changes) = pair.play(Action::Wait);
         assert_eq!(changes, [waited(time, pair.first)], "wait {wait}");
     }
-    let (time, changes) = pair.play(Action::Wait, Action::Wait);
+    let (time, changes) = pair.play(Action::Wait);
     assert_eq!(changes.len(), 2, "{changes:?}");
     assert_eq!(changes[0], waited(time, pair.first));
     assert!(
@@ -328,10 +403,10 @@ fn waiting_with_a_whole_body_adds_no_waiting_time() {
 fn a_hit_between_waits_keeps_the_waiting_time() {
     let mut pair = Pair::new();
     let first = pair.first;
-    pair.play(Action::Wait, Action::Wait);
+    pair.play(Action::Wait);
     pair.strike_then_wait();
     for _ in 2..=3 {
-        pair.play(Action::Wait, Action::Wait);
+        pair.play(Action::Wait);
     }
 
     // H4: the 2nd hit, after 3 waits, leaves their 150 time units. B9, B41:
@@ -340,29 +415,36 @@ fn a_hit_between_waits_keeps_the_waiting_time() {
     assert_eq!(pair.world.awaited(), pair.second);
     assert_eq!(pair.world.submit(Action::Attack(Direction::West)), Ok(()));
     assert_eq!(torso_of(&pair.world, first), (2, TORSO));
+    // B20, B21: the first wound has drained 2 blood by then, so the body
+    // misses 8 points.
     assert_eq!(
         healing(&pair.turn_of_first()),
-        (CHARACTER_HEALING, 150, 1_050)
+        (CHARACTER_HEALING, 150, 1_450)
     );
 
-    // So the point comes on the 4th wait counted from the 1st. B9: 3 of 8
-    // is as hurt as 2 of 8, so no state of a part changes with it.
-    let (time, changes) = pair.play(Action::Wait, Action::Wait);
+    // So the point comes on the 4th wait counted from the 1st. B39: the
+    // blood takes it, so the torso holds at 2 of 8.
+    let (time, changes) = pair.play(Action::Wait);
     assert_eq!(changes.len(), 2, "{changes:?}");
     assert_eq!(changes[0], waited(time, first));
     assert!(is_the_numbers_of(changes[1], time, first), "{changes:?}");
-    assert_eq!(torso_of(&pair.world, first), (3, TORSO));
+    let before = numbers_before(&pair.world, first, changes[1]);
+    assert_eq!(
+        numbers_in(changes[1]),
+        ((2, TORSO), before.1 + 1),
+        "from {before:?}"
+    );
 }
 
 #[test]
 fn a_stranger_arrives_with_the_healing_numbers_of_a_new_character() {
     let mut pair = Pair::new();
-    pair.play(Action::Wait, Action::Wait);
+    pair.play(Action::Wait);
     // The three hits of the seed empty the torso of the first and kill it
     // (A6, A8, B13, B37).
     for _ in 0..HITS {
         while pair.world.awaited() != pair.second {
-            pair.play(Action::Wait, Action::Wait);
+            pair.play(Action::Wait);
         }
         assert_eq!(pair.world.submit(Action::Attack(Direction::West)), Ok(()));
     }
@@ -386,7 +468,8 @@ fn a_stranger_arrives_with_the_healing_numbers_of_a_new_character() {
     assert_eq!(healing(&turn), (CHARACTER_HEALING, 0, 0));
 }
 
-/// Turns of the character after which a creature that has not healed fails.
+/// Turns after which a wait that waits for nothing fails: a creature that
+/// has not healed, or a turn of the first that never comes.
 const MOST_TURNS: usize = 500;
 
 /// The character on the start tile, and a neutral creature at speed 2 east
@@ -443,9 +526,10 @@ fn strike_and_step_away(world: &mut World, creature: EntityId, waits: usize) {
 }
 
 /// B38, H3: the waits of a creature at speed 2 that bring back the 3 points
-/// a hit took from its torso. Its healing time is 20 and a wait costs it 25,
-/// so each of the first waits gives one point and keeps the remainder.
-const CREATURE_WAITS: usize = 3;
+/// a hit took from its torso and the 6 blood the wound of that hit drained.
+/// Its healing time is 20 and a wait costs it 25, so 7 waits give 8 of the 9
+/// points and the 8th brings the body to whole.
+const CREATURE_WAITS: usize = 8;
 
 /// The first seed whose first strike of the character hits the torso of the
 /// creature (A6, B25), and whose run keeps the character alive up to the
@@ -465,7 +549,7 @@ fn creature_seed() -> u64 {
 }
 
 #[test]
-fn a_wounded_creature_becomes_whole_again_on_its_3rd_wait() {
+fn a_wounded_creature_becomes_whole_again_on_its_8th_wait() {
     let (mut world, character, creature) = creature_world(creature_seed());
 
     // The character hits the creature once, then steps away.
@@ -476,9 +560,10 @@ fn a_wounded_creature_becomes_whole_again_on_its_3rd_wait() {
         kind: ChangeKind::Condition(condition),
     };
     // B9, B36: the torso of a quadruped holds 6 points, so the hit leaves it
-    // hurt, and that state comes before the condition.
+    // hurt, and that state comes before the bleeding it opens and the
+    // condition (B20, B34).
     assert_eq!(
-        world.perceived_changes()[..4],
+        world.perceived_changes()[..5],
         [
             PerceivedChange {
                 time: Time::ZERO,
@@ -495,6 +580,11 @@ fn a_wounded_creature_becomes_whole_again_on_its_3rd_wait() {
                     part: Part::Torso,
                     state: PartState::Hurt,
                 },
+            },
+            PerceivedChange {
+                time: Time::ZERO,
+                entity: creature,
+                kind: ChangeKind::Bleeds(true),
             },
             condition(Time::ZERO, Condition::Wounded),
             PerceivedChange {
@@ -516,10 +606,11 @@ fn a_wounded_creature_becomes_whole_again_on_its_3rd_wait() {
         );
     }
 
-    // H4, H11, B38: the 3 points the hit took from the torso, at 20 time
-    // units of healing time each, come back over 3 waits of 25: each of the
-    // first two gives one point and keeps the remainder, and the third
-    // brings the body to whole. The character waits until then.
+    // H4, H11, B38: the 3 points the hit took from the torso and the 6
+    // blood its wound drained, at 20 time units of healing time each, come
+    // back over 8 waits of 25. The creature pursues the character first, so
+    // its wound has stopped before its first wait (B20). The character waits
+    // until then.
     let mut turns = 0;
     while waits_of(creature, world.perceived_changes()).len() < CREATURE_WAITS {
         assert!(
@@ -552,8 +643,8 @@ fn a_wounded_creature_becomes_whole_again_on_its_3rd_wait() {
         .iter()
         .position(|change| *change == last)
         .expect("the character perceives the last wait");
-    // B9: the torso turned unhurt at the first point, 4 of 6, so nothing but
-    // the condition follows the last wait.
+    // B35, B38: the condition turns unhurt only at a whole body, so nothing
+    // but it follows the last wait.
     assert_eq!(perceived[at + 1], condition(last.time, Condition::Unhurt));
     assert_eq!(condition_of(&world, character, creature), Condition::Unhurt);
 }
@@ -562,9 +653,9 @@ fn a_wounded_creature_becomes_whole_again_on_its_3rd_wait() {
 fn the_run_replays_identically() {
     // Two characters, struck, healed across a move.
     let mut pair = Pair::new();
-    pair.play(Action::Wait, Action::Wait);
+    pair.play(Action::Wait);
     pair.strike_then_wait();
-    pair.play(Action::Wait, Action::Move(Direction::South));
+    pair.play(Action::Move(Direction::South));
     assert_regains_on_the_4th_wait(&mut pair, 1);
     let mut replay = Pair::new().world;
     for &action in pair.world.command_log() {

@@ -8,7 +8,8 @@ use ash_core::tile::{Terrain, TilePosition};
 use ash_core::time::Time;
 
 use crate::action::{self, Action, Offer, Refused};
-use crate::body::Body;
+use crate::body::blood::Remainder;
+use crate::body::{self, Body};
 use crate::controller::{self, Choice, Controller};
 use crate::death;
 use crate::effect::{Effect, Effects};
@@ -291,6 +292,7 @@ impl World {
         let own = perception::own_health(
             self.store().body_plan(character),
             self.store().body(character),
+            body::drain_of(self.store(), character, self.clock()),
         );
         let perception = Perception::of(self.store(), character);
         Snapshot {
@@ -509,6 +511,17 @@ impl World {
                     in_order: death::arrival(self.store(), dead),
                     draws: None,
                 },
+                // B23, ADR 0006: the event of a body comes before the turns
+                // and the arrivals of its time, and draws nothing.
+                Entry::Body(entity) => match self.lookup(entity) {
+                    Lookup::NotEmbodied => {
+                        ash_core::invariant!("the body of the dead {entity:?} holds an event")
+                    }
+                    Lookup::Embodied(_) => Effects {
+                        in_order: body::event(self.store(), entity),
+                        draws: None,
+                    },
+                },
                 Entry::Turn(entity) => match self.lookup(entity) {
                     Lookup::NotEmbodied => Effects {
                         in_order: alloc::vec![Effect::Unschedule],
@@ -593,15 +606,39 @@ impl World {
                 Effect::ScheduleArrival { dead, due } => {
                     self.store.scheduler.schedule(Entry::Arrival { dead }, due);
                 }
-                Effect::Damage { entity, body } => self.entity_mut(entity).body = body,
+                Effect::Damage {
+                    entity,
+                    body,
+                    remainder,
+                }
+                | Effect::Bleed {
+                    entity,
+                    body,
+                    remainder,
+                } => {
+                    let changed = self.entity_mut(entity);
+                    changed.body = body;
+                    changed.remainder = remainder;
+                }
                 Effect::Wait {
                     entity,
                     body,
+                    remainder,
                     waiting_time,
                 } => {
                     let waiting = self.entity_mut(entity);
                     waiting.body = body;
+                    waiting.remainder = remainder;
                     waiting.waiting_time = waiting_time;
+                }
+                Effect::Wound { entity, wound } => self.entity_mut(entity).wounds.push(wound),
+                // B20, reading 7: a wound that stopped leaves the store.
+                Effect::StopWounds { entity, at } => self
+                    .entity_mut(entity)
+                    .wounds
+                    .retain(|wound| wound.bleeds_at(at)),
+                Effect::ScheduleBody { entity, due } => {
+                    self.store.scheduler.reschedule_body(entity, due);
                 }
                 // C11: a new harm by a species sets the time again.
                 Effect::Remember { entity, memory } => {
@@ -651,6 +688,8 @@ impl World {
                             controller,
                             parameters,
                             body: Body::whole(parameters.body_plan, parameters.blood),
+                            wounds: Vec::new(),
+                            remainder: Remainder::none_at(now),
                             waiting_time: 0,
                             memories: Vec::new(),
                             intention: None,
@@ -676,6 +715,8 @@ impl World {
                             controller: Controller::Player,
                             parameters,
                             body: Body::whole(parameters.body_plan, parameters.blood),
+                            wounds: Vec::new(),
+                            remainder: Remainder::none_at(time),
                             waiting_time: 0,
                             memories: Vec::new(),
                             intention: None,
