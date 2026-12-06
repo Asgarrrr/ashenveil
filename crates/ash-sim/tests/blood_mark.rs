@@ -73,12 +73,12 @@ const STOPS: u64 = 300;
 const MOST_TURNS: usize = 20_000;
 
 /// The duel of a seed where the first `hits` attacks of its attacker hit,
-/// after the attacker struck the torso of the target at 0 (B26). The world,
-/// the attacker and the target, whose turn at 0 comes next.
-fn bleeding_duel(hits: u64) -> (World, EntityId, EntityId, u64) {
+/// after the attacker struck the torso of the target of `species` at 0
+/// (B26). The world, the attacker and the target, whose turn at 0 comes next.
+fn bleeding_duel(species: Species, hits: u64) -> (World, EntityId, EntityId, u64) {
     let attacker = attacker_of_a_duel();
     let seed = seed_where(|seed| (0..hits).all(|index| strikes(seed, attacker, index)));
-    let (mut world, attacker, target) = duel(seed, STRIKER_SPEED, Species::Character, TARGET_SPEED);
+    let (mut world, attacker, target) = duel(seed, STRIKER_SPEED, species, TARGET_SPEED);
     assert_eq!(act_as(&mut world, attacker, aim_east(Part::Torso)), 0);
     assert!(own(&world, target).drain.bleeds(), "seed {seed}");
     (world, attacker, target, seed)
@@ -112,7 +112,7 @@ fn marks_left(world: &World, viewer: EntityId) -> Vec<(u64, EntityId, TilePositi
 /// The target of a bleeding duel steps south, northeast, then east, at 0,
 /// 100 and 200: it leaves (2, 1), (2, 2) and (3, 1), and stands on (4, 1).
 fn three_steps() -> (World, EntityId, EntityId) {
-    let (mut world, attacker, target, _) = bleeding_duel(1);
+    let (mut world, attacker, target, _) = bleeding_duel(Species::Character, 1);
     for (time, direction) in [(0, South), (100, NorthEast), (200, East)] {
         assert_eq!(act_as(&mut world, target, Action::Move(direction)), time);
     }
@@ -130,12 +130,23 @@ fn a_bleeding_character_that_steps_three_times_leaves_three_marks_on_the_tiles_i
     assert_eq!(marks(&world, target), [TARGET_TILE, at(3, 1), at(2, 2)]);
 }
 
+/// B24: an entity that bleeds leaves blood, whatever its species: a bleeding
+/// quadruped creature marks the tile it leaves, as a character does.
+#[test]
+fn a_bleeding_creature_leaves_a_mark_on_the_tile_it_left() {
+    let (mut world, attacker, target, _) = bleeding_duel(Species::NeutralCreature, 1);
+    act_as(&mut world, target, Action::Move(East));
+
+    assert_eq!(marks(&world, attacker), [TARGET_TILE]);
+    assert_eq!(marks_left(&world, attacker), [(0, target, TARGET_TILE)]);
+}
+
 /// B24: at most one mark per tile. The third step leaves (2, 1) again, which
 /// already holds one: no second mark, and no change of a mark left. A mark
 /// never blocks: the second step ends on a marked tile.
 #[test]
 fn a_second_pass_over_a_marked_tile_leaves_no_second_mark() {
-    let (mut world, attacker, target, _) = bleeding_duel(1);
+    let (mut world, attacker, target, _) = bleeding_duel(Species::Character, 1);
     for direction in [East, West, East] {
         act_as(&mut world, target, Action::Move(direction));
     }
@@ -155,7 +166,7 @@ fn a_second_pass_over_a_marked_tile_leaves_no_second_mark() {
 /// while the step before it left one.
 #[test]
 fn an_entity_whose_wounds_have_stopped_leaves_no_mark() {
-    let (mut world, _, target, _) = bleeding_duel(1);
+    let (mut world, _, target, _) = bleeding_duel(Species::Character, 1);
     act_as(&mut world, target, Action::Move(East));
     while world.clock().units() < STOPS {
         assert_eq!(world.submit(Action::Wait), Ok(()));
@@ -172,7 +183,7 @@ fn an_entity_whose_wounds_have_stopped_leaves_no_mark() {
 /// leaves none either.
 #[test]
 fn neither_a_bump_nor_the_step_of_an_entity_that_does_not_bleed_leaves_a_mark() {
-    let (mut world, attacker, target, _) = bleeding_duel(1);
+    let (mut world, attacker, target, _) = bleeding_duel(Species::Character, 1);
     act_as(&mut world, target, Action::Move(West));
     act_as(&mut world, attacker, Action::Move(South));
 
@@ -225,7 +236,7 @@ fn every_character_perceives_every_mark_in_its_snapshot_and_as_it_is_left() {
 /// and kills it (B8, B13), and waits until the stranger of the target
 /// arrives (D9). The world, the attacker, the dead target and the seed.
 fn a_mark_and_a_death() -> (World, EntityId, EntityId, u64) {
-    let (mut world, attacker, target, seed) = bleeding_duel(3);
+    let (mut world, attacker, target, seed) = bleeding_duel(Species::Character, 3);
     act_as(&mut world, target, Action::Move(East));
     act_as(&mut world, attacker, Action::Move(East));
     act_as(&mut world, attacker, aim_east(Part::Head));
