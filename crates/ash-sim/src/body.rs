@@ -184,12 +184,15 @@ impl Body {
 }
 
 /// B20, B33: what the wounds of `entity` drain at `at`: its bleeding and the
-/// blood they will still drain (ADR 0008, clause 3).
+/// blood the reserve will still lose (ADR 0008, clause 3). The loss is
+/// counted up to `at` first, so the hundredths it carries are the ones of
+/// `at` (B21, reading 9).
 pub(crate) fn drain_of(store: &Store, entity: EntityId, at: Time) -> Drain {
     Drain::of(
         store.body_plan(entity),
         store.body(entity),
         store.wounds(entity).iter().copied(),
+        counted(store, entity, at),
         at,
     )
 }
@@ -206,7 +209,7 @@ pub(crate) fn next_event(
     remainder: Remainder,
 ) -> Option<Time> {
     let counted = remainder.counted();
-    let bleeding = Drain::of(plan, body, wounds.iter().copied(), counted).bleeding();
+    let bleeding = Drain::of(plan, body, wounds.iter().copied(), remainder, counted).bleeding();
     let stop = wounds
         .iter()
         .map(|wound| wound.stops())
@@ -245,6 +248,7 @@ pub(crate) fn counted(store: &Store, entity: EntityId, at: Time) -> Remainder {
         plan,
         body,
         store.wounds(entity).iter().copied(),
+        remainder,
         remainder.counted(),
     )
     .bleeding();
@@ -268,7 +272,13 @@ pub(crate) fn event(store: &Store, entity: EntityId) -> Vec<Effect> {
     let (wounds, remainder) = (store.wounds(entity), store.remainder(entity));
     // Reading 9: the bleeding of the interval is the one its wounds gave
     // when its loss was last counted.
-    let during = Drain::of(plan, before, wounds.iter().copied(), remainder.counted());
+    let during = Drain::of(
+        plan,
+        before,
+        wounds.iter().copied(),
+        remainder,
+        remainder.counted(),
+    );
     let (blood, remainder) = remainder.lost(before.blood(), during.bleeding(), at);
     let body = before.with_blood(blood);
     let left: Vec<Wound> = wounds
@@ -276,7 +286,7 @@ pub(crate) fn event(store: &Store, entity: EntityId) -> Vec<Effect> {
         .copied()
         .filter(|wound| wound.bleeds_at(at))
         .collect();
-    let drain = Drain::of(plan, body, left.iter().copied(), at);
+    let drain = Drain::of(plan, body, left.iter().copied(), remainder, at);
     let mut effects = Vec::new();
     if left.len() != wounds.len() {
         effects.push(Effect::StopWounds { entity, at });

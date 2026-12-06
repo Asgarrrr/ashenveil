@@ -184,10 +184,16 @@ fn hit(store: &Store, target: EntityId, part: Part) -> Vec<Effect> {
         return effects;
     }
     let wound = Wound::opened(part, at);
-    let during = Drain::of(plan, before, store.wounds(target).iter().copied(), at);
+    let during = Drain::of(
+        plan,
+        before,
+        store.wounds(target).iter().copied(),
+        remainder,
+        at,
+    );
     let mut wounds = store.wounds(target).to_vec();
     wounds.push(wound);
-    let drain = Drain::of(plan, body, wounds.iter().copied(), at);
+    let drain = Drain::of(plan, body, wounds.iter().copied(), remainder, at);
     effects.push(Effect::Wound {
         entity: target,
         wound,

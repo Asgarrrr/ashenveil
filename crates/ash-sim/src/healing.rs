@@ -53,8 +53,8 @@ pub(crate) fn waited(store: &Store, entity: EntityId, cost: ActionCost) -> Vec<E
     // retain, so the loss up to this turn is counted before it.
     let counted = body::counted(store, entity, at);
     let wounds = store.wounds(entity);
-    let during = Drain::of(plan, before, wounds.iter().copied(), at);
-    let drain = Drain::of(plan, body, wounds.iter().copied(), at);
+    let during = Drain::of(plan, before, wounds.iter().copied(), counted, at);
+    let drain = Drain::of(plan, body, wounds.iter().copied(), counted, at);
     let mut effects = alloc::vec![
         Effect::Wait {
             entity,

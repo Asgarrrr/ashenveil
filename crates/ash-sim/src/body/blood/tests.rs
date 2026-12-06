@@ -10,7 +10,15 @@ use crate::body::wound::Wound;
 fn bleeding(per_hundred: u64) -> Bleeding {
     let plan = BodyPlan::Biped;
     let wounds = (0..per_hundred).map(|_| Wound::opened(Part::Torso, Time::new(0)));
-    Drain::of(plan, Body::whole(plan, 20), wounds, Time::new(0)).bleeding()
+    let at = Time::new(0);
+    Drain::of(
+        plan,
+        Body::whole(plan, 20),
+        wounds,
+        Remainder::none_at(at),
+        at,
+    )
+    .bleeding()
 }
 
 fn reserve(current: u32) -> Blood {

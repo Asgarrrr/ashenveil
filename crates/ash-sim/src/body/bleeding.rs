@@ -5,6 +5,7 @@
 use ash_core::time::Time;
 
 use crate::body::Body;
+use crate::body::blood::Remainder;
 use crate::body::function::{self, Function};
 use crate::body::plan::BodyPlan;
 use crate::body::wound::Wound;
@@ -44,13 +45,24 @@ pub struct Drain {
 impl Drain {
     /// B18, B20, B33: what the wounds of `wounds` that bleed at `at` drain
     /// from a body of `plan`: one blood per `OVER` time units each, divided
-    /// by the value of retain that `body` gives.
+    /// by the value of retain that `body` gives. `remainder` is the
+    /// hundredths the body carries at `at`, which join what the wounds have
+    /// left to drain (B21). A remainder counted to another time crashes
+    /// through `invariant!`: every rule counts the loss up to its own time
+    /// first (reading 9).
     pub(crate) fn of(
         plan: BodyPlan,
         body: Body,
         wounds: impl IntoIterator<Item = Wound>,
+        remainder: Remainder,
         at: Time,
     ) -> Self {
+        if remainder.counted() != at {
+            ash_core::invariant!(
+                "a drain at {at:?} reads a remainder counted to {:?}",
+                remainder.counted()
+            )
+        }
         let per_wound = per_wound(plan, body);
         let (wounds, units) = wounds.into_iter().filter(|wound| wound.bleeds_at(at)).fold(
             (0_u64, 0_u64),
@@ -69,7 +81,10 @@ impl Drain {
         else {
             ash_core::invariant!("{wounds} wounds at {per_wound} hundredths overflow")
         };
-        let Some(still) = hundredths.checked_div(OVER) else {
+        let Some(still) = hundredths
+            .checked_add(remainder.hundredths())
+            .and_then(|hundredths| hundredths.checked_div(OVER))
+        else {
             ash_core::invariant!("a bleeding counts no blood over {OVER} time units")
         };
         let Ok(still) = u32::try_from(still) else {
@@ -86,9 +101,10 @@ impl Drain {
         self.bleeding
     }
 
-    /// B33: the whole blood points its wounds will still drain, at its
-    /// present value of retain. The part of a point they leave short is no
-    /// point the reserve loses, so it does not count.
+    /// B33: the whole blood points the reserve will still lose at its
+    /// present value of retain: what its wounds have left to drain plus the
+    /// hundredths the body already carries (B21). The player subtracts this
+    /// number from its blood, so a point the two make together counts.
     pub fn still(self) -> u32 {
         self.still
     }

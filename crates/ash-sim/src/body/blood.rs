@@ -38,6 +38,13 @@ impl Remainder {
         self.counted
     }
 
+    /// B21, B33: the hundredths of a blood point drained short of a whole
+    /// one at that time. Below one point, so a reserve never owes a point
+    /// no event took (reading 8).
+    pub fn hundredths(self) -> u64 {
+        self.hundredths
+    }
+
     /// B21: `blood` and this remainder after the loss of `bleeding` from the
     /// time this remainder is counted up to `at`. A point leaves the reserve
     /// as soon as it is whole, and the remainder stays below one point. A
