@@ -24,7 +24,7 @@ export function selectionPanel(
   const { entity, health, disposition } = perceived;
   const name = names.get(entity) ?? `entity ${entity}`;
   if (health.kind !== "sensed") {
-    return [name];
+    return [disposition === null ? name : `${name}: ${disposition}`];
   }
   const signs = [
     words(health.condition),
