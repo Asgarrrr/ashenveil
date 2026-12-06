@@ -41,6 +41,30 @@ fn the_draw_of_a_hit_location_maps_every_value_in_plan_order() {
     }
 }
 
+/// B27: the extra base cost of a part reads its weight, for every part of
+/// every plan: the smaller the part, the dearer the aim. A plan that held a
+/// part of no weight would fail here, where B27 prices no such part, instead
+/// of crashing at the turn that names it.
+#[test]
+fn the_extra_base_cost_of_every_part_reads_its_weight() {
+    for plan in BodyPlan::ALL {
+        for planned in plan.parts() {
+            let expected = match planned.weight() {
+                0 => panic!("{plan:?} holds {:?} of no weight", planned.part()),
+                1 => 250,
+                2 => 200,
+                3.. => 150,
+            };
+            assert_eq!(
+                planned.extra_base_cost(),
+                ActionCost::new(expected),
+                "{plan:?}, {:?}",
+                planned.part()
+            );
+        }
+    }
+}
+
 /// B5: every part of a plan carries a function, and every function has a
 /// carrier in both plans. A function with no carrier crashes a value
 /// instead of giving nothing.
