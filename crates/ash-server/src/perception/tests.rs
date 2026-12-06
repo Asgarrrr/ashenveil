@@ -340,3 +340,38 @@ fn the_wire_snapshot_keeps_the_corpses_in_the_order_of_the_deaths() {
         .collect();
     assert_eq!(wire.corpses, expected);
 }
+
+/// B24: the blood marks reach the wire in the snapshot, which a reconnected
+/// client and a stranger's controller replace theirs from. The target,
+/// struck on the torso, bleeds from that hit for 300 (B20), and steps east
+/// off its tile at its next turn, within 100.
+#[test]
+fn the_wire_snapshot_holds_the_blood_marks() {
+    let east = TilePosition { x: 2, y: 1, z: 0 };
+    let (world, viewer) = (0..SEEDS)
+        .find_map(|seed| {
+            let mut setup = Setup::new(seed, Speed::new(1));
+            let attacker = setup.awaited();
+            let target =
+                setup.create_entity(Species::Character.parameters(), east, Controller::Player);
+            let mut world = setup.start();
+            if strike_until_a_hit(&mut world, attacker, target) != Some(Part::Torso) {
+                return None;
+            }
+            while world.position(target) == east {
+                let action = if world.awaited() == target {
+                    Action::Move(Direction::East)
+                } else {
+                    Action::Wait
+                };
+                assert_eq!(world.submit(action), Ok(()), "seed {seed}: {action:?}");
+            }
+            Some((world, attacker))
+        })
+        .expect("a seed whose first hit lands on the torso");
+
+    let ServerMessage::Snapshot(wire) = snapshot(&world, viewer) else {
+        panic!("a snapshot message")
+    };
+    assert_eq!(wire.blood_marks, [east]);
+}
