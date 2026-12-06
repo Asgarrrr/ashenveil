@@ -197,6 +197,18 @@ fn signs_of(world: &World, viewer: EntityId, entity: EntityId) -> Vec<(u64, Chan
         .collect()
 }
 
+/// B34, B35: the condition `viewer` perceived of `entity`, in order, each
+/// with its time.
+fn conditions_of(world: &World, viewer: EntityId, entity: EntityId) -> Vec<(u64, Condition)> {
+    signs_of(world, viewer, entity)
+        .into_iter()
+        .filter_map(|(time, kind)| match kind {
+            ChangeKind::Condition(condition) => Some((time, condition)),
+            _ => None,
+        })
+        .collect()
+}
+
 /// The time of the death of `entity`, which every character perceives (D1).
 fn died_at(world: &World, viewer: EntityId, entity: EntityId) -> Option<u64> {
     perceived_by(world, viewer).into_iter().find_map(|change| {
@@ -568,6 +580,22 @@ fn a_character_that_dies_by_blood_perceives_its_last_point_then_its_death() {
         "seed {seed}: {blood:?}"
     );
     assert_eq!(blood.last(), Some(&0), "seed {seed}");
+
+    // B34, B35: the other character perceives the rows the falling blood
+    // reaches, in their order. Of 20 blood, badly wounded reads below 10 and
+    // dying below 5. The bleeding of `bleeds_out_at_a_stop` brings the blood
+    // to 9 at 188 and to 4 at 250, and the last blow landed at 80: both rows
+    // come from an event of the body, each stamped with the time of its
+    // event, not of a turn (B23).
+    assert_eq!(
+        conditions_of(&world, attacker, target),
+        [
+            (0, Condition::Wounded),
+            (188, Condition::BadlyWounded),
+            (250, Condition::Dying),
+        ],
+        "seed {seed}"
+    );
 
     // D5, B36: the death is the last change the dying character perceives.
     let perceived = perceived_by(&world, target);

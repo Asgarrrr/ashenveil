@@ -1,9 +1,12 @@
 //! Acceptance of spec 0002, slice S4: the character sees the fight.
 //!
-//! B35 holds four conditions. Only the two a body of nearly whole blood
-//! shows are reachable here: unhurt and wounded. Badly wounded and dying
-//! read a blood below half of its maximum, which no run of this target
-//! drains that far.
+//! B35 holds four conditions. This target shows the two a body of nearly
+//! whole blood reaches: unhurt and wounded. Badly wounded and dying read a
+//! blood below half of its maximum, and every run here ends within a few
+//! hits of the first, which leaves the target far above that: one wound
+//! drains 3 blood of 20 over its whole life (B20).
+//! `crates/ash-sim/tests/bleeding.rs` reaches both rows, where a character
+//! bleeds to death and another perceives each row it passes.
 //!
 //! The old room of the fixed map, with x to the east and y to the south;
 //! the character starts at (1, 1). The doors at (8, 4) and (4, 5) lead to

@@ -89,8 +89,8 @@ fn a_hit_removes_3_points_from_the_part_its_location_draw_names_and_a_miss_none(
 }
 
 /// B35, B38: unhurt only for a whole body, wounded in any other state. The
-/// rows badly wounded and dying read the blood, which no rule of this slice
-/// lowers (B22): they arrive with the bleeding of S3.
+/// rows badly wounded and dying read the blood, which falls at the events of
+/// a body: `crates/ash-sim/tests/bleeding.rs` reaches them.
 #[test]
 fn a_whole_body_is_unhurt_and_a_body_short_of_one_point_is_wounded() {
     for plan in BodyPlan::ALL {
