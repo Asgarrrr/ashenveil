@@ -3,6 +3,7 @@
 
 import type { Armed } from "./keys.js";
 import type { PerceivedWorld } from "./model.js";
+import { ownBody } from "./own_body.js";
 import type {
   Action,
   Condition,
@@ -13,7 +14,6 @@ import type {
   PerceivedChange,
   PerceivedEntity,
 } from "./protocol.js";
-import { ownBody } from "./own_body.js";
 import { openness, type Stop } from "./rest.js";
 import { strip } from "./turn.js";
 
