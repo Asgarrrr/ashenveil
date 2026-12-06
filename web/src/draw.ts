@@ -33,7 +33,9 @@ export interface View {
   actions: HTMLElement;
   /** D7: "this turn" and the turns before it. */
   turn: HTMLElement;
-  /** D7: the full log, newest first. */
+  /** D7: the panel of the full log, which `L` opens and closes. */
+  fullLog: HTMLElement;
+  /** D7: the full log, every change newest first. */
   log: HTMLElement;
 }
 
@@ -63,18 +65,23 @@ export function draw(
     ...restLine(world).map(item),
   );
   const { greyed, thisTurn } = strip(world, STRIP_LINES);
+  const current = thisTurn.map((change) => item(logLine(world, change)));
   view.turn.replaceChildren(
     ...greyed.flat().map((change) => Object.assign(item(logLine(world, change)), { className: "greyed" })),
-    ...thisTurn.map((change) => item(logLine(world, change))),
+    ...current,
   );
-  // D7: when "this turn" overflows the strip, its first line stays in view.
-  view.turn.scrollTop = 0;
-  view.log.replaceChildren(
-    ...warnGroups(world.log)
-      .slice(-20)
-      .reverse()
-      .map(({ last, count }) => item(count === 1 ? logLine(world, last) : `${logLine(world, last)} (×${count})`)),
-  );
+  // D7: the first line of "this turn" stays in view, also when the page
+  // shrinks the strip below the lines `strip` kept. `#turn` is positioned, so
+  // the offset of a line is from its top.
+  view.turn.scrollTop = current[0]?.offsetTop ?? 0;
+  // A closed full log costs nothing: the page draws it again when it opens.
+  if (!view.fullLog.hidden) {
+    view.log.replaceChildren(
+      ...warnGroups(world.log)
+        .reverse()
+        .map(({ last, count }) => item(count === 1 ? logLine(world, last) : `${logLine(world, last)} (×${count})`)),
+    );
+  }
 }
 
 /**

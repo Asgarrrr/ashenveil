@@ -23,7 +23,8 @@ export function ownBody(world: PerceivedWorld): string[] {
   const healing = world.healingNumbers;
   return [
     line({ name: "blood", current: health.blood, max: health.blood_max }),
-    `bleeding ${health.bleeding} per 100, ${health.still_to_drain} still to drain`,
+    `bleeding ${health.bleeding} per 100`,
+    `${health.still_to_drain} still to drain`,
     ...(healing === undefined ? [] : [`${healing.timeToAWholeBody} to a whole body`]),
     ...parts.map(line),
   ];

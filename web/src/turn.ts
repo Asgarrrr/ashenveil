@@ -8,7 +8,7 @@ import type { PerceivedChange } from "./protocol.js";
 export interface Strip {
   /** The turns before "this turn" that fit beside it, at most two, oldest first. */
   greyed: PerceivedChange[][];
-  /** Every change since the last action of the controlled entity, in full. */
+  /** The last action of the controlled entity and every change after it, in full. */
   thisTurn: PerceivedChange[];
 }
 
@@ -33,18 +33,23 @@ export function strip(world: PerceivedWorld, lines: number): Strip {
 }
 
 /**
- * The turns of the controlled entity, oldest first: each ends at one of its
- * acts, and the last is "this turn". The first starts at its arrival, so a
- * stranger's turns hold nothing of the character before it (D10).
+ * The turns of the controlled entity, oldest first: each starts at one of
+ * its acts (amendment 1), and the last is "this turn". The first starts at
+ * its arrival, so a stranger's turns hold nothing of the character before it
+ * (D10). None before the server awaits an entity: a reload replays the whole
+ * log before it.
  */
 function turns({ log, controlled }: PerceivedWorld): PerceivedChange[][] {
+  if (controlled === undefined) {
+    return [];
+  }
   const arrival = log.findLastIndex((change) => change.kind === "arrival" && change.entity === controlled);
   const split: PerceivedChange[][] = [[]];
   for (const change of log.slice(Math.max(arrival, 0))) {
-    split.at(-1)?.push(change);
-    if (change.kind === "act" && change.entity === controlled) {
+    if (change.kind === "act" && change.entity === controlled && split.at(-1)?.length !== 0) {
       split.push([]);
     }
+    split.at(-1)?.push(change);
   }
   return split;
 }

@@ -383,6 +383,7 @@ async function openPage(greeting) {
   await import(new URL(`../build/main.js?page=${loaded}`, import.meta.url).href);
   const page = {
     sockets,
+    element,
     get socket() {
       return sockets.at(-1);
     },
@@ -492,6 +493,27 @@ test("a key stops the rest, and does nothing else", async () => {
 
   // The next turn sends nothing; the direction key then moves.
   assert.deepEqual(page.socket.sent, [hello(0), waitOf(CHARACTER), moveEast]);
+});
+
+test("the help and the full log keys stop the rest, and show nothing", async () => {
+  // Spec 0009, D1, D7, H9: they are keys like any other during a rest.
+  const page = await openPage(greeting(HURT));
+  const help = page.element("help");
+  const fullLog = page.element("full-log");
+  help.hidden = true;
+  fullLog.hidden = true;
+
+  page.press("KeyR");
+  page.press("KeyM", { key: "?", shiftKey: true });
+  assert.equal(help.hidden, true);
+  assert.doesNotMatch(page.status, /rest/i);
+  const { changes, turn } = reply(1);
+  page.socket.receive(...changes, turn);
+  page.press("KeyR");
+  assert.match(page.status, /rest/i);
+  page.press("KeyL", { key: "l" });
+  assert.equal(fullLog.hidden, true);
+  assert.doesNotMatch(page.status, /rest/i);
 });
 
 test("a key that stops a rest sends no command for the turn the rest answered", async () => {
