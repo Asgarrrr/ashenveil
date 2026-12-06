@@ -330,6 +330,13 @@ fn an_attack_of_a_biped_with_one_hurt_arm_costs_134_and_strikes_as_hard() {
     // B6, B8, B9: an arm of a biped holds 4 points and a hit takes 3.
     assert_eq!(points(&world, target, Part::RightArm), 1);
     assert_eq!(cost_of_an_attack(&world, target), 134);
+    // B27, reading 4: the aim extra joins the base cost before strike prices
+    // it, 100 plus 150 times 4 over 3, rounded up once.
+    let aimed = Action::Attack {
+        direction: Direction::West,
+        aim: Some(Part::Torso),
+    };
+    assert_eq!(cost_of(&world, target, |action| action == aimed), 334);
     // B15: strike prices no move, and the legs of the target are whole.
     assert_eq!(cost_of_a_move(&world, target), 100);
 
