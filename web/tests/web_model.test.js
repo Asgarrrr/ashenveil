@@ -976,8 +976,12 @@ function drawn(world, armed = undefined) {
     map: { getContext: () => null },
     status: {},
     clock: {},
+    me: list(),
     entities: list(),
     actions: list(),
+    turn: list(),
+    // The full log, open.
+    fullLog: { hidden: false },
     log: list(),
   };
   globalThis.document = { createElement: () => ({}) };
@@ -988,6 +992,50 @@ function drawn(world, armed = undefined) {
   }
   return view;
 }
+
+test("Me shows the blood, the bleeding and the blood still to drain even at zero, the time to a whole body, and each part", () => {
+  // Spec 0009, D2: the numbers of the controlled entity only (B33, B41).
+  const world = new PerceivedWorld();
+  world.apply(
+    snapshot([
+      perceivedEntity(0, 1, 1, null, draining(hurtAt("torso", 5), 17, 0, 0)),
+      perceivedEntity(4, 3, 3, null, draining(whole(), 12, 3, 6)),
+    ]),
+  );
+  world.apply({ kind: "awaited", time: 0, entity: 0, actions: [], ...healing(50, 550) });
+  const lines = drawn(world).me.lines;
+  const line = (name) => lines.find((text) => text.startsWith(`${name} `));
+
+  assert.match(line("blood"), / 17\/20$/);
+  assert.ok(lines.includes("bleeding 0 per 100"), lines.join(" | "));
+  assert.ok(lines.includes("0 still to drain"), lines.join(" | "));
+  assert.ok(lines.includes("550 to a whole body"), lines.join(" | "));
+  assert.deepEqual(
+    BIPED.map(([part]) => line(part.replaceAll("_", " "))?.match(/ (\d+\/\d+)$/)?.[1]),
+    ["4/4", "2/2", "5/8", "4/4", "4/4", "4/4", "4/4"],
+  );
+  // A bar is full for a whole part, and neither full nor empty for a hurt one.
+  assert.doesNotMatch(line("head"), /░/);
+  assert.match(line("torso"), /█░/);
+
+  // Its bleeding, once it bleeds.
+  world.apply({
+    kind: "perceived",
+    change: { kind: "health", time: 100, entity: 0, health: draining(hurtAt("torso", 0), 15, 2, 4) },
+  });
+  const bleeding = drawn(world).me.lines;
+  assert.ok(bleeding.includes("bleeding 2 per 100"), bleeding.join(" | "));
+  assert.ok(bleeding.includes("4 still to drain"), bleeding.join(" | "));
+  // A part at no point shows an empty bar.
+  assert.doesNotMatch(bleeding.find((text) => text.startsWith("torso ")), /█/);
+});
+
+test("Me is empty before the server sent the numbers of the controlled body", () => {
+  const world = new PerceivedWorld();
+  world.apply(snapshot([perceivedEntity(4, 3, 3, null, whole())]));
+
+  assert.deepEqual(drawn(world).me.lines, []);
+});
 
 test("the page lists each aimed attack with the part it names, its digit and its cost", () => {
   // B30, B32: one line per part of the quadruped on (4, 1), northeast of the
@@ -1220,7 +1268,8 @@ test("the page logs consecutive warns of one warner at one target as one line, a
   const [grouped, ...others] = drawn(world).log.lines;
   assert.equal(grouped, "500  entity 2 warns @ (×3)");
   // The group takes one line of the log, whatever its count.
-  assert.deepEqual(others, drawn(replay(attack)).log.lines.slice(0, 19));
+  // Spec 0009, D7: the full log keeps every change, so no line drops.
+  assert.deepEqual(others, drawn(replay(attack)).log.lines);
 });
 
 test("the page logs two groups of warns apart when another line comes between them", () => {

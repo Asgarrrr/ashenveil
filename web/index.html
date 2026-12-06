@@ -4,30 +4,72 @@
     <meta charset="utf-8">
     <title>Ashenveil</title>
     <style>
-      body { display: flex; gap: 24px; margin: 16px; background: #111; color: #ddd; font: 14px monospace; }
-      aside { min-width: 280px; }
-      h2 { margin: 16px 0 4px; font-size: 14px; color: #999; }
-      ul, ol { margin: 0; padding-left: 20px; }
+      body {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        grid-template-rows: auto minmax(0, 1fr);
+        gap: 8px 16px;
+        box-sizing: border-box;
+        height: 100vh;
+        margin: 0;
+        padding: 8px;
+        overflow: hidden;
+        background: #111;
+        color: #ddd;
+        font: 13px/16px monospace;
+      }
+      h2 { margin: 0 0 2px; font-size: 13px; color: #999; }
+      ul, ol { margin: 0; padding-left: 0; list-style: none; }
+      #map { grid-area: 1 / 1; }
+      #strip { grid-area: 2 / 1; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; min-height: 0; }
+      #strip > section { display: flex; flex-direction: column; min-height: 0; }
+      /* STRIP_LINES lines of 16px in `src/draw.ts`. */
+      #turn { position: relative; max-height: 96px; overflow-y: auto; }
+      #turn li, #actions li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      #actions { overflow-y: auto; }
+      .greyed { color: #666; }
+      aside { grid-area: 1 / 2 / 3; overflow-y: auto; }
+      aside h2 { margin-top: 12px; }
+      aside h2:first-child { margin-top: 0; }
+      #me li { white-space: pre; }
+      #status { min-height: 16px; color: #fc3; }
+      .panel { position: fixed; inset: 16px; overflow-y: auto; padding: 16px; background: #181818; border: 1px solid #444; }
+      .panel p { margin: 0 0 8px; }
     </style>
   </head>
   <body>
     <canvas id="map"></canvas>
+    <div id="strip">
+      <section>
+        <h2>This turn · clock <span id="clock">0</span></h2>
+        <ol id="turn"></ol>
+      </section>
+      <section>
+        <div id="status"></div>
+        <h2>Actions and their cost</h2>
+        <ul id="actions"></ul>
+      </section>
+    </div>
     <aside>
-      <p id="status"></p>
-      <p>Clock: <span id="clock">0</span></p>
+      <h2>Me</h2>
+      <ul id="me"></ul>
       <h2>Entities</h2>
       <ul id="entities"></ul>
-      <h2>Actions and their cost</h2>
-      <ul id="actions"></ul>
-      <h2>Keys</h2>
+      <h2><kbd>?</kbd> keys, <kbd>L</kbd> log</h2>
+    </aside>
+    <section id="full-log" class="panel" hidden>
+      <h2>Perceived, newest first. <kbd>L</kbd> closes.</h2>
+      <ol id="log"></ol>
+    </section>
+    <section id="help" class="panel" hidden>
+      <h2>Keys. <kbd>?</kbd> or <kbd>Escape</kbd> closes.</h2>
       <p>Arrows move, <kbd>Space</kbd> waits.</p>
       <p><kbd>F</kbd>, then a direction, attacks toward it. <kbd>Escape</kbd>, or any other key, cancels.</p>
       <p><kbd>G</kbd>, then a direction, then the digit of a part in the action list, aims at that part: it costs more and lands where it names.</p>
       <p><kbd>R</kbd> rests: waits until the body is whole. Any key stops the rest.</p>
       <p>Diagonals: the letters around S (AZERTY: A Z E / Q _ D / W X C; QWERTY: Q W E / A _ D / Z X C; S waits), or the numpad.</p>
-      <h2>Perceived, newest first</h2>
-      <ol id="log"></ol>
-    </aside>
+      <p><kbd>L</kbd> opens and closes the full log. <kbd>?</kbd> shows and hides these keys.</p>
+    </section>
     <script type="module" src="build/main.js"></script>
   </body>
 </html>

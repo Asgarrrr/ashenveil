@@ -19,10 +19,14 @@ const view: View = {
   map: element("map") as HTMLCanvasElement,
   status: element("status"),
   clock: element("clock"),
+  me: element("me"),
   entities: element("entities"),
   actions: element("actions"),
+  turn: element("turn"),
+  fullLog: element("full-log"),
   log: element("log"),
 };
+const help = element("help");
 const token = resumeToken();
 const keyboard = new Keyboard();
 let socket: WebSocket | undefined;
@@ -43,16 +47,41 @@ document.addEventListener("keydown", (event) => {
     rest = undefined;
   } else if (answers(keyboard.press(event))) {
     event.preventDefault();
-  } else if (sameArmed(keyboard.armed, armed) && stopped === undefined) {
-    // The status shows the armed attack or aim, or a stopped rest. A redraw
-    // rebuilds the lists and drops a text selection, so a key that changes
-    // nothing redraws nothing.
-    return;
+  } else {
+    const opened = showPanels(event);
+    if (!opened && sameArmed(keyboard.armed, armed) && stopped === undefined) {
+      // The status shows the armed attack or aim, or a stopped rest. A redraw
+      // rebuilds the lists and drops a text selection, so a key that changes
+      // nothing redraws nothing.
+      return;
+    }
   }
   // H9: the status shows why the last rest stopped until the next key.
   stopped = undefined;
   redraw();
 });
+
+/**
+ * D1, D7: `?` shows or hides the key help, and Escape hides it; `L` opens or
+ * closes the full log. `?` is matched by the character it types: it sits on
+ * another key on each layout. A key with a modifier is a shortcut of the
+ * browser: Cmd+L focuses the address bar. True when the full log opened:
+ * the drawing fills it only while it is open.
+ */
+function showPanels(event: KeyboardEvent): boolean {
+  if (event.metaKey || event.ctrlKey || event.altKey) {
+    return false;
+  }
+  if (event.key === "?") {
+    help.hidden = !help.hidden;
+  } else if (event.code === "Escape") {
+    help.hidden = true;
+  } else if (event.code === "KeyL") {
+    view.fullLog.hidden = !view.fullLog.hidden;
+    return !view.fullLog.hidden;
+  }
+  return false;
+}
 
 /** Whether two armed states show the same thing on the page. */
 function sameArmed(a: Armed | undefined, b: Armed | undefined): boolean {

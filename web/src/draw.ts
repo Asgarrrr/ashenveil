@@ -3,6 +3,7 @@
 
 import type { Armed } from "./keys.js";
 import type { PerceivedWorld } from "./model.js";
+import { ownBody } from "./own_body.js";
 import type {
   Action,
   Condition,
@@ -14,16 +15,27 @@ import type {
   PerceivedEntity,
 } from "./protocol.js";
 import { openness, type Stop } from "./rest.js";
+import { strip } from "./turn.js";
 
 const TILE = 32;
+
+/** The lines "this turn" holds before it scrolls: `#turn` in `index.html` is this high. */
+const STRIP_LINES = 6;
 
 /** The page elements the drawing fills. */
 export interface View {
   map: HTMLCanvasElement;
   status: HTMLElement;
   clock: HTMLElement;
+  /** D2: the character's own body in numbers. */
+  me: HTMLElement;
   entities: HTMLElement;
   actions: HTMLElement;
+  /** D7: "this turn" and the turns before it. */
+  turn: HTMLElement;
+  /** D7: the panel of the full log, which `L` opens and closes. */
+  fullLog: HTMLElement;
+  /** D7: the full log, every change newest first. */
   log: HTMLElement;
 }
 
@@ -44,6 +56,7 @@ export function draw(
   drawMap(view.map, world);
   view.status.textContent = status(world, connected, armed, resting, stopped);
   view.clock.textContent = String(world.time);
+  view.me.replaceChildren(...ownBody(world).map(item));
   view.entities.replaceChildren(
     ...[...world.entities.values()].map((perceived) => item(entityLine(world, perceived))),
   );
@@ -51,12 +64,24 @@ export function draw(
     ...world.offers.map(({ action, cost }) => item(`${describe(world, action)}: ${cost}`)),
     ...restLine(world).map(item),
   );
-  view.log.replaceChildren(
-    ...warnGroups(world.log)
-      .slice(-20)
-      .reverse()
-      .map(({ last, count }) => item(count === 1 ? logLine(world, last) : `${logLine(world, last)} (×${count})`)),
+  const { greyed, thisTurn } = strip(world, STRIP_LINES);
+  const current = thisTurn.map((change) => item(logLine(world, change)));
+  view.turn.replaceChildren(
+    ...greyed.flat().map((change) => Object.assign(item(logLine(world, change)), { className: "greyed" })),
+    ...current,
   );
+  // D7: the first line of "this turn" stays in view, also when the page
+  // shrinks the strip below the lines `strip` kept. `#turn` is positioned, so
+  // the offset of a line is from its top.
+  view.turn.scrollTop = current[0]?.offsetTop ?? 0;
+  // A closed full log costs nothing: the page draws it again when it opens.
+  if (!view.fullLog.hidden) {
+    view.log.replaceChildren(
+      ...warnGroups(world.log)
+        .reverse()
+        .map(({ last, count }) => item(count === 1 ? logLine(world, last) : `${logLine(world, last)} (×${count})`)),
+    );
+  }
 }
 
 /**
