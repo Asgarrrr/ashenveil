@@ -3,6 +3,7 @@ use core::num::NonZeroU64;
 use ash_core::tile::Direction;
 
 use ash_core::draw;
+use ash_core::time::ActionCost;
 
 use super::*;
 use crate::body::PartState;
@@ -385,7 +386,7 @@ fn a_hit_adds_the_condition_only_when_it_leaves_a_whole_body() {
             assert_eq!(world.submit(Action::Wait), Ok(()));
         }
         times.push(world.clock());
-        assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
+        assert_eq!(world.submit(Action::attack(Direction::East)), Ok(()));
     }
 
     // B20, B23: the wound of the first hit drains blood, and that body event
@@ -460,7 +461,7 @@ fn a_hit_shows_its_numbers_to_the_struck_character_alone() {
     let east = TilePosition { x: 2, y: 1, z: 0 };
     let target = world.create_entity(Species::Character.parameters(), east, Controller::Player);
 
-    assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
+    assert_eq!(world.submit(Action::attack(Direction::East)), Ok(()));
 
     let hit = PerceivedChange {
         time: Time::ZERO,
@@ -510,7 +511,7 @@ fn a_hit_across_two_states_shows_the_state_the_part_reached() {
     let east = TilePosition { x: 2, y: 1, z: 0 };
     let target = world.create_entity(Species::Character.parameters(), east, Controller::Player);
 
-    assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
+    assert_eq!(world.submit(Action::attack(Direction::East)), Ok(()));
 
     let of_target = |kind| PerceivedChange {
         time: Time::ZERO,
@@ -567,7 +568,7 @@ fn a_neutral_creature_that_the_hit_kills_changes_no_disposition() {
         struck(BodyPlan::Quadruped, 16, Part::Head, 1),
     );
 
-    assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
+    assert_eq!(world.submit(Action::attack(Direction::East)), Ok(()));
 
     // The hit, then the death: the attacker alone is left, and awaited.
     assert_eq!(
@@ -615,7 +616,7 @@ fn a_death_by_a_hit_carries_the_hit_and_a_death_by_blood_carries_blood() {
             struck(plan, blood, Part::Head, hits),
         );
 
-        assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
+        assert_eq!(world.submit(Action::attack(Direction::East)), Ok(()));
 
         world
             .store()
@@ -743,9 +744,9 @@ fn a_neutral_creature_next_to_an_entity_is_offered_the_attack() {
         .offers_of(creature)
         .into_iter()
         .map(|offer| offer.action)
-        .filter(|action| matches!(action, Action::Attack(_)))
+        .filter(|action| matches!(action, Action::Attack { .. }))
         .collect();
-    assert_eq!(attacks, [Action::Attack(Direction::West)]);
+    assert_eq!(attacks, [Action::attack(Direction::West)]);
 }
 
 /// R9 checks each offer of the awaited entity on these seeds, for these
@@ -1050,7 +1051,8 @@ fn numbers(changes: &[PerceivedChange], part: Part) -> (PerceivedChange, (u32, u
 /// `entity` waits once, at its speed, its controller aside: the effects
 /// of the wait alone, applied (H3 to H5).
 fn heal_by_waiting(world: &mut World, entity: EntityId) {
-    let cost = Action::Wait.cost(world.store().speed(entity));
+    // B27: a wait names no part, so no extra base cost reaches it.
+    let cost = Action::Wait.cost(world.store().speed(entity), ActionCost::new(0));
     let effects = healing::waited(world.store(), entity, cost);
     world.apply(Effects {
         in_order: effects,
@@ -1140,7 +1142,7 @@ fn a_harm_past_zero_is_remembered_and_perceived_at_the_time_of_the_strike() {
         Controller::Simulation,
     );
 
-    assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
+    assert_eq!(world.submit(Action::attack(Direction::East)), Ok(()));
 
     assert_eq!(
         world
@@ -1585,7 +1587,7 @@ fn strike_to_death_at_zero(world: &mut World, victim: EntityId) {
         first_strike_hits(seed, attacker)
             && lands_on(seed, attacker, 0, BodyPlan::Biped) == Part::Head
     });
-    assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
+    assert_eq!(world.submit(Action::attack(Direction::East)), Ok(()));
     assert!(!world.is_embodied(victim));
 }
 
@@ -2029,7 +2031,7 @@ fn each_species_gives_its_creations_the_give_up_time_of_c34() {
 fn a_contact_lasts_until_the_end_of_the_next_turn_of_its_holder_and_tells_a_strike_from_a_bump() {
     let at = |x, y| TilePosition { x, y, z: 0 };
     let made = [
-        (Action::Attack(Direction::East), sense::ContactKind::Strike),
+        (Action::attack(Direction::East), sense::ContactKind::Strike),
         (Action::Move(Direction::East), sense::ContactKind::Bump),
     ];
     for (action, kind) in made {
@@ -2075,7 +2077,7 @@ fn a_contact_lasts_until_the_end_of_the_next_turn_of_its_holder_and_tells_a_stri
             !world
                 .offers_of(holder)
                 .iter()
-                .any(|offer| matches!(offer.action, Action::Attack(_))),
+                .any(|offer| matches!(offer.action, Action::Attack { .. })),
             "{kind:?}: an attack is offered on the tile of the contact"
         );
 
@@ -2407,7 +2409,7 @@ fn a_fruitless_pursuit_that_ignores_nothing_forms_its_intention_again_from_that_
         ],
         draws: None,
     });
-    assert_eq!(world.submit(Action::Attack(Direction::West)), Ok(()));
+    assert_eq!(world.submit(Action::attack(Direction::West)), Ok(()));
     assert_eq!(world.awaited(), watcher);
     place(&mut world, at(15, 6));
     let acts = |world: &World| {

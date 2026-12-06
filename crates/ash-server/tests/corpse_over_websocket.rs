@@ -40,8 +40,14 @@ const COMMANDS: [Action; 5] = [
     Action::Move(Direction::East),
     Action::Move(Direction::East),
     Action::Wait,
-    Action::Attack(Direction::East),
-    Action::Attack(Direction::East),
+    Action::Attack {
+        direction: Direction::East,
+        aim: None,
+    },
+    Action::Attack {
+        direction: Direction::East,
+        aim: None,
+    },
 ];
 
 /// The play of the test on the near world of `seed`: `COMMANDS`. When the

@@ -207,7 +207,7 @@ fn plan_to_wire(plan: SimPlan) -> BodyPlan {
     }
 }
 
-fn part_to_wire(part: SimPart) -> Part {
+pub(crate) fn part_to_wire(part: SimPart) -> Part {
     match part {
         SimPart::Head => Part::Head,
         SimPart::Eyes => Part::Eyes,
@@ -224,7 +224,7 @@ fn part_to_wire(part: SimPart) -> Part {
     }
 }
 
-fn part_from_wire(part: Part) -> SimPart {
+pub(crate) fn part_from_wire(part: Part) -> SimPart {
     match part {
         Part::Head => SimPart::Head,
         Part::Eyes => SimPart::Eyes,

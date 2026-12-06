@@ -147,9 +147,12 @@ fn bump_and_attack_token() -> ResumeToken {
             .offers()
             .into_iter()
             .map(|offer| action::to_wire(offer.action))
-            .filter(|action| matches!(action, Action::Attack(_)))
+            .filter(|action| matches!(action, Action::Attack { .. }))
             .collect();
-        let attack = Action::Attack(NorthWest);
+        let attack = Action::Attack {
+            direction: NorthWest,
+            aim: None,
+        };
         let attacked = played(before, &[attack, attack]);
         // B36: a hit names the part its draw landed on, whichever it is.
         let first_strike = first(&attacked, |outcome| {
@@ -188,8 +191,14 @@ const DEATH: [Action; 6] = [
     Action::Move(East),
     Action::Move(East),
     Action::Wait,
-    Action::Attack(East),
-    Action::Attack(East),
+    Action::Attack {
+        direction: East,
+        aim: None,
+    },
+    Action::Attack {
+        direction: East,
+        aim: None,
+    },
     Action::Move(East),
 ];
 
@@ -384,8 +393,14 @@ fn the_attack_fixture_is_what_the_server_sends() {
         &[
             TWO_STEPS[0],
             TWO_STEPS[1],
-            Action::Attack(NorthWest),
-            Action::Attack(NorthWest),
+            Action::Attack {
+                direction: NorthWest,
+                aim: None,
+            },
+            Action::Attack {
+                direction: NorthWest,
+                aim: None,
+            },
         ],
     );
     assert_eq!(hex(&messages), fixture("attack.json"));

@@ -384,7 +384,7 @@ fn cornered(seed: u64, strike: bool) -> (World, EntityId, EntityId) {
             } else if outcomes_of(world, character).len() < 5 {
                 Action::Move(Direction::East)
             } else if strike && world.clock().units() == 850 {
-                Action::Attack(next_to(world, creature).expect("the creature stands next to it"))
+                Action::attack(next_to(world, creature).expect("the creature stands next to it"))
             } else {
                 Action::Wait
             }
@@ -584,7 +584,7 @@ fn after_the_give_up_the_wounded_characters_offers_hold_an_attack_on_the_creatur
         world
             .offers()
             .iter()
-            .any(|offer| offer.action == Action::Attack(toward)),
+            .any(|offer| offer.action == Action::attack(toward)),
         "{:?}",
         world.offers()
     );
@@ -803,7 +803,7 @@ fn a_bump_leaves_the_ignoring_creature_neutral_and_a_strike_ends_the_ignoring() 
 
         let toward = step_next_to(&mut world, character, creature);
         let acted = outcomes_of(&world, creature).len();
-        assert_eq!(world.submit(Action::Attack(toward)), Ok(()), "seed {seed}");
+        assert_eq!(world.submit(Action::attack(toward)), Ok(()), "seed {seed}");
         wait_for_turns(&mut world, creature, acted + 1);
         kept_in_sight(
             &world,
@@ -928,7 +928,7 @@ fn a_neutral_creature_with_a_sight_reach_of_0_senses_by_the_strike_a_character_t
     let left = (at(14, 6), at(12, 6));
 
     let (world, character, creature) =
-        touched_and_left(seed, parameters, Action::Attack(Direction::West));
+        touched_and_left(seed, parameters, Action::attack(Direction::West));
 
     assert!(
         outcomes_of(&world, character)

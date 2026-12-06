@@ -117,7 +117,7 @@ impl Pair {
     /// second again, and waits. Returns that wait, as `play` does.
     fn strike_then_wait(&mut self) -> (Time, Vec<PerceivedChange>) {
         assert_eq!(self.world.awaited(), self.second);
-        let strike = Action::Attack(Direction::West);
+        let strike = Action::attack(Direction::West);
         assert_eq!(self.world.submit(strike), Ok(()));
         assert_eq!(torso_of(&self.world, self.first), (5, TORSO));
         self.play(Action::Wait)
@@ -413,7 +413,7 @@ fn a_hit_between_waits_keeps_the_waiting_time() {
     // the torso holds 2 of 8, so the part turns hurt and the body misses 6
     // points.
     assert_eq!(pair.world.awaited(), pair.second);
-    assert_eq!(pair.world.submit(Action::Attack(Direction::West)), Ok(()));
+    assert_eq!(pair.world.submit(Action::attack(Direction::West)), Ok(()));
     assert_eq!(torso_of(&pair.world, first), (2, TORSO));
     // B20, B21: the first wound has drained 2 blood by then, so the body
     // misses 8 points.
@@ -446,7 +446,7 @@ fn a_stranger_arrives_with_the_healing_numbers_of_a_new_character() {
         while pair.world.awaited() != pair.second {
             pair.play(Action::Wait);
         }
-        assert_eq!(pair.world.submit(Action::Attack(Direction::West)), Ok(()));
+        assert_eq!(pair.world.submit(Action::attack(Direction::West)), Ok(()));
     }
     // Without the death, the waits below would never end.
     assert!(!pair.world.is_embodied(pair.first), "the first survives");
@@ -513,7 +513,7 @@ const AWAY: [Direction; 8] = [
 /// The character strikes the creature, then steps `AWAY`, then waits
 /// until the creature has waited `waits` times, or for `MOST_TURNS` turns.
 fn strike_and_step_away(world: &mut World, creature: EntityId, waits: usize) {
-    assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
+    assert_eq!(world.submit(Action::attack(Direction::East)), Ok(()));
     for direction in AWAY {
         assert_eq!(world.submit(Action::Move(direction)), Ok(()));
     }
@@ -553,7 +553,7 @@ fn a_wounded_creature_becomes_whole_again_on_its_8th_wait() {
     let (mut world, character, creature) = creature_world(creature_seed());
 
     // The character hits the creature once, then steps away.
-    assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
+    assert_eq!(world.submit(Action::attack(Direction::East)), Ok(()));
     let condition = |time, condition| PerceivedChange {
         time,
         entity: creature,
@@ -667,7 +667,7 @@ fn the_run_replays_identically() {
     // A creature healed by its own choices, drawn from the seed.
     let seed = creature_seed();
     let (mut world, _, _) = creature_world(seed);
-    assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
+    assert_eq!(world.submit(Action::attack(Direction::East)), Ok(()));
     for _ in 0..2 {
         assert_eq!(world.submit(Action::Move(Direction::South)), Ok(()));
     }

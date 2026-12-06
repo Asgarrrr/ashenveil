@@ -455,7 +455,7 @@ fn the_death_of_an_entity_other_than_its_target_within_its_senses_leaves_its_int
                 Action::Move(Direction::South)
             } else if awaited == killer && world.clock().units() >= 400 && world.is_embodied(victim)
             {
-                Action::Attack(Direction::North)
+                Action::attack(Direction::North)
             } else {
                 rounds(world, awaited)
             }
@@ -682,7 +682,7 @@ fn a_creature_whose_target_dies_out_of_its_senses_keeps_its_intention_until_its_
             && world.is_embodied(target)
             && world.position(target) == at(28, 12)
         {
-            Action::Attack(Direction::South)
+            Action::attack(Direction::South)
         } else {
             Action::Wait
         }

@@ -170,7 +170,7 @@ fn direction_to(world: &World, from: EntityId, target: EntityId) -> Option<Direc
 /// attack on it (A1), a move into the neutral creature is a bump (A2), an
 /// attack strikes either (A3). `None` when the character died meanwhile.
 fn act(world: &mut World, cast: &Cast, action: Action) -> Option<Outcome> {
-    let (Action::Move(direction) | Action::Attack(direction)) = action else {
+    let (Action::Move(direction) | Action::Attack { direction, .. }) = action else {
         panic!("{action:?} has no tile ahead");
     };
     let ahead = [cast.hostile, cast.neutral]
@@ -263,7 +263,7 @@ fn run(seed: u64) -> Option<(World, Cast)> {
             return None;
         }
         let action = match direction_to(&world, cast.character, cast.neutral) {
-            Some(direction) => Action::Attack(direction),
+            Some(direction) => Action::attack(direction),
             None => chase(&world, world.position(cast.neutral)),
         };
         if action == Action::Wait {
@@ -271,7 +271,7 @@ fn run(seed: u64) -> Option<(World, Cast)> {
             continue;
         }
         act(&mut world, &cast, action)?;
-        if matches!(action, Action::Attack(_)) {
+        if matches!(action, Action::Attack { .. }) {
             return Some((world, cast));
         }
     }
@@ -341,13 +341,13 @@ fn a_move_into_the_hostile_creature_is_the_attack_on_it() {
         let mut attacked = moved.clone();
         // R9, R14: the move is offered, at the cost of the attack it is
         // (A5).
-        let cost = offered_cost(&moved, Action::Attack(into_creature));
+        let cost = offered_cost(&moved, Action::attack(into_creature));
         assert_eq!(cost, Some(ActionCost::new(100)));
         assert_eq!(offered_cost(&moved, Action::Move(into_creature)), cost);
 
         let seen = moved.perceived_changes().len();
         assert_eq!(moved.submit(Action::Move(into_creature)), Ok(()));
-        assert_eq!(attacked.submit(Action::Attack(into_creature)), Ok(()));
+        assert_eq!(attacked.submit(Action::attack(into_creature)), Ok(()));
 
         // A1: a hit or a miss of the creature, perceived at once (R7). The
         // mover stays in place and pays the attack: its next turn comes at
@@ -557,7 +557,7 @@ fn the_run_replays_identically() {
         .command_log()
         .iter()
         .enumerate()
-        .filter(|(_, action)| matches!(action, Action::Attack(_)))
+        .filter(|(_, action)| matches!(action, Action::Attack { .. }))
         .map(|(index, _)| index)
         .collect();
     assert_eq!(attacks, [first.command_log().len() - 1]);

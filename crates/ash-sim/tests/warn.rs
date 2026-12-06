@@ -191,7 +191,7 @@ fn provoked_at(
     let creature = setup.create_entity(neutral, creature, Controller::Simulation);
     let mut world = setup.start();
     assert_eq!(world.submit(Action::Wait), Ok(()));
-    assert_eq!(world.submit(Action::Attack(toward)), Ok(()));
+    assert_eq!(world.submit(Action::attack(toward)), Ok(()));
     (world, character, creature)
 }
 
@@ -763,7 +763,7 @@ fn a_creature_that_attacks_holds_the_offer_of_a_warn_at_its_target_last_among_it
         };
         let mut expected = vec![offer(Action::Wait, 25)];
         expected.extend(Direction::ALL.map(|direction| offer(Action::Move(direction), 50)));
-        expected.push(offer(Action::Attack(Direction::West), 50));
+        expected.push(offer(Action::attack(Direction::West), 50));
         expected.push(offer(Action::Warn(character), 25));
         assert_eq!(world.offers_of(creature), expected, "seed {seed}");
     }
@@ -916,7 +916,7 @@ fn a_creature_whose_warned_target_dies_within_its_senses_chooses_again_at_its_ne
             &mut world,
             |world, awaited| match awaited {
                 awaited if awaited != killer => Action::Wait,
-                _ if world.is_embodied(victim) => Action::Attack(Direction::West),
+                _ if world.is_embodied(victim) => Action::attack(Direction::West),
                 _ if world.position(killer) == at(13, 7) => Action::Move(Direction::West),
                 _ => Action::Wait,
             },

@@ -176,7 +176,7 @@ fn the_killed_hostile_creature_leaves_its_corpse_where_it_died_and_a_move_onto_i
         .into_iter()
         .map(|offer| offer.action)
         .collect();
-    assert!(!offered.contains(&Action::Attack(direction)), "{offered:?}");
+    assert!(!offered.contains(&Action::attack(direction)), "{offered:?}");
     let (time, seen) = (world.clock(), world.perceived_changes().len());
     assert_eq!(world.submit(Action::Move(direction)), Ok(()));
     assert_eq!(
@@ -272,7 +272,7 @@ fn hunt_in_passage(seed: u64) -> Passage {
             .into_iter()
             .any(|creature| standing(&cast.world, creature) == Some(PASSAGE));
         let action = if cast.world.awaited() == hunter && in_passage {
-            Action::Attack(Direction::South)
+            Action::attack(Direction::South)
         } else {
             Action::Wait
         };
@@ -421,9 +421,9 @@ fn two_deaths_on_two_tiles_leave_their_corpses_in_the_order_of_the_deaths() {
         }
         let awaited = world.awaited();
         let action = if died == 0 && awaited == first_striker {
-            Action::Attack(Direction::South)
+            Action::attack(Direction::South)
         } else if died == 1 && awaited == second_striker {
-            Action::Attack(Direction::East)
+            Action::attack(Direction::East)
         } else {
             Action::Wait
         };

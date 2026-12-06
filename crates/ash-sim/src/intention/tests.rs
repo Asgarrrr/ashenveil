@@ -710,7 +710,7 @@ const TWO_STEPS_AWAY: TilePosition = TilePosition { x: 15, y: 5, z: 0 };
 fn the_intention_that_a_take_forms_begins_at_the_turn_of_the_take() {
     let parameters = Species::BeingHostileByNature.parameters();
     let (world, creature, target, other) =
-        struck_by_another(parameters, TWO_STEPS_AWAY, Action::Attack(Direction::East));
+        struck_by_another(parameters, TWO_STEPS_AWAY, Action::attack(Direction::East));
 
     let (choice, _) = chosen_at_100(&world, &parameters, creature, (target, TWO_STEPS_AWAY), &[]);
 
@@ -730,7 +730,7 @@ fn the_intention_that_a_take_forms_begins_at_the_turn_of_the_take() {
 fn an_ignored_entity_that_struck_takes_the_target_from_one_in_the_same_zone_that_did_not() {
     let parameters = Species::BeingHostileByNature.parameters();
     let (world, creature, target, other) =
-        struck_by_another(parameters, TWO_STEPS_AWAY, Action::Attack(Direction::East));
+        struck_by_another(parameters, TWO_STEPS_AWAY, Action::attack(Direction::East));
 
     let (choice, _) = chosen_at_100(
         &world,
@@ -754,7 +754,7 @@ fn a_take_draws_nothing_for_the_purpose_step() {
     let parameters = Species::BeingHostileByNature.parameters();
     for (other_at_100, steps) in [
         (Action::Wait, 0..1),
-        (Action::Attack(Direction::East), 0..0),
+        (Action::attack(Direction::East), 0..0),
     ] {
         let (world, creature, target, _) =
             struck_by_another(parameters, TWO_STEPS_AWAY, other_at_100);
@@ -795,7 +795,7 @@ fn a_fruitless_pursuit_ignores_its_target_at_the_turn_another_threat_is_more_urg
         .parameters()
         .with_give_up_time(50);
     let (world, creature, target, other) =
-        struck_by_another(parameters, TWO_STEPS_AWAY, Action::Attack(Direction::East));
+        struck_by_another(parameters, TWO_STEPS_AWAY, Action::attack(Direction::East));
 
     let (choice, _) = chosen_at_100(&world, &parameters, creature, (target, TWO_STEPS_AWAY), &[]);
 
@@ -818,7 +818,7 @@ fn a_target_out_of_the_senses_is_taken_only_by_a_threat_that_struck() {
     let tile = TilePosition { x: 15, y: 6, z: 0 };
     for (other_at_100, struck) in [
         (Action::Wait, false),
-        (Action::Attack(Direction::East), true),
+        (Action::attack(Direction::East), true),
     ] {
         let (world, creature, target, other) = struck_by_another(parameters, tile, other_at_100);
         let perception = Perception::of(world.store(), creature);
@@ -858,7 +858,7 @@ fn a_striker_in_the_band_leaves_the_intention_toward_a_critical_target_unchanged
     while !(world.awaited() == creature && world.clock() == Time::new(50)) {
         let action = match (world.awaited() == other, world.clock().units()) {
             (true, 0) => Action::Move(Direction::East),
-            (true, 20) => Action::Attack(Direction::East),
+            (true, 20) => Action::attack(Direction::East),
             (true, 40) => Action::Move(Direction::West),
             _ => Action::Wait,
         };
@@ -970,7 +970,7 @@ fn warning(target: EntityId) -> Intention {
 /// `b` steps east, strikes the creature east of it, then steps west.
 const STRIKE_AND_STEP_BACK: [Action; 3] = [
     Action::Move(Direction::East),
-    Action::Attack(Direction::East),
+    Action::attack(Direction::East),
     Action::Move(Direction::West),
 ];
 
@@ -1086,7 +1086,7 @@ fn a_bump_by_the_target_does_not_keep_it_from_a_striker_in_the_same_zone() {
         hostile,
         13,
         (14, &[Action::Wait, Action::Move(Direction::West)]),
-        (12, &[Action::Wait, Action::Attack(Direction::East)]),
+        (12, &[Action::Wait, Action::attack(Direction::East)]),
     );
     let perception = Perception::of(world.store(), creature);
     assert_eq!(perception.contact(a), Some(ContactKind::Bump));

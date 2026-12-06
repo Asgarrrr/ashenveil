@@ -189,7 +189,7 @@ fn drive_second(world: &mut World, second: EntityId) {
     while std::iter::successors(Some(second), |&character| world.stranger_of(character)).last()
         == Some(world.awaited())
     {
-        let attack = SimAction::Attack(Direction::West);
+        let attack = SimAction::attack(Direction::West);
         let offered = world.offers().iter().any(|offer| offer.action == attack);
         let action = if offered { attack } else { SimAction::Wait };
         assert_eq!(world.submit(action), Ok(()), "{action:?}");

@@ -126,7 +126,7 @@ fn turn(message: &Option<ServerMessage>, replay: &World, character: EntityId) {
     assert_eq!((*time, *entity), (replay.clock(), character));
     for offer in offers {
         let cost = match offer.action {
-            Action::Move(_) | Action::Attack(_) => 100,
+            Action::Move(_) | Action::Attack { .. } => 100,
             Action::Wait => 50,
         };
         assert_eq!(offer.cost.units(), cost, "{offer:?}");

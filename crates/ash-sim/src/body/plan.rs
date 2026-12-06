@@ -4,6 +4,8 @@
 
 use core::num::NonZeroU64;
 
+use ash_core::time::ActionCost;
+
 use crate::body::combine::Combine;
 use crate::body::function::{Carried, Function};
 
@@ -97,6 +99,17 @@ impl PlannedPart {
     /// B2: its maximum of points, which it holds in a whole body (B38).
     pub fn maximum(self) -> u32 {
         self.maximum
+    }
+
+    /// B27: the extra base cost an aimed attack at this part adds to the base
+    /// cost of the attack. The smaller the named part, the higher the cost. A
+    /// part of no weight is no part B27 prices, and crashes through
+    /// `invariant!`.
+    pub fn extra_base_cost(self) -> ActionCost {
+        match self.weight {
+            0 => ash_core::invariant!("{:?} weighs nothing: B27 prices no such part", self.part),
+            _ => ActionCost::new(0),
+        }
     }
 }
 

@@ -8,14 +8,15 @@ use ash_sim::world::World;
 
 use crate::chase::chase;
 
-/// The attack `world` offers toward `target`, if any; otherwise `chase`.
+/// The plain attack `world` offers toward `target`, if any; otherwise
+/// `chase`. B26: an aimed offer toward the same tile is another action.
 pub fn strike_or_chase(world: &World, from: TilePosition, target: TilePosition) -> SimAction {
     world
         .offers()
         .into_iter()
         .map(|offer| offer.action)
         .find(|&action| {
-            matches!(action, SimAction::Attack(direction) if from.step(direction) == target)
+            matches!(action, SimAction::Attack { direction, aim: None } if from.step(direction) == target)
         })
         .unwrap_or_else(|| chase(world, from, target))
 }

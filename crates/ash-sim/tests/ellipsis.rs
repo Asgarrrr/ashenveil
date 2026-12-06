@@ -18,7 +18,7 @@
 
 use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::{Direction, TilePosition};
-use ash_core::time::Time;
+use ash_core::time::{ActionCost, Time};
 use ash_sim::action::Action;
 use ash_sim::body::plan::{BodyPlan, Part};
 use ash_sim::combat::Condition;
@@ -68,6 +68,9 @@ use tile::at;
 /// 20 of blood plus the 30 of the maxima of a biped, times its healing time
 /// of 200.
 const ELLIPSIS: u64 = 10_000;
+
+/// B27: the extra base cost of an action that names no part.
+const NO_EXTRA: ActionCost = ActionCost::new(0);
 
 /// Turns after which a play that has not ended fails.
 const MOST_TURNS: usize = 2_000;
@@ -212,16 +215,18 @@ fn the_hit(world: &World, character: EntityId, hostile: EntityId) -> usize {
 }
 
 /// R6: the cost of the act of a creature at `speed` that had `outcome`. The
-/// direction of a move or an attack changes no cost (R5, A5).
+/// direction of a move or an attack changes no cost (R5, A5). B27: a
+/// creature names no part before S6 of spec 0008, so no extra base cost
+/// reaches its attacks.
 fn cost_of(outcome: Outcome, speed: Speed) -> u64 {
     let action = match outcome {
         Outcome::Waited => Action::Wait,
         Outcome::Stepped(direction) => Action::Move(direction),
         Outcome::Bumped(_) => Action::Move(Direction::North),
-        Outcome::Hit { .. } | Outcome::Missed(_) => Action::Attack(Direction::North),
+        Outcome::Hit { .. } | Outcome::Missed(_) => Action::attack(Direction::North),
         Outcome::Warned(target) => Action::Warn(target),
     };
-    action.cost(speed).units()
+    action.cost(speed, NO_EXTRA).units()
 }
 
 /// `skeleton_death_on` the first seed of `skeleton_seed`.
@@ -321,7 +326,7 @@ fn in_the_skeleton_world_the_controller_perceives_the_hit_the_death_then_the_arr
     let speeds = [(hostile, Speed::new(1)), (neutral, Speed::new(2))];
     for (entity, speed) in speeds {
         let (first, _, longest) = span(entity);
-        let most = Action::Move(Direction::North).cost(speed).units();
+        let most = Action::Move(Direction::North).cost(speed, NO_EXTRA).units();
         assert!(
             first.is_some_and(|first| first <= died + most)
                 && longest.is_some_and(|longest| longest <= most),
@@ -497,7 +502,7 @@ fn duel_with<T>(extras: impl Fn(&mut Setup) -> T) -> (Duel, T) {
         &mut world,
         |world| {
             if world.awaited() == striker {
-                Action::Attack(Direction::West)
+                Action::attack(Direction::West)
             } else {
                 Action::Wait
             }

@@ -248,11 +248,12 @@ fn every_rule_the_crate_can_call_receives_the_store() {
              let east = ash_core::tile::Direction::East;\n    \
              let body = world.store().body(actor);\n    \
              let wait = crate::action::Action::Wait;\n    \
-             let cost = wait.cost(world.store().speed(actor));\n    \
+             let extra = ash_core::time::ActionCost::new(0);\n    \
+             let cost = wait.cost(world.store().speed(actor), extra);\n    \
              let waited = crate::perception::Outcome::Waited;\n    \
              let _ = crate::action::becomes(world, &perception, actor, wait);\n    \
              let _ = crate::combat::move_attacks(world, &perception, actor, east);\n    \
-             let _ = crate::combat::attack(world, actor, east, &mut draws);\n    \
+             let _ = crate::combat::attack(world, actor, east, None, &mut draws);\n    \
              let _ = crate::combat::struck(world, actor, waited);\n    \
              let _ = crate::combat::perceived_health(world, actor, body, body);\n    \
              let _ = crate::death::effects(world, actor);\n    \

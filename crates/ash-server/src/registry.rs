@@ -247,7 +247,7 @@ fn near_world(seed: u64) -> World {
 /// (D6), that character attacks west, toward the start tile of the first
 /// character, or waits when that attack is not offered (R14).
 pub fn strike(world: &mut World, striker: EntityId) {
-    let attack = Action::Attack(Direction::West);
+    let attack = Action::attack(Direction::West);
     while world.awaited() == perception::driven(world, striker) {
         let actor = world.awaited();
         let offered = world.offers().iter().any(|offer| offer.action == attack);

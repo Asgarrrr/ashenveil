@@ -133,7 +133,10 @@ fn the_client_perceives_its_strikes_as_hits_and_misses() {
         &mut socket,
         ClientMessage::Command {
             entity: character,
-            action: Action::Attack(Direction::North),
+            action: Action::Attack {
+                direction: Direction::North,
+                aim: None,
+            },
         },
     );
     assert_eq!(receive(&mut socket), Some(ServerMessage::Refused));
@@ -176,7 +179,7 @@ fn the_client_perceives_its_strikes_as_hits_and_misses() {
         // R17: the changes since the command carry their outcomes.
         let (changes, then) = receive_turn(&mut socket);
         assert_eq!(changes, changes_since(&replay, character, seen));
-        if matches!(action, Action::Attack(_)) {
+        if matches!(action, Action::Attack { .. }) {
             struck_by_attacks.extend(
                 changes
                     .iter()

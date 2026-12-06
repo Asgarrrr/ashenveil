@@ -138,7 +138,10 @@ fn client_messages() -> Vec<ClientMessage> {
         },
         ClientMessage::Command {
             entity: EntityId::new(0),
-            action: Action::Attack(Direction::SouthWest),
+            action: Action::Attack {
+                direction: Direction::SouthWest,
+                aim: None,
+            },
         },
     ]
 }
@@ -215,7 +218,13 @@ fn server_messages() -> Vec<ServerMessage> {
             offers: Direction::ALL
                 .into_iter()
                 .map(Action::Move)
-                .chain([Action::Wait, Action::Attack(Direction::East)])
+                .chain([
+                    Action::Wait,
+                    Action::Attack {
+                        direction: Direction::East,
+                        aim: None,
+                    },
+                ])
                 .map(|action| Offer {
                     action,
                     cost: ActionCost::new(100),

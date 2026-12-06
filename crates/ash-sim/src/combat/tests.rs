@@ -66,7 +66,7 @@ fn a_hit_removes_3_points_from_the_part_its_location_draw_names_and_a_miss_none(
         };
         let target = world.create_entity(parameters, east, controller);
 
-        assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
+        assert_eq!(world.submit(Action::attack(Direction::East)), Ok(()));
 
         let body = world.store().body(target);
         assert_eq!(
@@ -133,7 +133,7 @@ fn the_resolution_of_a_hit_returns_the_part_state_and_the_condition_change() {
         &perception,
         attacker,
         Choice {
-            action: Action::Attack(Direction::East),
+            action: Action::attack(Direction::East),
             intention: None,
             ignored: Vec::new(),
         },
@@ -216,7 +216,7 @@ fn an_attack_hits_when_its_one_draw_leaves_less_than_70_and_a_hit_draws_its_loca
         let mut draws = Draws::of_unit_test(seed, attacker);
 
         assert_eq!(
-            attack(world.store(), attacker, Direction::East, &mut draws),
+            attack(world.store(), attacker, Direction::East, None, &mut draws),
             outcome,
             "remainder {remainder}"
         );
@@ -252,7 +252,7 @@ fn an_attack_hit_or_miss_writes_the_time_of_the_last_attack_of_its_attacker() {
         }
         let time = world.clock();
 
-        assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
+        assert_eq!(world.submit(Action::attack(Direction::East)), Ok(()));
 
         let last_attack = |entity| world.store().own_state(entity).last_attack();
         assert_eq!(last_attack(attacker), Some(time), "remainder {remainder}");
@@ -291,7 +291,7 @@ fn an_attack_hit_or_miss_writes_the_time_of_the_last_attack_of_its_attacker() {
             assert_eq!(world.submit(Action::Wait), Ok(()));
         }
         times.push(world.clock());
-        assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
+        assert_eq!(world.submit(Action::attack(Direction::East)), Ok(()));
     }
 
     assert!(!world.is_embodied(target));
@@ -345,5 +345,11 @@ fn an_attack_past_a_wall_corner_crashes() {
     );
     let mut draws = Draws::of_unit_test(0, attacker);
 
-    let _ = attack(world.store(), attacker, Direction::NorthEast, &mut draws);
+    let _ = attack(
+        world.store(),
+        attacker,
+        Direction::NorthEast,
+        None,
+        &mut draws,
+    );
 }

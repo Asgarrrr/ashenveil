@@ -12,7 +12,7 @@ use std::sync::OnceLock;
 
 use ash_core::entity::{EntityId, Speed};
 use ash_core::tile::Direction;
-use ash_core::time::Time;
+use ash_core::time::{ActionCost, Time};
 use ash_protocol::message::{
     Action, ChangeKind as WireKind, ClientMessage, Died, Offer, Outcome as WireOutcome,
     PerceivedCorpse, PerceivedEntity, ResumeToken, ServerMessage, Snapshot,
@@ -58,6 +58,9 @@ const ELLIPSIS: u64 = 10_000;
 
 /// The commands after which a character that has not died fails the test.
 const MOST_COMMANDS: usize = 200;
+
+/// B27: the extra base cost of an action that names no part.
+const NO_EXTRA: ActionCost = ActionCost::new(0);
 
 /// The token of a world where the character of the test dies, and no
 /// entity is due at the arrival, after it, before the stranger: the arrival
@@ -108,10 +111,10 @@ fn cost_of(outcome: Outcome, speed: Speed) -> u64 {
         Outcome::Waited => SimAction::Wait,
         Outcome::Stepped(direction) => SimAction::Move(direction),
         Outcome::Bumped(_) => SimAction::Move(Direction::North),
-        Outcome::Hit { .. } | Outcome::Missed(_) => SimAction::Attack(Direction::North),
+        Outcome::Hit { .. } | Outcome::Missed(_) => SimAction::attack(Direction::North),
         Outcome::Warned(target) => SimAction::Warn(target),
     };
-    action.cost(speed).units()
+    action.cost(speed, NO_EXTRA).units()
 }
 
 /// The client's side of the session and the replay that predicts it.
@@ -326,7 +329,9 @@ fn the_lethal_reply_holds_the_hit_the_death_the_arrival_10_000_later_and_the_str
     };
     for (entity, speed) in [session.hostile, session.neutral] {
         let (first_act, _, longest) = span(entity);
-        let most = SimAction::Move(Direction::North).cost(speed).units();
+        let most = SimAction::Move(Direction::North)
+            .cost(speed, NO_EXTRA)
+            .units();
         assert!(
             first_act.is_some_and(|time| time <= died + most)
                 && longest.is_some_and(|gap| gap <= most),

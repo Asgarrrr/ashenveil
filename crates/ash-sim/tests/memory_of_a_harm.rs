@@ -218,7 +218,7 @@ fn provoked_at(
 ) -> (World, EntityId, EntityId) {
     let (mut world, character, creature) = setup(seed, character, creature);
     assert_eq!(world.submit(Action::Wait), Ok(()));
-    assert_eq!(world.submit(Action::Attack(toward)), Ok(()));
+    assert_eq!(world.submit(Action::attack(toward)), Ok(()));
     (world, character, creature)
 }
 
@@ -412,7 +412,7 @@ fn second_strike() -> [(u64, Action); 7] {
         STEP_BACK[1],
         (14_800, east),
         (14_900, east),
-        (15_000, Action::Attack(Direction::East)),
+        (15_000, Action::attack(Direction::East)),
         (15_100, west),
         (15_200, west),
     ]
@@ -482,7 +482,7 @@ fn died_after_10_000(seed: u64) -> (World, EntityId, EntityId) {
     let neutral = Species::NeutralCreature.parameters();
     let creature = setup.create_entity(neutral, at(2, 1), Controller::Simulation);
     let mut world = setup.start();
-    assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
+    assert_eq!(world.submit(Action::attack(Direction::East)), Ok(()));
     let (south, north) = (
         Action::Move(Direction::South),
         Action::Move(Direction::North),

@@ -56,7 +56,7 @@ fn offered_attack(world: &World) -> Option<Offer> {
     world
         .offers()
         .into_iter()
-        .find(|offer| matches!(offer.action, Action::Attack(_)))
+        .find(|offer| matches!(offer.action, Action::Attack { .. }))
 }
 
 /// A seed whose first two strikes of the character are a hit and a miss,
@@ -127,12 +127,12 @@ fn an_adjacent_entity_can_be_attacked_for_100() {
     let attacks: Vec<_> = world
         .offers()
         .into_iter()
-        .filter(|offer| matches!(offer.action, Action::Attack(_)))
+        .filter(|offer| matches!(offer.action, Action::Attack { .. }))
         .collect();
     assert_eq!(
         attacks,
         [Offer {
-            action: Action::Attack(Direction::East),
+            action: Action::attack(Direction::East),
             cost: ActionCost::new(100),
         }]
     );
@@ -161,7 +161,7 @@ fn an_entity_past_a_single_wall_corner_cannot_be_attacked_either_way() {
 
         assert_eq!(offered_attack(&world), None, "{direction:?}");
         assert_eq!(
-            world.submit(Action::Attack(direction)),
+            world.submit(Action::attack(direction)),
             Err(Refused),
             "{direction:?}"
         );
@@ -203,7 +203,7 @@ fn explicit_attacks_on_the_creature_are_perceived_hits_and_misses() {
     let attacks = world
         .command_log()
         .iter()
-        .filter(|action| matches!(action, Action::Attack(_)))
+        .filter(|action| matches!(action, Action::Attack { .. }))
         .count();
     assert_eq!(outcomes.len(), attacks, "{outcomes:?}");
     for outcome in outcomes {
@@ -228,7 +228,7 @@ fn a_refused_attack_after_the_roam_has_drawn_changes_nothing() {
 
     // East is floor and holds no entity; north is a wall (A3, R10).
     for direction in [Direction::East, Direction::North] {
-        assert_eq!(world.submit(Action::Attack(direction)), Err(Refused));
+        assert_eq!(world.submit(Action::attack(direction)), Err(Refused));
         // F4, R10: no draw, no clock, no write.
         assert_eq!(world.clock(), untouched.clock());
         assert_eq!(world.offers(), offers);
@@ -324,7 +324,7 @@ fn an_entity_of_another_controller_is_offered_the_same_attack() {
     assert_eq!(world.awaited(), other);
     assert_eq!(
         offered_attack(&world).map(|offer| offer.action),
-        Some(Action::Attack(Direction::West))
+        Some(Action::attack(Direction::West))
     );
 }
 
@@ -336,7 +336,7 @@ fn the_fight_replays_identically() {
         first
             .command_log()
             .iter()
-            .any(|action| matches!(action, Action::Attack(_))),
+            .any(|action| matches!(action, Action::Attack { .. })),
         "the log holds no attack"
     );
 

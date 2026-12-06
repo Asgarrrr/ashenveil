@@ -169,7 +169,7 @@ fn a_wary_creature_that_warns_a_character_attacks_the_one_that_strikes_it_next_t
         let script = [
             (b, 0, Action::Move(East)),
             (b, 20, Action::Move(East)),
-            (b, 40, Action::Attack(East)),
+            (b, 40, Action::attack(East)),
         ];
         play(&mut world, scripted(&script), |world| {
             acts_of(world, creature).len() >= 2
@@ -265,7 +265,7 @@ fn the_being_hostile_by_nature_attacks_the_character_that_struck_it_over_its_tar
     // C27, C28: both stand 1 move away, in the critical zone; `b` struck
     // since its last turn, its target did not.
     for seed in ANY_SEEDS {
-        let (world, [creature, a, b]) = struck_at_50(seed, Action::Wait, Action::Attack(East), 2);
+        let (world, [creature, a, b]) = struck_at_50(seed, Action::Wait, Action::attack(East), 2);
 
         let acts = acts_of(&world, creature);
         assert!(
@@ -301,7 +301,7 @@ fn after_the_take_it_keeps_attacking_the_character_that_struck_it_when_neither_s
     let seeds: [u64; 16] = seeds_of_the_take();
     for seed in seeds {
         let (world, [creature, a, b]) =
-            struck_at_50(seed, Action::Wait, Action::Attack(East), ACTS);
+            struck_at_50(seed, Action::Wait, Action::attack(East), ACTS);
 
         assert_eq!(world.position(a), at(14, 6), "seed {seed}");
         let acts = acts_of(&world, creature);
@@ -355,7 +355,7 @@ fn when_both_characters_strike_it_keeps_its_target() {
     let seeds: [u64; 8] = seeds_where(|seed| !(strikes(seed, a, 0) && strikes(seed, b, 0)));
     for seed in seeds {
         let (world, [creature, a, b]) =
-            struck_at_50(seed, Action::Attack(West), Action::Attack(East), 2);
+            struck_at_50(seed, Action::attack(West), Action::attack(East), 2);
 
         for character in [a, b] {
             let struck = acts_of(&world, character)
@@ -448,7 +448,7 @@ fn a_striker_in_the_band_does_not_take_a_target_in_the_critical_zone() {
             world_with(seed, (wary(), at(20, 6)), (1, at(21, 6)), (5, at(18, 6)));
         let script = [
             (b, 0, Action::Move(East)),
-            (b, 20, Action::Attack(East)),
+            (b, 20, Action::attack(East)),
             (b, 40, Action::Move(West)),
         ];
         play(&mut world, scripted(&script), |world| {
@@ -484,7 +484,7 @@ fn between(seed: u64, b_at_0: Action) -> (World, [EntityId; 3]) {
     let b = setup.create_entity(character, at(14, 6), Controller::Player);
     let creature = setup.create_entity(hostile(), at(13, 6), Controller::Simulation);
     let mut world = setup.start();
-    let script = [(a, 0, Action::Attack(East)), (b, 0, b_at_0)];
+    let script = [(a, 0, Action::attack(East)), (b, 0, b_at_0)];
     play(&mut world, scripted(&script), |world| {
         !acts_of(world, creature).is_empty()
     });
@@ -511,7 +511,7 @@ fn with_no_intention_it_attacks_the_one_that_struck_it_and_draws_no_target() {
     let (_, [_, a, b]) = between(0, Action::Wait);
     let seeds: [u64; 8] = seeds_where(|seed| !(strikes(seed, a, 0) && strikes(seed, b, 0)));
     for seed in seeds {
-        let (world, [creature, ..]) = between(seed, Action::Attack(West));
+        let (world, [creature, ..]) = between(seed, Action::attack(West));
         assert_eq!(
             world.draw_count(creature, Purpose::Target),
             1,
@@ -533,7 +533,7 @@ fn a_striker_sensed_only_by_its_strike_takes_the_target_and_the_creature_steps_o
             world_with(seed, (blind, at(20, 6)), (1, at(21, 6)), (5, at(18, 6)));
         let script = [
             (b, 0, Action::Move(East)),
-            (b, 20, Action::Attack(East)),
+            (b, 20, Action::attack(East)),
             (b, 40, Action::Move(West)),
         ];
         play(&mut world, scripted(&script), |world| {
@@ -568,7 +568,7 @@ fn a_striker_sensed_only_by_its_strike_takes_the_target_and_the_creature_steps_o
 fn a_take_by_a_striker_replays_identically() {
     let seeds: [u64; 16] = seeds_of_the_take();
     for seed in seeds {
-        let (world, _) = struck_at_50(seed, Action::Wait, Action::Attack(East), ACTS);
+        let (world, _) = struck_at_50(seed, Action::Wait, Action::attack(East), ACTS);
 
         let (mut replay, ..) =
             world_with(seed, (hostile(), at(13, 6)), (1, at(14, 6)), (2, at(11, 6)));

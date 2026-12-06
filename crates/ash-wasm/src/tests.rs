@@ -63,7 +63,10 @@ fn each_direction_name_encodes_the_move_and_the_attack_it_names() {
             ClientMessage::decode(&bytes),
             Ok(ClientMessage::Command {
                 entity: EntityId::new(7),
-                action: Action::Attack(direction),
+                action: Action::Attack {
+                    direction,
+                    aim: None
+                },
             }),
             "{name}"
         );

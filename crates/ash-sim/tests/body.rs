@@ -146,7 +146,7 @@ fn a_plain_hit_lands_on_the_part_its_draw_names() {
     });
     let (mut world, attacker, target) = duel(seed, STRIKER_SPEED, Species::Character, 1);
 
-    let hit = act_as(&mut world, attacker, Action::Attack(Direction::East));
+    let hit = act_as(&mut world, attacker, Action::attack(Direction::East));
 
     // B6, B8: the torso of a biped holds 8 points, and a hit removes 3.
     let struck = own(&world, target);
@@ -216,8 +216,8 @@ fn a_hit_that_leaves_a_part_hurt_shows_its_state_and_no_number() {
     });
     let (mut world, attacker, target) = duel(seed, STRIKER_SPEED, Species::Character, 1);
 
-    let first = act_as(&mut world, attacker, Action::Attack(Direction::East));
-    let second = act_as(&mut world, attacker, Action::Attack(Direction::East));
+    let first = act_as(&mut world, attacker, Action::attack(Direction::East));
+    let second = act_as(&mut world, attacker, Action::attack(Direction::East));
 
     // B9: twice 2 is 8 or less, so the torso of 8 points is hurt.
     assert_eq!(points(&world, target, Part::Torso), 2);
@@ -269,10 +269,10 @@ fn a_hit_on_a_part_out_of_use_removes_no_points() {
     let (mut world, attacker, target) =
         duel(seed, STRIKER_SPEED, Species::NeutralCreature, STRIKER_SPEED);
 
-    let first = act_as(&mut world, attacker, Action::Attack(Direction::East));
+    let first = act_as(&mut world, attacker, Action::attack(Direction::East));
     // B6, B8: a leg of a quadruped holds 2 points, and a hit removes 3.
     assert_eq!(points(&world, target, leg), 0);
-    let second = act_as(&mut world, attacker, Action::Attack(Direction::East));
+    let second = act_as(&mut world, attacker, Action::attack(Direction::East));
 
     assert_eq!(points(&world, target, leg), 0);
     assert_eq!(state(&world, attacker, target, leg), PartState::OutOfUse);
@@ -300,7 +300,7 @@ fn an_entity_dies_when_a_carrier_of_live_goes_out_of_use() {
 
         let mut lethal = Time::ZERO;
         for _ in 0..hits {
-            lethal = act_as(&mut world, attacker, Action::Attack(Direction::East));
+            lethal = act_as(&mut world, attacker, Action::attack(Direction::East));
         }
 
         // D1, D2: the entity leaves the world and its corpse lies on its
@@ -369,7 +369,7 @@ fn struck_on_the_torso_and_a_leg(seed: u64) -> (World, EntityId, Part) {
     let leg = lands_on(seed, striker, 1, BodyPlan::Biped);
     let (mut world, attacker, target) = healing_duel(seed);
     for _ in 0..2 {
-        act_as(&mut world, attacker, Action::Attack(Direction::East));
+        act_as(&mut world, attacker, Action::attack(Direction::East));
     }
     assert_eq!(
         (

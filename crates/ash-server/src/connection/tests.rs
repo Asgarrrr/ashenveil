@@ -62,7 +62,10 @@ fn a_greeting_during_an_ellipsis_sends_the_changes_alone() {
             break;
         }
         let action = if world.awaited() == striker {
-            SimAction::Attack(Direction::West)
+            SimAction::Attack {
+                direction: Direction::West,
+                aim: None,
+            }
         } else {
             SimAction::Wait
         };
@@ -113,7 +116,10 @@ fn every_reply_of_the_test_entry_ends_with_the_turn_of_the_driven_character() {
     };
     let followed =
         |world: &World, character: EntityId| perception::driven(world, character) != character;
-    let attack = SimAction::Attack(Direction::East);
+    let attack = SimAction::Attack {
+        direction: Direction::East,
+        aim: None,
+    };
     let mut commands = 0;
     while !(followed(&world, second) && followed(&world, hosted.character)) {
         assert!(
@@ -123,7 +129,10 @@ fn every_reply_of_the_test_entry_ends_with_the_turn_of_the_driven_character() {
         commands += 1;
         let offered = world.offers().iter().any(|offer| offer.action == attack);
         let action = if offered {
-            Action::Attack(Direction::East)
+            Action::Attack {
+                direction: Direction::East,
+                aim: None,
+            }
         } else {
             Action::Wait
         };

@@ -49,13 +49,46 @@ pub fn encode_move(entity: u32, direction: &str) -> Option<Vec<u8>> {
 /// for any other name.
 #[wasm_bindgen]
 pub fn encode_attack(entity: u32, direction: &str) -> Option<Vec<u8>> {
-    named_direction(direction).map(|direction| command(entity, Action::Attack(direction)))
+    named_direction(direction).map(|direction| {
+        command(
+            entity,
+            Action::Attack {
+                direction,
+                aim: None,
+            },
+        )
+    })
+}
+
+/// B26: `entity` attacks toward `direction` and names `part`, both names the
+/// decoded JSON uses; `None` for any other name.
+#[wasm_bindgen]
+pub fn encode_aimed_attack(entity: u32, direction: &str, part: &str) -> Option<Vec<u8>> {
+    let direction = named_direction(direction)?;
+    let aim = named_part(part)?;
+    Some(command(
+        entity,
+        Action::Attack {
+            direction,
+            aim: Some(aim),
+        },
+    ))
 }
 
 fn named_direction(name: &str) -> Option<Direction> {
     Direction::ALL
         .into_iter()
         .find(|candidate| direction_name(*candidate) == name)
+}
+
+/// Reading 12: the parts of this version are the union of the two plans, so
+/// a name the JSON uses names a part of one of them.
+fn named_part(name: &str) -> Option<Part> {
+    [BodyPlan::Biped, BodyPlan::Quadruped]
+        .into_iter()
+        .flat_map(BodyPlan::parts)
+        .copied()
+        .find(|candidate| part_name(*candidate) == name)
 }
 
 fn command(entity: u32, action: Action) -> Vec<u8> {
@@ -288,9 +321,15 @@ fn action_json(action: Action) -> String {
             r#"{{"kind":"move","direction":"{}"}}"#,
             direction_name(direction)
         ),
-        Action::Attack(direction) => format!(
-            r#"{{"kind":"attack","direction":"{}"}}"#,
-            direction_name(direction)
+        // B26: an aimed attack names the part it lands on; a plain attack
+        // names none.
+        Action::Attack { direction, aim } => format!(
+            r#"{{"kind":"attack","direction":"{}","aim":{}}}"#,
+            direction_name(direction),
+            aim.map_or_else(
+                || "null".to_owned(),
+                |part| format!(r#""{}""#, part_name(part))
+            )
         ),
     }
 }

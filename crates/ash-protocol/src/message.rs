@@ -27,7 +27,13 @@ pub struct ResumeToken(pub u128);
 pub enum Action {
     Move(Direction),
     Wait,
-    Attack(Direction),
+    /// A3, B26: a strike on the adjacent tile in a direction. `aim` names
+    /// the part the blow lands on: an aimed attack (B26). A plain attack
+    /// names none.
+    Attack {
+        direction: Direction,
+        aim: Option<Part>,
+    },
 }
 
 /// An action offered to the awaited entity, with the cost it would pay (R9).
@@ -499,6 +505,10 @@ impl Wire for Terrain {
     }
 }
 
+/// One tag per action, and one more for the aimed attack: tag 2 is a plain
+/// attack and its direction, tag 3 an aimed attack, its direction and the
+/// part it names (B26). So an aim adds a tag instead of a byte to every
+/// attack, and the bytes of a plain attack do not move.
 impl Wire for Action {
     fn write(&self, out: &mut Vec<u8>) {
         match self {
@@ -507,9 +517,15 @@ impl Wire for Action {
                 1_u8.write(out);
                 direction.write(out);
             }
-            Self::Attack(direction) => {
-                2_u8.write(out);
+            Self::Attack { direction, aim } => {
+                match aim {
+                    None => 2_u8.write(out),
+                    Some(_) => 3_u8.write(out),
+                }
                 direction.write(out);
+                if let Some(part) = aim {
+                    part.write(out);
+                }
             }
         }
     }
@@ -518,7 +534,14 @@ impl Wire for Action {
         match u8::read(input)? {
             0 => Ok(Self::Wait),
             1 => Direction::read(input).map(Self::Move),
-            2 => Direction::read(input).map(Self::Attack),
+            2 => Ok(Self::Attack {
+                direction: Direction::read(input)?,
+                aim: None,
+            }),
+            3 => Ok(Self::Attack {
+                direction: Direction::read(input)?,
+                aim: Some(Part::read(input)?),
+            }),
             _ => Err(DecodeError),
         }
     }

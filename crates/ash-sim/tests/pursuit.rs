@@ -397,7 +397,7 @@ fn a_struck_neutral_creature_turns_hostile_and_strikes_at_its_next_turn_and_warn
         // it act again at 125, which the claim does not read.
         assert_eq!(world.submit(Action::Wait), Ok(()));
         let seen = without_the_body(&perceived_by(&world, character)).len();
-        assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
+        assert_eq!(world.submit(Action::attack(Direction::East)), Ok(()));
         assert_eq!(world.submit(Action::Wait), Ok(()));
         assert_eq!(world.awaited(), character);
         assert_eq!(world.submit(Action::Move(Direction::West)), Ok(()));
@@ -485,7 +485,7 @@ fn a_target_across_a_wall_corner_cannot_be_attacked() {
         assert_eq!(world.submit(Action::Wait), Ok(()));
         assert_eq!(world.awaited(), character);
         let before = world.clone();
-        let across = Action::Attack(Direction::NorthEast);
+        let across = Action::attack(Direction::NorthEast);
 
         assert!(
             world.offers().iter().all(|offer| offer.action != across),
@@ -766,7 +766,7 @@ fn a_struck_neutral_creature_shows_no_change_between_the_attack_and_its_next_tur
         assert_eq!(world.submit(Action::Wait), Ok(()));
         let seen = without_the_body(&perceived_by(&world, striker)).len();
 
-        assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
+        assert_eq!(world.submit(Action::attack(Direction::East)), Ok(()));
 
         assert_eq!(world.awaited(), second, "seed {seed}");
         let own = outcomes_of(&world, striker)[0];
@@ -823,7 +823,7 @@ fn when_its_target_leaves_as_another_character_comes_next_to_it_it_turns_neutral
         let mut world = world.start();
         for (awaited, action) in [
             (watcher, Action::Wait),
-            (striker, Action::Attack(Direction::East)),
+            (striker, Action::attack(Direction::East)),
             (other, Action::Wait),
             (watcher, Action::Wait),
             (other, Action::Move(Direction::West)),
