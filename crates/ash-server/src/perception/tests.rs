@@ -179,6 +179,67 @@ fn a_struck_character_reads_its_own_numbers_and_shows_its_signs_to_another() {
     panic!("no first hit on a torso in {SEEDS} seeds");
 }
 
+/// B45: the striker reads whether the body it struck can strike, both ways.
+/// It acts ten times faster than its target and aims at each arm until two
+/// hits take it out of use (B6, B8, B26). Both arms out of use carry no
+/// strike, so the body strikes nothing.
+#[test]
+fn the_striker_reads_whether_the_body_it_struck_can_strike() {
+    let mut setup = Setup::new(0, Speed::new(10));
+    let attacker = setup.awaited();
+    let east = TilePosition { x: 2, y: 1, z: 0 };
+    let target = setup.create_entity(Species::Character.parameters(), east, Controller::Player);
+    let mut world = setup.start();
+    let can_strike = |world: &World| match snapshot(world, attacker) {
+        ServerMessage::Snapshot(snapshot) => {
+            snapshot
+                .entities
+                .iter()
+                .find_map(|perceived| match perceived.health {
+                    PerceivedHealth::Sensed(sensed) if perceived.entity == target => {
+                        Some(sensed.can_strike)
+                    }
+                    PerceivedHealth::Sensed(_) | PerceivedHealth::Own(_) => None,
+                })
+        }
+        _ => None,
+    };
+    assert_eq!(can_strike(&world), Some(true));
+
+    let arms = [
+        SimPart::RightArm,
+        SimPart::RightArm,
+        SimPart::LeftArm,
+        SimPart::LeftArm,
+    ];
+    let mut hits = 0;
+    for _ in 0..STRIKE_TURNS {
+        let Some(&aim) = arms.get(hits) else {
+            break;
+        };
+        if world.awaited() == target {
+            assert_eq!(world.submit(Action::Wait), Ok(()));
+            continue;
+        }
+        let seen = changes_since(&world, attacker, 0).count();
+        let aimed = Action::Attack {
+            direction: Direction::East,
+            aim: Some(aim),
+        };
+        assert_eq!(world.submit(aimed), Ok(()));
+        if let Some(ServerMessage::Perceived(PerceivedChange {
+            kind: ChangeKind::Act(Outcome::Hit { .. }),
+            ..
+        })) = changes_since(&world, attacker, seen).next()
+        {
+            hits += 1;
+        }
+    }
+
+    assert_eq!(hits, arms.len(), "the aimed blows hit too seldom");
+    assert_eq!(can_strike(&world), Some(false));
+}
+
 /// D10: the arrival reaches the wire on the tile of the stranger, x then
 /// y. On the test entry the stranger always arrives on (1, 1), where no
 /// swap shows. Here the first character, on the start tile, strikes the

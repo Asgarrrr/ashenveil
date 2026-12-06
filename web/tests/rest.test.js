@@ -924,8 +924,9 @@ test("a rest is open with a hostile creature across a wall corner", async () => 
 });
 
 test("a rest is open beside a hostile creature that cannot strike", async () => {
-  // B45, H9: creature 6, hostile, east, with both arms out of use. It
-  // cannot attack, so it closes no rest, though an attack on it is offered.
+  // B45, H9: creature 6, hostile, east, with every part that carries strike
+  // out of use. It strikes nothing, so it closes no rest, though an attack
+  // on it is offered.
   // Creature 4, hostile and whole, stands two tiles off on (4, 1).
   const offers = [WAIT, attack("east")];
   const page = await openPage(

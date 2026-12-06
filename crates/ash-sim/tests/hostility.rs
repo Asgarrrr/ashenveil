@@ -349,6 +349,11 @@ fn a_move_into_the_hostile_creature_is_the_attack_on_it() {
         // this turn is the one the offer names.
         let cost = offered_cost(&moved, Action::attack(into_creature))
             .expect("the attack on the creature east is offered");
+        // A5, B12: a creature that missed left the body whole, and a whole
+        // body pays the base cost of an attack.
+        if !strikes(seed, cast.hostile, 0) {
+            assert_eq!(cost, ActionCost::new(100), "seed {seed}");
+        }
         assert_eq!(
             offered_cost(&moved, Action::Move(into_creature)),
             Some(cost)
