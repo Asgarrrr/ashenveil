@@ -112,14 +112,14 @@ fn unchanged_seeds<const N: usize>(striker: EntityId, creature: EntityId) -> [u6
 }
 
 /// B14, B17, B43, B44: the first `N` seeds whose first attack of
-/// `creature`, hit or miss, names the torso of the biped it strikes, so it
-/// costs 250 (B27) and a hit spares the head and the legs. Walk prices a
-/// move and think prices every action, so a wound on them raises what each
-/// move of the character costs: a creature of its own speed, which it
-/// outruns whole, catches it (C36, R6).
+/// `creature` names the torso of the biped it strikes, or misses. A hit on
+/// the torso spares the head and the legs. Walk prices a move and think
+/// prices every action, so a wound on them raises what each move of the
+/// character costs: a creature of its own speed, which it outruns whole,
+/// catches it (C36, R6).
 #[track_caller]
 fn fleeing_seeds<const N: usize>(creature: EntityId) -> [u64; N] {
-    seeds_where(|seed| aims_at(seed, creature, 0) == Part::Torso)
+    seeds_where(|seed| aims_at(seed, creature, 0) == Part::Torso || !strikes(seed, creature, 0))
 }
 
 /// The commands a run may take before it fails its test.
@@ -341,12 +341,11 @@ fn its_steps_follow_a_shortest_path_around_a_wall() {
 #[test]
 fn adjacent_it_attacks_and_a_character_that_flees_in_a_straight_line_at_speed_1_is_never_struck() {
     // C36: both act at speed 1. The character waits once, so the creature
-    // strikes it at 0, then flees east along row 6 from 50. The strike names
-    // the torso and costs 250 (B27), so the creature steps from 250 on, one
-    // move behind where a plain strike would have left it: it ends each of
-    // its turns 2 moves from the character, and the character moves 3 away
-    // before its next choice. The flight ends at its 6th step, at 750,
-    // before the give-up at 800 (C33).
+    // strikes it at 0, then flees east along row 6 from 50. An aim at the
+    // torso costs 250 and an aim at the head 300 (B27), so the creature steps
+    // from 250 or 300 on, one or two moves behind where a plain strike would
+    // have left it. It ends the flight 2 or 3 moves from the character. The
+    // flight ends at its 6th step, before the give-up at 800 (C33).
     let flight = |seed| {
         one_character(
             seed,
@@ -377,9 +376,13 @@ fn adjacent_it_attacks_and_a_character_that_flees_in_a_straight_line_at_speed_1_
                 .all(|outcome| matches!(outcome, Outcome::Stepped(_))),
             "seed {seed}: {outcomes:?}"
         );
+        let distance = match aims_at(seed, creature_of, 0) {
+            Part::Head => 3,
+            _ => 2,
+        };
         assert_eq!(
             moves_in_the_open(world.position(character), world.position(creature)),
-            2,
+            distance,
             "seed {seed}"
         );
         // B33: the flight took no further hit, so no later change of the
