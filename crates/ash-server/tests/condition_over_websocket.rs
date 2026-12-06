@@ -274,6 +274,8 @@ fn given_numbers(message: &ServerMessage) -> Vec<EntityId> {
                 }
                 // B34: whether a body bleeds is a sign, never a number.
                 | ChangeKind::Bleeds(true | false)
+                // B45: whether a body strikes is a sign, never a number.
+                | ChangeKind::Strikes(true | false)
                 | ChangeKind::Disposition(
                     Disposition::Hostile | Disposition::Neutral | Disposition::Warning,
                 )

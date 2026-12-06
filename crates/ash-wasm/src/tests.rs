@@ -258,7 +258,7 @@ fn each_perceived_change_crosses_as_its_json() {
     // Tag 2 is a perceived change; its next tag is the kind of change.
     let own_body = own_body_bytes();
     let health = format!(r#"{{"kind":"health","time":25,"entity":2,"health":{OWN_BODY_JSON}}}"#);
-    let changes: [(&[&[u8]], &str); 17] = [
+    let changes: [(&[&[u8]], &str); 19] = [
         (
             &[&[2, 0], &time, &entity, &[0, 4]],
             r#"{"kind":"act","time":25,"entity":2,"outcome":{"kind":"stepped","direction":"south"}}"#,
@@ -323,6 +323,14 @@ fn each_perceived_change_crosses_as_its_json() {
         (
             &[&[2, 7], &time, &entity, &[0]],
             r#"{"kind":"bleeds","time":25,"entity":2,"bleeds":false}"#,
+        ),
+        (
+            &[&[2, 8], &time, &entity, &[1]],
+            r#"{"kind":"strikes","time":25,"entity":2,"strikes":true}"#,
+        ),
+        (
+            &[&[2, 8], &time, &entity, &[0]],
+            r#"{"kind":"strikes","time":25,"entity":2,"strikes":false}"#,
         ),
     ];
     for (fields, change) in changes {

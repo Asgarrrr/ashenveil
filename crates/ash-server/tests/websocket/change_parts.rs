@@ -27,6 +27,7 @@ pub fn change_parts(change: &PerceivedChange) -> (EntityId, Option<Outcome>) {
         ChangeKind::PartState { .. } => None,
         // Whether a body bleeds is a sign, never a number (B34, R18).
         ChangeKind::Bleeds(_) => None,
+        ChangeKind::Strikes(_) => None,
     };
     (entity, outcome)
 }

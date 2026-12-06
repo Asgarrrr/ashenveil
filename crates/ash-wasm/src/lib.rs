@@ -367,6 +367,7 @@ fn change_json(change: PerceivedChange) -> String {
             ),
         ),
         ChangeKind::Bleeds(bleeds) => ("bleeds", format!(r#","bleeds":{bleeds}"#)),
+        ChangeKind::Strikes(strikes) => ("strikes", format!(r#","strikes":{strikes}"#)),
     };
     format!(
         r#"{{"kind":"{kind}","time":{},"entity":{}{field}}}"#,

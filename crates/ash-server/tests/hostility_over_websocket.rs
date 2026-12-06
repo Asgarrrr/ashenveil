@@ -227,6 +227,7 @@ fn the_client_perceives_dispositions_and_strikes_the_hostile_creature_by_moving_
             | ChangeKind::Arrival(_)
             | ChangeKind::Health(_)
             | ChangeKind::Bleeds(_)
+            | ChangeKind::Strikes(_)
             | ChangeKind::PartState { .. } => None,
         });
         if let Some((target, Some(Disposition::Hostile))) = ahead {

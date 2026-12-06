@@ -520,6 +520,52 @@ fn a_hostile_creature_that_strikes_nothing_is_perceived_as_unable_to_strike() {
     );
 }
 
+/// B45, B34, B39: the sign of strike is perceived when it changes, both
+/// ways. The attacker puts the second arm of its target out of use, and
+/// perceives that the target strikes nothing; the target then waits until a
+/// point regained brings an arm back, and the attacker perceives that it
+/// strikes again. A snapshot alone would leave the sign stale between the
+/// two.
+#[test]
+fn the_sign_of_strike_is_perceived_when_a_hit_takes_it_and_when_a_wait_gives_it_back() {
+    let striker = attacker_of_a_duel();
+    let seed = seed_where(|seed| (0..4).all(|index| strikes(seed, striker, index)));
+    let (mut world, attacker, target) = duel(seed, STRIKER_SPEED, Species::Character, 1);
+    let signs_of_strike = |world: &World| -> Vec<(u64, bool)> {
+        world
+            .perceived_changes_of(attacker)
+            .filter(|change| change.entity == target)
+            .filter_map(|change| match change.kind {
+                ChangeKind::Strikes(strikes) => Some((change.time.units(), strikes)),
+                _ => None,
+            })
+            .collect()
+    };
+
+    // B6, B8: an arm of a biped holds 4 points and a hit takes 3, so two
+    // blows take one out of use. Both arms carry strike, a share each.
+    let mut last = 0;
+    for part in [Part::RightArm, Part::RightArm, Part::LeftArm, Part::LeftArm] {
+        last = act_as(&mut world, attacker, aim_east(part));
+    }
+    assert_eq!(signs_of_strike(&world), [(last, false)]);
+
+    for _ in 0..MOST_WAITS {
+        if perceived_to_strike(&world, attacker, target) {
+            break;
+        }
+        act_as(&mut world, target, Action::Wait);
+    }
+
+    assert!(perceived_to_strike(&world, attacker, target));
+    let signs = signs_of_strike(&world);
+    let [(_, false), (healed, true)] = signs[..] else {
+        panic!("the strike of the target is not perceived back: {signs:?}")
+    };
+    assert_eq!(signs[0], (last, false));
+    assert!(healed > last, "{signs:?}");
+}
+
 /// ADR 0006: a run that wounds a body, and so changes what each of its
 /// actions costs, replays from its seed and its command log.
 #[test]

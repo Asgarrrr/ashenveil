@@ -251,6 +251,7 @@ fn the_client_perceives_the_creature_only_through_what_a_character_may_perceive(
             | ChangeKind::Arrival(_)
             | ChangeKind::Health(_)
             | ChangeKind::Bleeds(_)
+            | ChangeKind::Strikes(_)
             | ChangeKind::PartState { .. } => None,
         })
         .collect();

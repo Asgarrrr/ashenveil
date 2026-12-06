@@ -19,6 +19,7 @@ pub fn outcomes_of(world: &World, entity: EntityId) -> Vec<Outcome> {
             | ChangeKind::Arrival(_)
             | ChangeKind::PartState { .. }
             | ChangeKind::Bleeds(_)
+            | ChangeKind::Strikes(_)
             | ChangeKind::Health(_) => None,
         })
         .collect()

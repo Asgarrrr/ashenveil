@@ -50,6 +50,11 @@ pub enum ChangeKind {
     /// (B20, B34, B36). Only another character perceives it: the character it
     /// belongs to reads its bleeding in numbers instead (B33).
     Bleeds(bool),
+    /// A hit left the entity striking nothing, or a wait gave it back a
+    /// carrier of strike (B15, B45): the sign `SensedHealth::can_strike`
+    /// shows, sent when it changes so no reader keeps a stale one. Only
+    /// another character perceives it, like the bleeding (B34).
+    Strikes(bool),
     /// A hit or a wait left the character with this body (B33, H6): the
     /// change after it, at the same time, before any change of a part state
     /// or of the condition (B36). Only that character perceives it (R18).
@@ -101,14 +106,16 @@ pub enum Disposition {
 /// Whether `character` perceives `change`, a change of its lifetime (D5,
 /// D11). Under whole-map perception (R16), it perceives every kind but
 /// four: the body numbers of another entity (R18, B33), its own condition,
-/// its own part states and its own bleeding, which its numbers already give
-/// (B34), and a disposition toward another character (C5).
+/// its own part states, its own bleeding and whether it strikes, which its
+/// numbers already give (B34), and a disposition toward another character
+/// (C5).
 pub(crate) fn perceives(character: EntityId, change: &PerceivedChange) -> bool {
     match change.kind {
         ChangeKind::Health(_) => change.entity == character,
-        ChangeKind::Condition(_) | ChangeKind::PartState { .. } | ChangeKind::Bleeds(_) => {
-            change.entity != character
-        }
+        ChangeKind::Condition(_)
+        | ChangeKind::PartState { .. }
+        | ChangeKind::Bleeds(_)
+        | ChangeKind::Strikes(_) => change.entity != character,
         ChangeKind::Disposition { toward, .. } => toward == character,
         ChangeKind::Act(_) | ChangeKind::Death | ChangeKind::Arrival(_) => true,
     }

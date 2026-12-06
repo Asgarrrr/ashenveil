@@ -139,6 +139,7 @@ fn change_to_wire(change: SimChange) -> PerceivedChange {
                 state: part_state_to_wire(state),
             },
             SimKind::Bleeds(bleeds) => ChangeKind::Bleeds(bleeds),
+            SimKind::Strikes(strikes) => ChangeKind::Strikes(strikes),
         },
     }
 }

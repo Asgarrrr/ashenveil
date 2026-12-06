@@ -46,7 +46,7 @@ function tag(names, name) {
   return found;
 }
 const MESSAGES = ["snapshot", "awaited", "perceived", "refused", "quarantined", "controller_taken"];
-const CHANGES = ["act", "death", "condition", "disposition", "arrival", "health", "part_state", "bleeds"];
+const CHANGES = ["act", "death", "condition", "disposition", "arrival", "health", "part_state", "bleeds", "strikes"];
 const OUTCOMES = ["stepped", "waited", "bumped", "hit", "missed", "warned"];
 /** B26: the aimed attack holds its own tag, after the plain one. */
 const ACTIONS = ["wait", "move", "attack", "aimed_attack"];
@@ -137,6 +137,7 @@ const changeBody = {
   health: (change) => ownHealth(change.health),
   part_state: (change) => [tag(PARTS, change.part), tag(PART_STATES, change.state)],
   bleeds: (change) => [change.bleeds ? 1 : 0],
+  strikes: (change) => [change.strikes ? 1 : 0],
 };
 const messageBody = {
   snapshot: (message) => [
@@ -934,6 +935,44 @@ test("a rest is open beside a hostile creature that cannot strike", async () => 
   page.press("KeyR");
   page.socket.receive(waited(0, RESTER), restTurn(1, offers));
 
+  assert.equal(page.status, RESTING);
+  assert.deepEqual(page.socket.sent, [hello(0), waitOf(RESTER), waitOf(RESTER)]);
+});
+
+/** B45: the change that `entity` strikes again, or strikes nothing. */
+const strikesChange = (time, entity, strikes) => perceived({ kind: "strikes", time, entity, strikes });
+
+test("a rest stops when the hostile creature beside the character strikes again", async () => {
+  // B39, B45, H9: creature 6, hostile, east, strikes nothing, so the rest
+  // opens. Its wait gives a carrier of its strike back: it can attack again,
+  // and the next turn of the rest is within its reach.
+  const offers = [WAIT, attack("east")];
+  const page = await openPage(restGreeting([strikingNothing(creature(6, 3, 2, "hostile"))], offers));
+  page.press("KeyR");
+  page.socket.receive(waited(0, RESTER), waited(25, 6), strikesChange(25, 6, true), restTurn(1, offers));
+
+  assert.equal(page.status, "Rest stopped: a hostile creature within reach.");
+  assert.deepEqual(page.socket.sent, [hello(0), waitOf(RESTER)]);
+});
+
+test("a rest opens beside a hostile creature once it strikes nothing", async () => {
+  // B45, H9: creature 6, hostile and whole, east, closes the rest. Character
+  // 5 puts the last carrier of its strike out of use: it cannot attack, and
+  // the next turn holds a rest.
+  const offers = [WAIT, attack("east")];
+  const page = await openPage(restGreeting([creature(6, 3, 2, "hostile"), unhurt(5, 4, 2)], offers));
+  assert.equal(page.actions.at(-1), "no rest: a hostile creature within reach");
+  page.press("KeyS");
+  page.socket.receive(
+    waited(0, RESTER),
+    perceived({ kind: "act", time: 10, entity: 5, outcome: { kind: "hit", target: 6, part: "jaws" } }),
+    perceived({ kind: "part_state", time: 10, entity: 6, part: "jaws", state: "out_of_use" }),
+    strikesChange(10, 6, false),
+    restTurn(1, offers),
+  );
+
+  assert.equal(page.actions.at(-1), "rest: 550 to a whole body");
+  page.press("KeyR");
   assert.equal(page.status, RESTING);
   assert.deepEqual(page.socket.sent, [hello(0), waitOf(RESTER), waitOf(RESTER)]);
 });

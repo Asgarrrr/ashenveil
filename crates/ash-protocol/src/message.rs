@@ -362,6 +362,10 @@ pub enum ChangeKind {
     /// A hit left the entity bleeding, or the last of its wounds stopped
     /// (B20, B34, B36).
     Bleeds(bool),
+    /// A hit left the entity striking nothing, or a wait gave it back a
+    /// carrier of strike (B15, B45): the sign `SensedHealth::can_strike`
+    /// shows, sent when it changes.
+    Strikes(bool),
 }
 
 /// What an action did (A11), naming its target where it has one. Never the
@@ -911,6 +915,7 @@ impl Wire for PerceivedChange {
             ChangeKind::Health(_) => 5,
             ChangeKind::PartState { .. } => 6,
             ChangeKind::Bleeds(_) => 7,
+            ChangeKind::Strikes(_) => 8,
         };
         tag.write(out);
         self.time.write(out);
@@ -928,6 +933,7 @@ impl Wire for PerceivedChange {
                 state.write(out);
             }
             ChangeKind::Bleeds(bleeds) => bleeds.write(out),
+            ChangeKind::Strikes(strikes) => strikes.write(out),
         }
     }
 
@@ -963,6 +969,7 @@ impl Wire for PerceivedChange {
                 state: PartState::read(input)?,
             },
             7 => ChangeKind::Bleeds(bool::read(input)?),
+            8 => ChangeKind::Strikes(bool::read(input)?),
             _ => return Err(DecodeError),
         };
         Ok(Self { time, entity, kind })

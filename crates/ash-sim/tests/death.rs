@@ -87,6 +87,7 @@ fn names(change: PerceivedChange, entity: EntityId) -> bool {
             | ChangeKind::Arrival(_)
             | ChangeKind::PartState { .. }
             | ChangeKind::Bleeds(_)
+            | ChangeKind::Strikes(_)
             | ChangeKind::Health(_) => false,
             ChangeKind::Act(
                 Outcome::Bumped(target)
@@ -467,6 +468,7 @@ fn the_world_runs_on_past_the_scheduler_entry_of_the_dead_creature() {
                 | ChangeKind::Arrival(_)
                 | ChangeKind::PartState { .. }
                 | ChangeKind::Bleeds(_)
+                | ChangeKind::Strikes(_)
                 | ChangeKind::Health(_) => None,
             })
             .collect();

@@ -731,6 +731,16 @@ test("the log line of a death says who died", () => {
   assert.equal(logLine(world, { kind: "death", time: 350, entity: 1 }), "350  entity 1 dies");
 });
 
+test("the log line of a change of strike says whether the entity can strike", () => {
+  // B45: a hit takes the last carrier of strike, and a wait gives one back.
+  const world = replay(death);
+  assert.equal(
+    logLine(world, { kind: "strikes", time: 300, entity: 2, strikes: false }),
+    "300  entity 2 can strike no more",
+  );
+  assert.equal(logLine(world, { kind: "strikes", time: 500, entity: 2, strikes: true }), "500  entity 2 can strike again");
+});
+
 test("the state of a struck part and the condition it changes are logged after their hit, on the entity they name alone", () => {
   const changed = indexOf(death, isConditionChange);
   // B20, B22: the hit also makes the body bleed, between the state of the

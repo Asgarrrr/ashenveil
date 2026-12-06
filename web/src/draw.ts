@@ -155,6 +155,8 @@ export function logLine(world: PerceivedWorld, change: PerceivedChange): string 
       return `${who} has its ${words(change.part)} ${words(change.state)}`;
     case "bleeds":
       return change.bleeds ? `${who} starts to bleed` : `${who} stops bleeding`;
+    case "strikes":
+      return change.strikes ? `${who} can strike again` : `${who} can strike no more`;
     case "health":
       return `${who} has ${change.health.parts
         .map(({ part, current, max }) => `${words(part)} ${current}/${max}`)

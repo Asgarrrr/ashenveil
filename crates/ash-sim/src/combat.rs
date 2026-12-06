@@ -240,8 +240,10 @@ pub(crate) fn perceived_numbers(
 /// body and what its wounds drain go from `before` to `after`, in order, at
 /// `at`. A character perceives its own new numbers, when one of them
 /// changed; then every other character perceives the new state of each part
-/// that changed state, in plan order, a body that starts or stops bleeding,
-/// and the new condition, if it changed.
+/// that changed state, in plan order, a body that starts or stops striking
+/// (B45), a body that starts or stops bleeding, and the new condition, if it
+/// changed. A hit and a wait both come through here, so the sign of strike
+/// follows the parts both ways.
 pub(crate) fn perceived_health(
     store: &Store,
     entity: EntityId,
@@ -274,6 +276,9 @@ pub(crate) fn perceived_health(
             })
         })
         .collect();
+    let strikes = function::strikes(plan, body);
+    let strike =
+        (strikes != function::strikes(plan, was)).then(|| perceived(ChangeKind::Strikes(strikes)));
     let bleeds =
         (drain.bleeds() != drained.bleeds()).then(|| perceived(ChangeKind::Bleeds(drain.bleeds())));
     let condition = (condition(plan, body) != condition(plan, was))
@@ -281,6 +286,7 @@ pub(crate) fn perceived_health(
     health
         .into_iter()
         .chain(states)
+        .chain(strike)
         .chain(bleeds)
         .chain(condition)
 }
