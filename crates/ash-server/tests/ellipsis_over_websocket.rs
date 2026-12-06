@@ -18,6 +18,8 @@ use ash_protocol::message::{
     PerceivedCorpse, PerceivedEntity, ResumeToken, ServerMessage, Snapshot,
 };
 use ash_sim::action::Action as SimAction;
+use ash_sim::body::Body;
+use ash_sim::body::plan::BodyPlan;
 use ash_sim::death::Died as SimDied;
 use ash_sim::perception::{ChangeKind, Outcome, PerceivedChange};
 use ash_sim::world::World;
@@ -62,6 +64,9 @@ const MOST_COMMANDS: usize = 200;
 /// B27: the extra base cost of an action that names no part.
 const NO_EXTRA: ActionCost = ActionCost::new(0);
 
+/// B6: the plan of both creatures, whose costs this target prices.
+const QUADRUPED: BodyPlan = BodyPlan::Quadruped;
+
 /// The token of a world where the character of the test dies, and no
 /// entity is due at the arrival, after it, before the stranger: the arrival
 /// is the last change its controller perceives. A predicate on the run
@@ -105,7 +110,10 @@ fn connect(address: SocketAddr, received: usize) -> Socket {
 }
 
 /// R6: the cost of the act of a creature at `speed` that had `outcome`. The
-/// direction of a move or an attack changes no cost (R5, A5).
+/// direction of a move or an attack changes no cost (R5, A5). B14, B17: the
+/// seed pins every hit of this run on a torso, which carries neither think
+/// nor walk, so no factor of the body of either creature moves its costs and
+/// a whole body prices them.
 fn cost_of(outcome: Outcome, speed: Speed) -> u64 {
     let action = match outcome {
         Outcome::Waited => SimAction::Wait,
@@ -114,7 +122,9 @@ fn cost_of(outcome: Outcome, speed: Speed) -> u64 {
         Outcome::Hit { .. } | Outcome::Missed(_) => SimAction::attack(Direction::North),
         Outcome::Warned(target) => SimAction::Warn(target),
     };
-    action.cost(speed, NO_EXTRA).units()
+    action
+        .cost(QUADRUPED, Body::whole(QUADRUPED, 0), speed, NO_EXTRA)
+        .units()
 }
 
 /// The client's side of the session and the replay that predicts it.
@@ -330,7 +340,7 @@ fn the_lethal_reply_holds_the_hit_the_death_the_arrival_10_000_later_and_the_str
     for (entity, speed) in [session.hostile, session.neutral] {
         let (first_act, _, longest) = span(entity);
         let most = SimAction::Move(Direction::North)
-            .cost(speed, NO_EXTRA)
+            .cost(QUADRUPED, Body::whole(QUADRUPED, 0), speed, NO_EXTRA)
             .units();
         assert!(
             first_act.is_some_and(|time| time <= died + most)

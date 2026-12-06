@@ -50,12 +50,18 @@ fn a_refused_choice_writes_no_intention() {
     );
 }
 
+/// The whole biped body every cost of these tests is paid by.
+fn whole() -> (BodyPlan, Body) {
+    (BodyPlan::Biped, Body::whole(BodyPlan::Biped, 20))
+}
+
 /// B27: the extra base cost prices the part an aim names, so an action that
 /// names none takes none and a caller that passes one crashes.
 #[test]
 #[should_panic(expected = "invariant violated")]
 fn an_extra_base_cost_on_an_action_that_names_no_part_crashes() {
-    let _ = Action::Wait.cost(Speed::new(1), ActionCost::new(250));
+    let (plan, body) = whole();
+    let _ = Action::Wait.cost(plan, body, Speed::new(1), ActionCost::new(250));
 }
 
 /// B27: and the other way, which would charge a named blow the price of a
@@ -68,7 +74,25 @@ fn an_aim_with_no_extra_base_cost_crashes() {
         direction: Direction::North,
         aim: Some(Part::Torso),
     };
-    let _ = aim.cost(Speed::new(1), ActionCost::new(0));
+    let (plan, body) = whole();
+    let _ = aim.cost(plan, body, Speed::new(1), ActionCost::new(0));
+}
+
+/// B15: a body that strikes nothing prices no attack, and the rules offer it
+/// none. A caller that prices one anyway crashes: both arms of a biped carry
+/// strike, a share each, so a body with both out of use strikes nothing.
+#[test]
+#[should_panic(expected = "invariant violated")]
+fn the_attack_of_a_body_that_strikes_nothing_prices_nothing() {
+    let plan = BodyPlan::Biped;
+    let mut disarmed = Body::whole(plan, 20);
+    // B8, B9: an arm of a biped holds 4 points and a hit takes 3.
+    for part in [Part::RightArm, Part::RightArm, Part::LeftArm, Part::LeftArm] {
+        disarmed = disarmed.hit(plan, part);
+    }
+
+    let _ =
+        Action::attack(Direction::North).cost(plan, disarmed, Speed::new(1), ActionCost::new(0));
 }
 
 #[test]

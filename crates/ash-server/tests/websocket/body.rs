@@ -67,8 +67,9 @@ pub fn of(points: impl Fn(Part, u32) -> u32) -> OwnHealth {
     }
 }
 
-/// B34, B38: the signs a whole biped body shows: every part unhurt, each
-/// naming the functions it carries, no bleeding, and `condition`.
+/// B34, B38, B45: the signs a whole biped body shows: every part unhurt,
+/// each naming the functions it carries, no bleeding, `condition`, and the
+/// strike its whole arms give it.
 pub fn sensed_whole(condition: Condition) -> SensedHealth {
     SensedHealth {
         body: PerceivedBody::of_plan(BodyPlan::Biped, |part| PartSigns {
@@ -77,6 +78,7 @@ pub fn sensed_whole(condition: Condition) -> SensedHealth {
         }),
         bleeds: false,
         condition,
+        can_strike: true,
     }
 }
 

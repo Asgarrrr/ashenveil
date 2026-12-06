@@ -46,7 +46,7 @@ function tag(names, name) {
   return found;
 }
 const MESSAGES = ["snapshot", "awaited", "perceived", "refused", "quarantined", "controller_taken"];
-const CHANGES = ["act", "death", "condition", "disposition", "arrival", "health", "part_state", "bleeds"];
+const CHANGES = ["act", "death", "condition", "disposition", "arrival", "health", "part_state", "bleeds", "strikes"];
 const OUTCOMES = ["stepped", "waited", "bumped", "hit", "missed", "warned"];
 /** B26: the aimed attack holds its own tag, after the plain one. */
 const ACTIONS = ["wait", "move", "attack", "aimed_attack"];
@@ -97,7 +97,14 @@ const ownHealth = (own) => [
 const health = (perceived) =>
   perceived.kind === "own"
     ? [0, ...ownHealth(perceived)]
-    : [1, ...body(perceived, signs), perceived.bleeds ? 1 : 0, tag(CONDITIONS, perceived.condition)];
+    : [
+        1,
+        ...body(perceived, signs),
+        perceived.bleeds ? 1 : 0,
+        tag(CONDITIONS, perceived.condition),
+        // B45: whether it can strike, derived by the simulation (R18).
+        perceived.can_strike ? 1 : 0,
+      ];
 /** B26: an aimed attack carries the part it names after its direction. */
 const action = ({ kind, direction, aim }) => {
   if (kind === "wait") {
@@ -130,6 +137,7 @@ const changeBody = {
   health: (change) => ownHealth(change.health),
   part_state: (change) => [tag(PARTS, change.part), tag(PART_STATES, change.state)],
   bleeds: (change) => [change.bleeds ? 1 : 0],
+  strikes: (change) => [change.strikes ? 1 : 0],
 };
 const messageBody = {
   snapshot: (message) => [
@@ -229,13 +237,14 @@ const bleedingBody = (blood, bleeding, still) => ({
   bleeding,
   still_to_drain: still,
 });
-/** B34, B35: the signs a whole body shows, as another character perceives it. */
+/** B34, B35, B45: the signs a whole body shows, as another character perceives it. */
 const unhurtBody = () => ({
   kind: "sensed",
   plan: "biped",
   parts: BIPED.map(([part, , carries]) => ({ part, state: "unhurt", carries })),
   bleeds: false,
   condition: "unhurt",
+  can_strike: true,
 });
 /** A character on (`x`, `y`) whose torso holds `current` points, as it perceives itself. */
 const character = (entity, x, y, current, torsoMax = TORSO) => ({
@@ -747,6 +756,22 @@ const stepped = (time, entity, direction) =>
 const turned = (time, entity, disposition) => perceived({ kind: "disposition", time, entity, disposition });
 /** A creature on (`x`, `y`), unhurt, as the character perceives it. */
 const creature = (entity, x, y, disposition) => ({ ...unhurt(entity, x, y), disposition });
+/**
+ * B45, B34: `perceived` with every part that carries strike out of use, and
+ * the sign the simulation derives from them: that body strikes nothing. The
+ * page reads the sign, never the parts, since no combine comes with them.
+ */
+const strikingNothing = (perceived) => ({
+  ...perceived,
+  health: {
+    ...perceived.health,
+    parts: perceived.health.parts.map((held) =>
+      held.carries.includes("strike") ? { ...held, state: "out_of_use" } : held,
+    ),
+    condition: "wounded",
+    can_strike: false,
+  },
+});
 const attack = (direction) => ({ action: { kind: "attack", direction, aim: null }, cost: 100 });
 /** B26, B27: the aimed attack at `part` toward `direction`, which costs more. */
 const aimedAttack = (direction, part) => ({
@@ -896,6 +921,72 @@ test("a rest is open with a hostile creature across a wall corner", async () => 
 
   assert.equal(page.status, RESTING);
   assert.deepEqual(page.socket.sent, [hello(0), waitOf(RESTER)]);
+});
+
+test("a rest is open beside a hostile creature that cannot strike", async () => {
+  // B45, H9: creature 6, hostile, east, with every part that carries strike
+  // out of use. It strikes nothing, so it closes no rest, though an attack
+  // on it is offered.
+  // Creature 4, hostile and whole, stands two tiles off on (4, 1).
+  const offers = [WAIT, attack("east")];
+  const page = await openPage(
+    restGreeting([creature(4, 4, 1, "hostile"), strikingNothing(creature(6, 3, 2, "hostile"))], offers),
+  );
+  assert.deepEqual(page.actions, ["wait: 50", "attack east: 100", "rest: 600 to a whole body"]);
+  page.press("KeyR");
+  page.socket.receive(waited(0, RESTER), restTurn(1, offers));
+
+  assert.equal(page.status, RESTING);
+  assert.deepEqual(page.socket.sent, [hello(0), waitOf(RESTER), waitOf(RESTER)]);
+});
+
+/** B45: the change that `entity` strikes again, or strikes nothing. */
+const strikesChange = (time, entity, strikes) => perceived({ kind: "strikes", time, entity, strikes });
+
+test("a rest stops when the hostile creature beside the character strikes again", async () => {
+  // B39, B45, H9: creature 6, hostile, east, strikes nothing, so the rest
+  // opens. Its wait gives a carrier of its strike back: it can attack again,
+  // and the next turn of the rest is within its reach.
+  const offers = [WAIT, attack("east")];
+  const page = await openPage(restGreeting([strikingNothing(creature(6, 3, 2, "hostile"))], offers));
+  page.press("KeyR");
+  page.socket.receive(waited(0, RESTER), waited(25, 6), strikesChange(25, 6, true), restTurn(1, offers));
+
+  assert.equal(page.status, "Rest stopped: a hostile creature within reach.");
+  assert.deepEqual(page.socket.sent, [hello(0), waitOf(RESTER)]);
+});
+
+test("a rest opens beside a hostile creature once it strikes nothing", async () => {
+  // B45, H9: creature 6, hostile and whole, east, closes the rest. Character
+  // 5 puts the last carrier of its strike out of use: it cannot attack, and
+  // the next turn holds a rest.
+  const offers = [WAIT, attack("east")];
+  const page = await openPage(restGreeting([creature(6, 3, 2, "hostile"), unhurt(5, 4, 2)], offers));
+  assert.equal(page.actions.at(-1), "no rest: a hostile creature within reach");
+  page.press("KeyS");
+  page.socket.receive(
+    waited(0, RESTER),
+    perceived({ kind: "act", time: 10, entity: 5, outcome: { kind: "hit", target: 6, part: "jaws" } }),
+    perceived({ kind: "part_state", time: 10, entity: 6, part: "jaws", state: "out_of_use" }),
+    strikesChange(10, 6, false),
+    restTurn(1, offers),
+  );
+
+  assert.equal(page.actions.at(-1), "rest: 550 to a whole body");
+  page.press("KeyR");
+  assert.equal(page.status, RESTING);
+  assert.deepEqual(page.socket.sent, [hello(0), waitOf(RESTER), waitOf(RESTER)]);
+});
+
+test("a character that strikes nothing has no rest beside a hostile creature that strikes", async () => {
+  // B45, H9: the character strikes nothing, so no attack is offered at all.
+  // Creature 6, hostile and whole, stands east and can attack it. The move
+  // east is offered toward its tile, as every move the map allows (#37).
+  const page = await openPage(restGreeting([creature(6, 3, 2, "hostile")], [WAIT, MOVE_EAST]));
+
+  assert.deepEqual(page.actions, ["wait: 50", "move east: 100", "no rest: a hostile creature within reach"]);
+  page.press("KeyR");
+  assert.deepEqual(page.socket.sent, [hello(0)]);
 });
 
 const warned = (time, entity, target) =>

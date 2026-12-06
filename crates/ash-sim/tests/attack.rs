@@ -67,8 +67,9 @@ fn hit_and_miss() -> u64 {
 }
 
 /// The character strikes whenever an attack is offered and waits
-/// otherwise, until it has hit and missed. Every attack is offered at 100
-/// (A5) and delays the character's next turn by 100.
+/// otherwise, until it has hit and missed. Every attack delays the next turn
+/// of the character by the cost its offer named (R9), which a wound of an arm
+/// raises above the 100 of a whole body (A5, B15).
 ///
 /// The creature dies at its second hit (A6 to A8). A seed whose second hit
 /// comes before its first miss cannot show a miss: the fight fails on it,
@@ -104,12 +105,11 @@ fn fight(seed: u64) -> (World, EntityId, EntityId) {
             world.submit(Action::Wait).expect("a wait is never refused");
             continue;
         };
-        assert_eq!(offer.cost, ActionCost::new(100), "{offer:?}");
         let clock = world.clock();
         assert_eq!(world.submit(offer.action), Ok(()), "{offer:?}");
         assert_eq!(
             (world.awaited(), world.clock().units() - clock.units()),
-            (character, 100),
+            (character, offer.cost.units()),
             "after {offer:?}"
         );
     }

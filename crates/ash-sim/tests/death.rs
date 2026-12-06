@@ -87,6 +87,7 @@ fn names(change: PerceivedChange, entity: EntityId) -> bool {
             | ChangeKind::Arrival(_)
             | ChangeKind::PartState { .. }
             | ChangeKind::Bleeds(_)
+            | ChangeKind::Strikes(_)
             | ChangeKind::Health(_) => false,
             ChangeKind::Act(
                 Outcome::Bumped(target)
@@ -358,8 +359,11 @@ fn a_creature_dies_when_live_or_its_blood_is_nothing_and_its_death_is_perceived(
                 (target, ChangeKind::Death),
                 "seed {seed}, prey {prey}"
             );
-            if index == lethal + 1 {
-                assert_eq!(death.time, time, "seed {seed}, prey {prey}");
+            // The time tells the two apart, never the place in the list: a
+            // creature can bleed out with no change of another entity
+            // perceived between its last hit and its death.
+            if death.time == time {
+                assert_eq!(index, lethal + 1, "seed {seed}, prey {prey}");
                 killed_by_a_hit += 1;
             } else {
                 assert!(death.time > time, "seed {seed}, prey {prey}");
@@ -464,6 +468,7 @@ fn the_world_runs_on_past_the_scheduler_entry_of_the_dead_creature() {
                 | ChangeKind::Arrival(_)
                 | ChangeKind::PartState { .. }
                 | ChangeKind::Bleeds(_)
+                | ChangeKind::Strikes(_)
                 | ChangeKind::Health(_) => None,
             })
             .collect();

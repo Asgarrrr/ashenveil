@@ -216,12 +216,24 @@ fn the_hunter_lives(seed: u64, creature: EntityId) -> bool {
         < 2
 }
 
+/// B12 to B17: whether the blow of the hunter of `passage` leaves every cost
+/// and every sense of the creature unchanged. The torso of a quadruped
+/// carries live and retain alone: a hit on its jaws, its head or a leg would
+/// move the turns this script reads at fixed times, and one on its eyes,
+/// which hold 1 point, would leave it sensing by contact alone (C14).
+fn the_creature_is_unchanged(seed: u64, hunter: EntityId) -> bool {
+    !strikes(seed, hunter, 0) || lands_on(seed, hunter, 0, BodyPlan::Quadruped) == Part::Torso
+}
+
 #[test]
 fn a_creature_that_a_character_strikes_regards_every_character_as_a_threat() {
     // The claim needs the hunter to act at 100, so the seeds are those where
-    // the creature's two strikes leave it alive: a predicate on the draws.
-    let (_, _, any_creature) = passage(0);
-    let seeds: [u64; 32] = seeds_where(|seed| the_hunter_lives(seed, any_creature));
+    // the creature's two strikes leave it alive, and where the blow of the
+    // hunter changes nothing of the creature: a predicate on the draws.
+    let (_, [any_hunter, _], any_creature) = passage(0);
+    let seeds: [u64; 32] = seeds_where(|seed| {
+        the_hunter_lives(seed, any_creature) && the_creature_is_unchanged(seed, any_hunter)
+    });
     for seed in seeds {
         let (mut world, [hunter, second], creature) = passage(seed);
         let watcher = world.awaited();

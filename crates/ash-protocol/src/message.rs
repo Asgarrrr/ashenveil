@@ -298,6 +298,10 @@ pub struct SensedHealth {
     /// B34: whether it bleeds, a sign and no number.
     pub bleeds: bool,
     pub condition: Condition,
+    /// B45, H9: whether it can strike. What each part carries comes with the
+    /// body, but no combine does, so the client cannot derive it: the
+    /// simulation derives it and the wire carries the sign (R18).
+    pub can_strike: bool,
 }
 
 /// What the character perceives of the body of an entity: its own in
@@ -358,6 +362,10 @@ pub enum ChangeKind {
     /// A hit left the entity bleeding, or the last of its wounds stopped
     /// (B20, B34, B36).
     Bleeds(bool),
+    /// A hit left the entity striking nothing, or a wait gave it back a
+    /// carrier of strike (B15, B45): the sign `SensedHealth::can_strike`
+    /// shows, sent when it changes.
+    Strikes(bool),
 }
 
 /// What an action did (A11), naming its target where it has one. Never the
@@ -798,6 +806,7 @@ impl Wire for SensedHealth {
         self.body.write(out);
         self.bleeds.write(out);
         self.condition.write(out);
+        self.can_strike.write(out);
     }
 
     fn read(input: &mut Reader<'_>) -> Result<Self, DecodeError> {
@@ -805,6 +814,7 @@ impl Wire for SensedHealth {
             body: PerceivedBody::read(input)?,
             bleeds: bool::read(input)?,
             condition: Condition::read(input)?,
+            can_strike: bool::read(input)?,
         })
     }
 }
@@ -905,6 +915,7 @@ impl Wire for PerceivedChange {
             ChangeKind::Health(_) => 5,
             ChangeKind::PartState { .. } => 6,
             ChangeKind::Bleeds(_) => 7,
+            ChangeKind::Strikes(_) => 8,
         };
         tag.write(out);
         self.time.write(out);
@@ -922,6 +933,7 @@ impl Wire for PerceivedChange {
                 state.write(out);
             }
             ChangeKind::Bleeds(bleeds) => bleeds.write(out),
+            ChangeKind::Strikes(strikes) => strikes.write(out),
         }
     }
 
@@ -957,6 +969,7 @@ impl Wire for PerceivedChange {
                 state: PartState::read(input)?,
             },
             7 => ChangeKind::Bleeds(bool::read(input)?),
+            8 => ChangeKind::Strikes(bool::read(input)?),
             _ => return Err(DecodeError),
         };
         Ok(Self { time, entity, kind })

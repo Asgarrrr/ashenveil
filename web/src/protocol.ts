@@ -104,6 +104,11 @@ export interface SensedHealth {
   /** B34: whether it bleeds, a sign and no number. */
   bleeds: boolean;
   condition: Condition;
+  /**
+   * B45, H9: whether it can strike. The simulation derives it: the parts
+   * name what they carry, never how they combine, so the page cannot.
+   */
+  can_strike: boolean;
 }
 
 /**
@@ -117,9 +122,11 @@ export type PerceivedHealth = OwnHealth | SensedHealth;
  * (R17): an entity acts, an entity dies and leaves the world (A8), a hit
  * leaves another entity in another condition (B35) or one of its parts in
  * another state (B9), a hit leaves another entity bleeding or the last of
- * its wounds stops (B20, B34), a hit leaves the character itself with this
- * body (B33), an attack leaves a creature in another disposition (A4), or a
- * stranger arrives on a tile after the death it follows (D10).
+ * its wounds stops (B20, B34), a hit or a wait leaves another entity
+ * striking nothing or striking again (B45), a hit leaves the character
+ * itself with this body (B33), an attack leaves a creature in another
+ * disposition (A4), or a stranger arrives on a tile after the death it
+ * follows (D10).
  */
 export type PerceivedChange = { time: number; entity: number } & (
   | { kind: "act"; outcome: Outcome }
@@ -127,6 +134,7 @@ export type PerceivedChange = { time: number; entity: number } & (
   | { kind: "condition"; condition: Condition }
   | { kind: "part_state"; part: Part; state: PartState }
   | { kind: "bleeds"; bleeds: boolean }
+  | { kind: "strikes"; strikes: boolean }
   | { kind: "health"; health: OwnHealth }
   | { kind: "disposition"; disposition: Disposition }
   | { kind: "arrival"; position: Position }

@@ -23,12 +23,13 @@ pub(crate) struct OwnState<'e> {
     belief: Option<Belief>,
     last_attack: Option<Time>,
     ignored: &'e [EntityId],
+    strikes: bool,
 }
 
 impl<'e> OwnState<'e> {
     /// The view of the entity with `parameters`, which holds `memories`,
-    /// `intention` and `belief`, made its last attack at `last_attack` and
-    /// ignores `ignored`.
+    /// `intention` and `belief`, made its last attack at `last_attack`,
+    /// ignores `ignored` and strikes something or nothing (`strikes`).
     pub(crate) fn new(
         parameters: &'e Parameters,
         memories: &'e [MemoryOfAHarm],
@@ -36,6 +37,7 @@ impl<'e> OwnState<'e> {
         belief: Option<Belief>,
         last_attack: Option<Time>,
         ignored: &'e [EntityId],
+        strikes: bool,
     ) -> Self {
         Self {
             parameters,
@@ -44,7 +46,15 @@ impl<'e> OwnState<'e> {
             belief,
             last_attack,
             ignored,
+            strikes,
         }
+    }
+
+    /// B15, B45: whether its body strikes anything. A body that strikes
+    /// nothing holds no attack, and a rule of its choice reads that here:
+    /// it is what the entity knows of itself (B33, ADR 0007, clause 1).
+    pub(crate) fn strikes(&self) -> bool {
+        self.strikes
     }
 
     /// C21: the drives of the entity, the highest-ranked first.

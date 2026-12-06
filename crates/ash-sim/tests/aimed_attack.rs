@@ -18,6 +18,10 @@ use ash_sim::regard::Regard;
 use ash_sim::species::Species;
 use ash_sim::world::{Setup, World};
 
+#[path = "world/aim.rs"]
+mod aim;
+#[path = "world/ambush.rs"]
+mod ambush;
 #[path = "perception/attacks.rs"]
 mod attacks;
 #[path = "world/duel.rs"]
@@ -28,29 +32,34 @@ mod location;
 mod outcomes;
 #[path = "perception/perceived.rs"]
 mod perceived;
+#[path = "perception/points.rs"]
+mod points;
 #[path = "draw/seed.rs"]
 mod seed;
 #[path = "draw/strike.rs"]
 mod strike;
 #[path = "world/tile.rs"]
 mod tile;
+#[path = "world/turns.rs"]
+mod turns;
 
+use aim::aim_east;
+use ambush::ambush;
 use attacks::attacks;
 use duel::{STRIKER_SPEED, attacker_of_a_duel, duel, own};
 use location::lands_on;
 use outcomes::outcomes_of;
+use points::points;
 use seed::{seed_where, seeds_where};
 use strike::strikes;
 use tile::at;
+use turns::{act_as, next_turn_of};
 
 /// Any seed: the claims of the tests that use it hold on every seed.
 const SEED: u64 = 7;
 
 /// The seeds a claim on an aimed blow reads, one blow per seed.
 const AIMED_SEEDS: usize = 8;
-
-/// Turns after which a test that waits for the turn of one entity fails.
-const MOST_TURNS: usize = 400;
 
 /// The part the tests of one blow name. Its weight is the smallest of the
 /// quadruped plan, so a draw rarely lands on it (B25).
@@ -79,46 +88,6 @@ const BIPED_AIMS: [(Part, u64); 7] = [
     (Part::RightLeg, 250),
     (Part::LeftLeg, 250),
 ];
-
-/// B26: the aimed attack at `part` of the entity east of the actor.
-fn aim_east(part: Part) -> Action {
-    Action::Attack {
-        direction: Direction::East,
-        aim: Some(part),
-    }
-}
-
-/// H8: every entity waits until the turn of `actor`; the time that turn
-/// opens at. The bound fails by assertion instead of hanging when a death
-/// leaves no turn of `actor` to come (B22, D1).
-#[track_caller]
-fn next_turn_of(world: &mut World, actor: EntityId) -> u64 {
-    for _ in 0..MOST_TURNS {
-        if world.awaited() == actor {
-            return world.clock().units();
-        }
-        assert_eq!(world.submit(Action::Wait), Ok(()));
-    }
-    panic!("{MOST_TURNS} turns bring no turn of {actor:?}")
-}
-
-/// `actor` takes `action` at its next turn, every other entity waiting until
-/// then. The time it acted at.
-#[track_caller]
-fn act_as(world: &mut World, actor: EntityId, action: Action) -> u64 {
-    let time = next_turn_of(world, actor);
-    assert_eq!(world.submit(action), Ok(()), "{action:?}");
-    time
-}
-
-/// B2: the current points of `part` of `entity`, which reads its own numbers
-/// (B33).
-fn points(world: &World, entity: EntityId, part: Part) -> u32 {
-    match own(world, entity).body.part(part) {
-        Some(points) => points.current,
-        None => panic!("the plan of {entity:?} holds no {part:?}"),
-    }
-}
 
 /// R7: the times at which the acts of `entity` were perceived, in order.
 fn acted_at(world: &World, entity: EntityId) -> Vec<u64> {
@@ -153,30 +122,6 @@ fn watched_crossroads() -> (World, EntityId, EntityId) {
         Controller::Player,
     );
     (setup.start(), actor, character)
-}
-
-/// A character on (12, 6), a being hostile by nature east of it on (13, 6)
-/// under the simulation (C1), and a striker two moves from the creature, on
-/// (11, 6), under a player's controller. The character the world starts with
-/// watches from (1, 1), far from the creature, and waits. The character of
-/// (12, 6) is the nearest to the creature, so the creature targets it at its
-/// first turn and holds an intention toward it: the character perceives it
-/// hostile from then on (C5, C25, C27). Both characters act ten times faster
-/// than the creature (C34), so each takes several turns between two of its
-/// turns. The character, the creature and the striker.
-fn ambush(seed: u64) -> (World, EntityId, EntityId, EntityId) {
-    let mut setup = Setup::new(seed, Speed::new(STRIKER_SPEED));
-    let fast = Species::Character
-        .parameters()
-        .with_speed(Speed::new(STRIKER_SPEED));
-    let character = setup.create_entity(fast, at(12, 6), Controller::Player);
-    let hostile = setup.create_entity(
-        Species::BeingHostileByNature.parameters(),
-        at(13, 6),
-        Controller::Simulation,
-    );
-    let striker = setup.create_entity(fast, at(11, 6), Controller::Player);
-    (setup.start(), character, hostile, striker)
 }
 
 /// R14, C30, B27, B30, B32: the declared order of the offers of one turn,
@@ -396,13 +341,12 @@ fn a_character_with_its_eyes_out_of_use_holds_no_aimed_offer_and_attacks_by_movi
     );
 }
 
-/// B15, B31: a character whose value of strike is nothing holds no offer of
-/// an aimed attack either, and the rules refuse the one it submits anyway.
+/// B15, B31, B45: a character whose value of strike is nothing holds no offer
+/// of an aimed attack either, and the rules refuse the one it submits anyway.
 /// Both arms of a biped carry strike, a share each, so a body with both out
-/// of use strikes nothing. It is still offered the plain attack: what a wound
-/// costs an attack is the slice after this one.
+/// of use strikes nothing, and nothing it strikes with holds no attack at all.
 #[test]
-fn a_character_with_no_value_of_strike_holds_no_aimed_offer() {
+fn a_character_with_no_value_of_strike_holds_no_attack_offer() {
     let striker = attacker_of_a_duel();
     let seed = seed_where(|seed| (0..4).all(|index| strikes(seed, striker, index)));
     let (mut world, attacker, target) =
@@ -425,13 +369,7 @@ fn a_character_with_no_value_of_strike_holds_no_aimed_offer() {
     assert!(
         offers
             .iter()
-            .any(|offer| offer.action == Action::attack(Direction::West)),
-        "{offers:?}"
-    );
-    assert!(
-        offers
-            .iter()
-            .all(|offer| !matches!(offer.action, Action::Attack { aim: Some(_), .. })),
+            .all(|offer| !matches!(offer.action, Action::Attack { .. })),
         "{offers:?}"
     );
     // B15, ADR 0006, clause 6: the attacker west is a biped whose plan holds

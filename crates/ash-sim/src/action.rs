@@ -8,8 +8,9 @@ use ash_core::tile::Direction;
 use ash_core::time::{ActionCost, CostFraction};
 
 use crate::belief;
+use crate::body::Body;
 use crate::body::function::{self, Function};
-use crate::body::plan::Part;
+use crate::body::plan::{BodyPlan, Part};
 use crate::combat;
 use crate::controller::Choice;
 use crate::effect::Effect;
@@ -48,17 +49,21 @@ impl Action {
         }
     }
 
-    /// R6, B12, B27: the base cost (R5, A5, C29) plus `extra`, divided by the
-    /// entity's speed and rounded up once (reading 4). `extra` is the extra
-    /// base cost an aim adds, and nothing for every other action: it reads
-    /// the weight of the named part in the plan of the target, which `self`
-    /// does not carry, so `becomes` is the one rule that computes it. No
-    /// factor of the body reaches a cost yet. Every part of a plan weighs at
-    /// least 1, so an aim adds 150 at the least and every other action adds
-    /// nothing. Both halves of that are invariants, not costs: an extra on an
-    /// action that names no part, and an aim with no extra, which would
-    /// charge a named blow the price of a drawn one.
-    pub fn cost(self, speed: Speed, extra: ActionCost) -> ActionCost {
+    /// R6, B12, B27: the base cost (R5, A5, C29) plus `extra`, times every
+    /// factor the body `body` of `plan` applies, divided by the entity's
+    /// speed and rounded up once (reading 4). `extra` is the extra base cost
+    /// an aim adds, and nothing for every other action: it reads the weight
+    /// of the named part in the plan of the target, which `self` does not
+    /// carry, so `becomes` is the one rule that computes it. Every part of a
+    /// plan weighs at least 1, so an aim adds 150 at the least and every
+    /// other action adds nothing. Both halves of that are invariants, not
+    /// costs: an extra on an action that names no part, and an aim with no
+    /// extra, which would charge a named blow the price of a drawn one.
+    ///
+    /// The factors: think, which every action pays (B17), then walk for a
+    /// move (B14) and strike for an attack (B15). The aim is an addend, so a
+    /// hurt arm raises it too (B27, Open readings).
+    pub fn cost(self, plan: BodyPlan, body: Body, speed: Speed, extra: ActionCost) -> ActionCost {
         if (extra.units() != 0) != matches!(self, Self::Attack { aim: Some(_), .. }) {
             ash_core::invariant!("{self:?} and {extra:?} price each other wrong");
         }
@@ -69,7 +74,14 @@ impl Action {
         let Some(base) = base.checked_add(extra.units()) else {
             ash_core::invariant!("the base cost of {self:?} and {extra:?} overflow")
         };
-        CostFraction::of(ActionCost::new(base)).rounded_up(speed)
+        let fraction =
+            function::think(plan, body).applied_to(CostFraction::of(ActionCost::new(base)));
+        let fraction = match self {
+            Self::Move(_) => function::walk(plan, body).applied_to(fraction),
+            Self::Attack { .. } => function::strike(plan, body).applied_to(fraction),
+            Self::Wait | Self::Warn(_) => fraction,
+        };
+        fraction.rounded_up(speed)
     }
 }
 
@@ -100,9 +112,11 @@ pub(crate) fn allowed(
         Action::Wait => true,
         Action::Move(direction) => perception.map().allows_move(from, direction),
         // A3: an attack strikes an adjacent tile only, so never across a
-        // wall corner (#37).
+        // wall corner (#37). B15, B45: the rules offer no attack at all to an
+        // entity that strikes nothing.
         Action::Attack { direction, aim } => {
-            perception.map().allows_move(from, direction)
+            strikes(store, actor)
+                && perception.map().allows_move(from, direction)
                 && match (perception.occupant(from.step(direction)), aim) {
                     (None, _) => false,
                     (Some(_), None) => true,
@@ -171,9 +185,13 @@ fn aimed_attacks(store: &Store, perception: &Perception<'_>, actor: EntityId) ->
 /// body, which no choice writes (ADR 0007, clause 4).
 fn aims(store: &Store, actor: EntityId) -> bool {
     let (plan, body) = (store.body_plan(actor), store.body(actor));
-    [Function::See, Function::Strike]
-        .into_iter()
-        .all(|wanted| !function::value(plan, body, wanted).is_nothing())
+    strikes(store, actor) && !function::value(plan, body, Function::See).is_nothing()
+}
+
+/// B15, B45: whether `actor` can strike: the value of strike of its own
+/// body, which no choice writes (ADR 0007, clause 4).
+fn strikes(store: &Store, actor: EntityId) -> bool {
+    function::strikes(store.body_plan(actor), store.body(actor))
 }
 
 /// R9, A1, A5: the action that `submitted`, which the rules allow `actor`,
@@ -194,7 +212,13 @@ pub(crate) fn becomes(
         other => other,
     };
     let extra = extra_base_cost(perception, actor, action);
-    (action, action.cost(store.speed(actor), extra))
+    let cost = action.cost(
+        store.body_plan(actor),
+        store.body(actor),
+        store.speed(actor),
+        extra,
+    );
+    (action, cost)
 }
 
 /// B27: the extra base cost the aim of `action` adds, by the weight of the

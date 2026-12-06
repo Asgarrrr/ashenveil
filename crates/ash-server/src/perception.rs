@@ -139,6 +139,7 @@ fn change_to_wire(change: SimChange) -> PerceivedChange {
                 state: part_state_to_wire(state),
             },
             SimKind::Bleeds(bleeds) => ChangeKind::Bleeds(bleeds),
+            SimKind::Strikes(strikes) => ChangeKind::Strikes(strikes),
         },
     }
 }
@@ -183,9 +184,11 @@ fn own_to_wire(own: SimOwnHealth) -> OwnHealth {
     }
 }
 
-/// B34, B35: the signs another body shows, part by part of its plan.
+/// B34, B35, B45: the signs another body shows, part by part of its plan,
+/// and whether it can strike.
 fn sensed_to_wire(sensed: SimSensedHealth) -> SensedHealth {
     SensedHealth {
+        can_strike: sensed.can_strike,
         body: PerceivedBody::of_plan(plan_to_wire(sensed.body.plan()), |part| {
             match sensed.body.part(part_from_wire(part)) {
                 Some(signs) => PartSigns {

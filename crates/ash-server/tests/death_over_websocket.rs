@@ -127,6 +127,7 @@ fn change_names(change: &PerceivedChange, entity: EntityId) -> bool {
             | ChangeKind::Arrival(_)
             | ChangeKind::Health(_)
             | ChangeKind::Bleeds(_)
+            | ChangeKind::Strikes(_)
             | ChangeKind::PartState { .. } => false,
             ChangeKind::Act(
                 Outcome::Bumped(target)

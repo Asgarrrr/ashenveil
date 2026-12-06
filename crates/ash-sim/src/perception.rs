@@ -9,7 +9,7 @@ use ash_core::time::Time;
 use crate::action::Offer;
 use crate::body::bleeding::Drain;
 use crate::body::blood::Blood;
-use crate::body::function::Carried;
+use crate::body::function::{self, Carried};
 use crate::body::plan::{BodyPlan, PARTS, Part};
 use crate::body::{self, Body, PartState};
 use crate::combat::{self, Condition};
@@ -50,6 +50,11 @@ pub enum ChangeKind {
     /// (B20, B34, B36). Only another character perceives it: the character it
     /// belongs to reads its bleeding in numbers instead (B33).
     Bleeds(bool),
+    /// A hit left the entity striking nothing, or a wait gave it back a
+    /// carrier of strike (B15, B45): the sign `SensedHealth::can_strike`
+    /// shows, sent when it changes so no reader keeps a stale one. Only
+    /// another character perceives it, like the bleeding (B34).
+    Strikes(bool),
     /// A hit or a wait left the character with this body (B33, H6): the
     /// change after it, at the same time, before any change of a part state
     /// or of the condition (B36). Only that character perceives it (R18).
@@ -101,14 +106,16 @@ pub enum Disposition {
 /// Whether `character` perceives `change`, a change of its lifetime (D5,
 /// D11). Under whole-map perception (R16), it perceives every kind but
 /// four: the body numbers of another entity (R18, B33), its own condition,
-/// its own part states and its own bleeding, which its numbers already give
-/// (B34), and a disposition toward another character (C5).
+/// its own part states, its own bleeding and whether it strikes, which its
+/// numbers already give (B34), and a disposition toward another character
+/// (C5).
 pub(crate) fn perceives(character: EntityId, change: &PerceivedChange) -> bool {
     match change.kind {
         ChangeKind::Health(_) => change.entity == character,
-        ChangeKind::Condition(_) | ChangeKind::PartState { .. } | ChangeKind::Bleeds(_) => {
-            change.entity != character
-        }
+        ChangeKind::Condition(_)
+        | ChangeKind::PartState { .. }
+        | ChangeKind::Bleeds(_)
+        | ChangeKind::Strikes(_) => change.entity != character,
         ChangeKind::Disposition { toward, .. } => toward == character,
         ChangeKind::Act(_) | ChangeKind::Death | ChangeKind::Arrival(_) => true,
     }
@@ -305,6 +312,11 @@ pub struct SensedHealth {
     /// B34: whether it bleeds, a sign and no number.
     pub bleeds: bool,
     pub condition: Condition,
+    /// B45, H9, Open readings: whether it can strike. B34 gives what each
+    /// part carries but no combine, so a reader cannot derive it from the
+    /// states of the parts: the rule stays here, where it exists once. It is
+    /// a sign and no number (R18).
+    pub can_strike: bool,
 }
 
 /// B33: the points of one part of a character's own body, and its maximum.
@@ -381,10 +393,11 @@ pub(crate) fn own_health(plan: BodyPlan, body: Body, drain: Drain) -> OwnHealth 
     }
 }
 
-/// B34, B35: the signs `body` shows to every other character under `plan`,
-/// bleeding or not.
+/// B34, B35, B45: the signs `body` shows to every other character under
+/// `plan`, bleeding or not.
 pub(crate) fn sensed_health(plan: BodyPlan, body: Body, bleeds: bool) -> SensedHealth {
     SensedHealth {
+        can_strike: function::strikes(plan, body),
         body: PerceivedBody::of_plan(plan, |part| PartSigns {
             state: body.state(plan, part),
             carries: match plan.planned(part) {

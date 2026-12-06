@@ -75,15 +75,21 @@ export function next(world: PerceivedWorld, rest: Rest): "wait" | Stop | undefin
 }
 
 /**
- * A3, H9: an offered attack points at a tile where the model shows a
- * hostile creature. The offers hold every attack the rules allow, on
- * adjacent tiles only, never across a wall corner (#37). So the page
- * applies no rule of adjacency.
+ * A3, H9, B45: an offered attack or move points at a tile where the model
+ * shows a hostile creature that can strike. The offers hold every attack the
+ * rules allow, and every move the map allows, occupied or not, on adjacent
+ * tiles only, never across a wall corner (#37). So the page applies no rule
+ * of adjacency. The moves count as well, since a character that strikes
+ * nothing is offered no attack (B15). A hostile creature that cannot strike
+ * cannot attack, so it closes no rest: the simulation derives that sign, as
+ * the page cannot (B34, Open readings).
  */
 function withinReach(world: PerceivedWorld, { position: { x, y, z } }: PerceivedEntity): boolean {
-  const hostile = [...world.entities.values()].filter(({ disposition }) => disposition === "hostile");
+  const hostile = [...world.entities.values()].filter(
+    ({ disposition, health }) => disposition === "hostile" && health.kind === "sensed" && health.can_strike,
+  );
   return world.offers.some(({ action }) => {
-    if (action.kind !== "attack") {
+    if (action.kind !== "attack" && action.kind !== "move") {
       return false;
     }
     const [east, south] = STEPS[action.direction];

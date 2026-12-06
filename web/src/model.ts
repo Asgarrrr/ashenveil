@@ -150,6 +150,7 @@ export class PerceivedWorld {
         parts: [],
         bleeds: false,
         condition: "unhurt",
+        can_strike: true,
       };
       this.entities.set(entity, { entity, position, disposition: null, health });
       return;
@@ -192,6 +193,16 @@ export class PerceivedWorld {
       // shows signs.
       if (perceived !== undefined && perceived.health.kind === "sensed") {
         const health = { ...perceived.health, bleeds: change.bleeds };
+        this.entities.set(entity, { ...perceived, health });
+      }
+      return;
+    }
+    if (change.kind === "strikes") {
+      // B45, H9: a hit left the entity striking nothing, or a wait gave it
+      // back a carrier of strike. The simulation derives the sign: the page
+      // reads it here, never from the states of the parts.
+      if (perceived !== undefined && perceived.health.kind === "sensed") {
+        const health = { ...perceived.health, can_strike: change.strikes };
         this.entities.set(entity, { ...perceived, health });
       }
       return;

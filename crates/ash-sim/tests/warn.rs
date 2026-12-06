@@ -86,6 +86,44 @@ fn kills_with_torso_hits(seed: u64, killer: EntityId) -> bool {
     })
 }
 
+/// The strikes of the creature of `provoked` that its target takes before it
+/// steps out of reach: one at zero and one at 50.
+const BLOWS: u64 = 2;
+
+/// B12 to B17: whether the blow of `character` leaves every cost and every
+/// sense of the quadruped creature it strikes unchanged. The torso of a
+/// quadruped carries live and retain alone: a hit on its head or its jaws
+/// would price its warns and its strikes anew, one on a leg its moves, and
+/// one on its eyes, which hold 1 point, would leave it sensing by contact
+/// alone (C14).
+fn the_creature_is_unchanged(seed: u64, character: EntityId) -> bool {
+    !strikes(seed, character, 0) || lands_on(seed, character, 0, BodyPlan::Quadruped) == Part::Torso
+}
+
+/// B12 to B17: whether the first `BLOWS` strikes of `creature` leave every
+/// cost and every sense of the biped character they strike unchanged. The
+/// head of a biped carries think, which prices every one of its actions, its
+/// legs carry walk, which prices its moves, and its eyes hold 2 points, which
+/// one hit takes whole. Its torso and its arms price nothing a scripted
+/// character does here: it moves and waits, and never strikes twice.
+///
+/// Only a hit draws a location, so the hits that come before a blow give the
+/// index of its own draw (`draw/location.rs`).
+fn the_character_is_unchanged(seed: u64, creature: EntityId) -> bool {
+    let mut hits = 0;
+    for index in 0..BLOWS {
+        if !strikes(seed, creature, index) {
+            continue;
+        }
+        let part = lands_on(seed, creature, hits, BodyPlan::Biped);
+        hits += 1;
+        if !matches!(part, Part::Torso | Part::RightArm | Part::LeftArm) {
+            return false;
+        }
+    }
+    true
+}
+
 /// The awaited character takes the action `act` gives it, until `done`.
 /// A run that `done` does not end within `COMMANDS` fails the test.
 fn play(
@@ -208,6 +246,19 @@ fn provoked_at(
     (world, character, creature)
 }
 
+/// The first `N` seeds that serve a script of `provoked` or `provoked_at`:
+/// the blows the character and the creature trade leave the cost of every
+/// action of both as it was, so each acts at the fixed times the script reads
+/// (R6). The ids are the same whatever the seed and whatever the tiles
+/// (`draw/seed.rs`).
+#[track_caller]
+fn scripted_seeds<const N: usize>() -> [u64; N] {
+    let (_, character, creature) = provoked(0);
+    seeds_where(|seed| {
+        the_creature_is_unchanged(seed, character) && the_character_is_unchanged(seed, creature)
+    })
+}
+
 /// `changes` without the state of the part a hit named and without the sign
 /// of a body that starts or stops bleeding. `ANY_SEEDS` leaves the location of
 /// a hit open (B25), and a single hit leaves every part of a quadruped hurt or
@@ -255,7 +306,7 @@ fn a_provoked_neutral_creature_warns_a_character_3_moves_away_at_each_of_its_tur
  {
     // The character steps back west at 100 and 200, to 3 moves, then waits
     // to 600. At speed 2 a warn costs 25: the creature warns at each 25.
-    for seed in ANY_SEEDS {
+    for seed in scripted_seeds::<16>() {
         let (mut world, character, creature) = provoked(seed);
         let script = [(100, Direction::West), (200, Direction::West)];
         play(&mut world, scripted(character, &script), |world| {
@@ -282,7 +333,7 @@ fn adjacent_it_strikes_and_when_the_character_steps_back_one_tile_it_warns_and_d
     // C26: its critical distance is 1 / 1, so it holds its place. C32: at
     // its turn at 100 the character stands 2 moves away: the intention to
     // attack ends, and the creature chooses again by the enter values.
-    for seed in ANY_SEEDS {
+    for seed in scripted_seeds::<16>() {
         let (mut world, character, creature) = provoked(seed);
         let script = [(100, Direction::West)];
         play(&mut world, scripted(character, &script), |world| {
@@ -322,7 +373,7 @@ fn a_warned_character_that_steps_next_to_it_is_struck_with_the_change_to_hostile
     // C25: the target of the warn enters the critical zone at 200. The
     // intention to warn ends and an intention to attack begins: one change
     // of disposition, right before the strike.
-    for seed in ANY_SEEDS {
+    for seed in scripted_seeds::<16>() {
         let (mut world, character, creature) = provoked(seed);
         let script = [(100, Direction::West), (200, Direction::East)];
         play(&mut world, scripted(character, &script), |world| {
@@ -520,7 +571,7 @@ fn a_character_across_a_wall_corner_is_two_moves_away_so_it_is_warned_not_struck
     // them, so they are 2 moves apart and no attack joins them. The line of
     // sight passes the corner between a wall and a floor tile: the creature
     // sees the character (C14).
-    for seed in ANY_SEEDS {
+    for seed in scripted_seeds::<16>() {
         let (mut world, character, creature) =
             provoked_at(seed, at(6, 1), at(6, 2), Direction::South);
         let script = [(100, Direction::West)];
@@ -551,7 +602,7 @@ fn a_creature_in_the_band_that_does_not_sense_its_target_waits_until_its_patienc
     // cuts the line. The creature last sensed it at 175. It waits, and
     // stays warning, until its belief is older than its patience of 200:
     // at 400 its intention ends, and it roams.
-    for seed in ANY_SEEDS {
+    for seed in scripted_seeds::<16>() {
         let (mut world, character, creature) =
             provoked_at(seed, at(6, 1), at(6, 2), Direction::South);
         let script = [(100, Direction::West), (200, Direction::West)];
@@ -760,16 +811,13 @@ fn a_creature_that_attacks_holds_the_offer_of_a_warn_at_its_target_last_among_it
     // attacks at the parts of the character, then the warn, which costs 25 at
     // speed 2.
     //
-    // B31, B15: the strike of the character wounds one part of the creature,
-    // which the seed draws (B25). The eyes of a quadruped hold one point, so
-    // a hit there takes its sight and its aimed attacks with it; every other
-    // part leaves it whole enough to see and to strike. The seeds are the
-    // ones whose strike misses or lands elsewhere.
+    // B31, B15, B14: the strike of the character wounds one part of the
+    // creature, which the seed draws (B25). Every cost of this list is the
+    // cost of a whole body, so the seeds are the ones whose strike misses or
+    // lands on the torso.
     let striker = EntityId::new(1);
-    let seeing: [u64; 16] = seeds_where(|seed| {
-        !strikes(seed, striker, 0) || lands_on(seed, striker, 0, BodyPlan::Quadruped) != Part::Eyes
-    });
-    for seed in seeing {
+    let unhurt: [u64; 16] = seeds_where(|seed| the_creature_is_unchanged(seed, striker));
+    for seed in unhurt {
         let (mut world, character, creature) = provoked(seed);
         play(
             &mut world,

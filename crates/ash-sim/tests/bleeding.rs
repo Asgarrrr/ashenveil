@@ -368,10 +368,13 @@ fn bleeds_to_death() -> u64 {
     let striker = attacker_of_a_duel();
     // B13: the head and the torso carry live, so the two blows after the
     // torso must land elsewhere, or the creature would die of a carrier.
+    // B14, B17: the eyes and the jaws carry neither walk nor think, so a
+    // wound on them leaves every move of the creature at its base cost, and
+    // its turns keep falling at every time unit of its speed.
     let elsewhere = |seed, hit| {
-        !matches!(
+        matches!(
             lands_on(seed, striker, hit, BodyPlan::Quadruped),
-            Part::Torso | Part::Head
+            Part::Eyes | Part::Jaws
         )
     };
     seed_where(|seed| {

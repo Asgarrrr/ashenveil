@@ -647,13 +647,29 @@ fn crowd_to_the_death(seed: u64) -> Option<(Crowd, Before)> {
         &mut crowd.world,
         |world| {
             let awaited = world.awaited();
-            if (awaited == victim && !struck(world, victim, striker))
+            let strike = if (awaited == victim && !struck(world, victim, striker))
                 || (awaited == west_of_first && living(world, first))
             {
-                Action::attack(Direction::East)
+                Some(Direction::East)
             } else if awaited == north_of_second && !struck(world, north_of_second, second) {
-                Action::attack(Direction::South)
+                Some(Direction::South)
             } else if awaited == striker && ready(world) {
+                Some(Direction::West)
+            } else {
+                None
+            };
+            // B15, B45: a character whose arms the creatures took out of use
+            // holds no attack. It waits instead, and its run reaches no
+            // scenario: the search moves on to the next seed.
+            let Some(direction) = strike.filter(|&direction| {
+                world
+                    .offers()
+                    .iter()
+                    .any(|offer| offer.action == Action::attack(direction))
+            }) else {
+                return Action::Wait;
+            };
+            if awaited == striker {
                 // Every character, as it perceives the world before this
                 // strike, which may be the lethal one.
                 seen = world.perceived_changes().len();
@@ -664,10 +680,8 @@ fn crowd_to_the_death(seed: u64) -> Option<(Crowd, Before)> {
                     .filter(|perceived| perceived.disposition.is_none())
                     .map(|perceived| (perceived.entity, world.snapshot(perceived.entity)))
                     .collect();
-                Action::attack(Direction::West)
-            } else {
-                Action::Wait
             }
+            Action::attack(direction)
         },
         // A run where the first creature kills the character that strikes
         // it never makes the striker ready: it ends there.
@@ -681,7 +695,18 @@ fn crowd_to_the_death(seed: u64) -> Option<(Crowd, Before)> {
         crowd.world.perceived_changes().get(seen + 1),
         Some(change) if change.entity == victim && change.kind == ChangeKind::Death
     );
-    let died = died && !living(&crowd.world, victim) && by_a_hit;
+    // D12: the claims below read the world as the death left it, so the run
+    // serves only when the clock stops at the death and no change comes at a
+    // later time. The wounds of the crowd move what its actions cost (B12),
+    // and with them the turn the lethal blow ends on.
+    let changes = crowd.world.perceived_changes();
+    let at_the_death = changes[seen..].first().is_some_and(|lethal| {
+        crowd.world.clock() == lethal.time
+            && changes[seen..]
+                .iter()
+                .all(|change| change.time == lethal.time)
+    });
+    let died = died && !living(&crowd.world, victim) && by_a_hit && at_the_death;
     died.then_some((crowd, (before, seen)))
 }
 

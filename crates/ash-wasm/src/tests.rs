@@ -113,6 +113,25 @@ fn the_web_client_steps_each_direction_by_the_same_offset() {
     assert_eq!(steps, expected);
 }
 
+/// B45, H9: the web reads whether each entity of a snapshot can strike, the
+/// sign a rest needs beside a hostile creature. It cannot derive it: B34
+/// gives it what each part carries and no combine.
+#[test]
+fn the_snapshot_json_names_whether_each_entity_can_strike() {
+    let json = sensed_snapshot_json(
+        [true, false]
+            .into_iter()
+            .map(|can_strike| (Condition::Unhurt, can_strike)),
+    );
+
+    let named: Vec<&str> = json
+        .split(r#""can_strike":"#)
+        .skip(1)
+        .filter_map(|rest| rest.split('}').next())
+        .collect();
+    assert_eq!(named, ["true", "false"]);
+}
+
 /// B35: the web shows the condition a snapshot names for each entity.
 #[test]
 fn the_snapshot_json_names_each_condition() {
@@ -122,6 +141,20 @@ fn the_snapshot_json_names_each_condition() {
         ("badly_wounded", Condition::BadlyWounded),
         ("dying", Condition::Dying),
     ];
+    let json = sensed_snapshot_json(names.iter().map(|&(_, condition)| (condition, true)));
+
+    let named: Vec<&str> = json
+        .split(r#""condition":""#)
+        .skip(1)
+        .filter_map(|rest| rest.split('"').next())
+        .collect();
+    assert_eq!(named, names.map(|(name, _)| name));
+}
+
+/// The JSON of a snapshot whose entities each show the signs of a whole
+/// quadruped body, with the condition and the strike of `signs` (B34, B35,
+/// B45).
+fn sensed_snapshot_json(signs: impl Iterator<Item = (Condition, bool)>) -> String {
     // This crate cannot name a `Time`, so the snapshot starts from its
     // bytes: tag 0 and the time, a width of 1, one tile, a floor, no
     // entity and no corpse.
@@ -132,9 +165,8 @@ fn the_snapshot_json_names_each_condition() {
         panic!("the empty snapshot does not decode");
     };
     let snapshot = Snapshot {
-        entities: names
-            .iter()
-            .map(|&(_, condition)| PerceivedEntity {
+        entities: signs
+            .map(|(condition, can_strike)| PerceivedEntity {
                 entity: EntityId::new(7),
                 position: TilePosition { x: 0, y: 0, z: 0 },
                 disposition: None,
@@ -145,21 +177,15 @@ fn the_snapshot_json_names_each_condition() {
                     }),
                     bleeds: false,
                     condition,
+                    can_strike,
                 }),
             })
             .collect(),
         ..empty
     };
 
-    let json = decode_server_message(&ServerMessage::Snapshot(snapshot).encode())
-        .expect("the snapshot decodes");
-
-    let named: Vec<&str> = json
-        .split(r#""condition":""#)
-        .skip(1)
-        .filter_map(|rest| rest.split('"').next())
-        .collect();
-    assert_eq!(named, names.map(|(name, _)| name));
+    decode_server_message(&ServerMessage::Snapshot(snapshot).encode())
+        .expect("the snapshot decodes")
 }
 
 /// The JSON of the server message these fields hold, each field already
@@ -232,7 +258,7 @@ fn each_perceived_change_crosses_as_its_json() {
     // Tag 2 is a perceived change; its next tag is the kind of change.
     let own_body = own_body_bytes();
     let health = format!(r#"{{"kind":"health","time":25,"entity":2,"health":{OWN_BODY_JSON}}}"#);
-    let changes: [(&[&[u8]], &str); 17] = [
+    let changes: [(&[&[u8]], &str); 19] = [
         (
             &[&[2, 0], &time, &entity, &[0, 4]],
             r#"{"kind":"act","time":25,"entity":2,"outcome":{"kind":"stepped","direction":"south"}}"#,
@@ -297,6 +323,14 @@ fn each_perceived_change_crosses_as_its_json() {
         (
             &[&[2, 7], &time, &entity, &[0]],
             r#"{"kind":"bleeds","time":25,"entity":2,"bleeds":false}"#,
+        ),
+        (
+            &[&[2, 8], &time, &entity, &[1]],
+            r#"{"kind":"strikes","time":25,"entity":2,"strikes":true}"#,
+        ),
+        (
+            &[&[2, 8], &time, &entity, &[0]],
+            r#"{"kind":"strikes","time":25,"entity":2,"strikes":false}"#,
         ),
     ];
     for (fields, change) in changes {

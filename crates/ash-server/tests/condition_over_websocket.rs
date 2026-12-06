@@ -199,12 +199,13 @@ fn given_numbers(message: &ServerMessage) -> Vec<EntityId> {
                             bleeding: _,
                             still_to_drain: _,
                         }) => Some(entity),
-                        // B34: of another body, signs alone: the state of
-                        // each part, what it carries, whether it bleeds, and
-                        // a condition.
+                        // B34, B45: of another body, signs alone: the state of
+                        // each part, what it carries, whether it bleeds,
+                        // whether it can strike, and a condition.
                         PerceivedHealth::Sensed(SensedHealth {
                             body: _,
                             bleeds: true | false,
+                            can_strike: true | false,
                             condition:
                                 Condition::Unhurt
                                 | Condition::Wounded
@@ -273,6 +274,8 @@ fn given_numbers(message: &ServerMessage) -> Vec<EntityId> {
                 }
                 // B34: whether a body bleeds is a sign, never a number.
                 | ChangeKind::Bleeds(true | false)
+                // B45: whether a body strikes is a sign, never a number.
+                | ChangeKind::Strikes(true | false)
                 | ChangeKind::Disposition(
                     Disposition::Hostile | Disposition::Neutral | Disposition::Warning,
                 )

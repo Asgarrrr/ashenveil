@@ -6,6 +6,7 @@
 use ash_core::entity::EntityId;
 use ash_core::tile::{Direction, Terrain, TilePosition};
 
+use crate::body::function::Value;
 use crate::effect::Effect;
 use crate::map::Map;
 use crate::world::Store;
@@ -19,6 +20,26 @@ pub(crate) enum Sight {
     /// C14: the entities at this many tiles or fewer, a diagonal step as
     /// one, on a straight line that crosses no wall.
     Reach(u32),
+}
+
+impl Sight {
+    /// B16, B37: this sight multiplied by `see`, the value of see of the
+    /// body, rounded down. A character perceives the whole map, which no
+    /// value changes. With no see the reach is nothing: the entity senses by
+    /// contact only, which `senses_across` gives on an adjacent tile (C14).
+    pub(crate) fn multiplied_by(self, see: Value) -> Self {
+        let Self::Reach(reach) = self else {
+            return self;
+        };
+        let scaled = u64::from(reach)
+            .checked_mul(u64::from(see.numerator()))
+            .and_then(|reaching| reaching.checked_div(u64::from(see.denominator())))
+            .and_then(|reaching| u32::try_from(reaching).ok());
+        match scaled {
+            Some(reach) => Self::Reach(reach),
+            None => ash_core::invariant!("a reach of {reach} times {see:?} reaches no tile"),
+        }
+    }
 }
 
 /// C14: what a contact tells of the entity that made it.
@@ -120,7 +141,7 @@ pub(crate) fn senses_across(map: &Map, sight: Sight, from: TilePosition, to: Til
 }
 
 /// Adjacent (`CONTEXT.md`): one move joins `from` to `to` (R11, #37).
-fn is_adjacent(map: &Map, from: TilePosition, to: TilePosition) -> bool {
+pub(crate) fn is_adjacent(map: &Map, from: TilePosition, to: TilePosition) -> bool {
     Direction::ALL
         .into_iter()
         .any(|direction| from.step(direction) == to && map.allows_move(from, direction))
