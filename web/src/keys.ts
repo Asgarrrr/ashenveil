@@ -1,10 +1,12 @@
 // The keys of the commands: the eight moves, wait (R4), the attack key
 // followed by a direction (A3), the aim key followed by a direction and the
-// digit of a part (B26), and the order of a rest (H8). Keys are matched by
-// physical position (`KeyboardEvent.code`), so the letter block keeps its
-// compass shape on AZERTY as on QWERTY.
+// digit of a part (B26), the order of a rest (H8), and the walk of the
+// selection (spec 0009, D4). Keys are matched by physical position
+// (`KeyboardEvent.code`), so the letter block keeps its compass shape on
+// AZERTY as on QWERTY.
 
 import type { Action, Direction } from "./protocol.js";
+import type { Cycle } from "./selection.js";
 
 const move = (direction: Direction): Action => ({ kind: "move", direction });
 const wait: Action = { kind: "wait" };
@@ -35,6 +37,9 @@ export interface Aimed {
 
 /** The key that orders a rest (H8). A rest is no action: `press` names it. */
 export const REST = "KeyR";
+
+/** D4: the key that walks the selection, back with Shift. Not an action: `press` names it. */
+export const CYCLE = "Tab";
 
 /** Row by row from the north-west: letter block, numpad, command. */
 const COMPASS: [string, string, Action][] = [
@@ -74,18 +79,18 @@ export class Keyboard {
 
   /**
    * The command the press `key` completes, the aimed attack it orders, or
-   * the order of a rest, if any. After the attack key, a direction key
-   * attacks toward its direction; after the aim key, a direction key opens
-   * the parts of that tile and the digit that follows names one (B26). Any
-   * other key cancels.
+   * the order of a rest, or the walk of the selection, if any. After the
+   * attack key, a direction key attacks toward its direction; after the aim
+   * key, a direction key opens the parts of that tile and the digit that
+   * follows names one (B26). Any other key cancels.
    *
    * A key pressed with a modifier is a shortcut of the browser. It completes
    * no command and cancels the attack: Cmd+F or Ctrl+F, then a direction,
    * would strike with no purpose (A3).
    */
   press(
-    key: Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey" | "altKey">,
-  ): Action | Aimed | "rest" | undefined {
+    key: Pick<KeyboardEvent, "code" | "shiftKey" | "metaKey" | "ctrlKey" | "altKey">,
+  ): Action | Aimed | "rest" | Cycle | undefined {
     const armed = this.armed;
     this.armed = undefined;
     if (key.metaKey || key.ctrlKey || key.altKey) {
@@ -94,6 +99,9 @@ export class Keyboard {
     if (armed !== undefined && typeof armed === "object") {
       const digit = digitOf(key.code);
       return digit === undefined ? undefined : { kind: "aimed", direction: armed.aimed, digit };
+    }
+    if (key.code === CYCLE) {
+      return key.shiftKey ? "previous" : "next";
     }
     if (key.code === ATTACK || key.code === AIM) {
       this.armed = key.code === ATTACK ? "attack" : "aim";

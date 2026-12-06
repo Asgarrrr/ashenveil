@@ -1,11 +1,13 @@
-// The page: connects to the server, feeds every message to the model, sends
-// the command of each key and each wait of a rest, and redraws.
+// The page: connects to the server, feeds every message to the model and the
+// selection, sends the command of each key and each wait of a rest, and
+// redraws.
 
-import { draw, type View } from "./draw.js";
-import { type Aimed, type Armed, Keyboard, REST } from "./keys.js";
+import { draw, tileAt, type View } from "./draw.js";
+import { type Aimed, type Armed, CYCLE, Keyboard, REST } from "./keys.js";
 import { PerceivedWorld } from "./model.js";
 import { type Action, decodeServerMessage, encodeCommand, encodeHello, loadCodec } from "./protocol.js";
 import { next, order, type Rest, type Stop } from "./rest.js";
+import { Selection } from "./selection.js";
 
 /** `cargo xtask play` starts the server here (`xtask/src/play.rs`). */
 const SERVER = "ws://127.0.0.1:8001";
@@ -20,6 +22,7 @@ const view: View = {
   status: element("status"),
   clock: element("clock"),
   me: element("me"),
+  selection: element("selection"),
   entities: element("entities"),
   actions: element("actions"),
   turn: element("turn"),
@@ -29,6 +32,7 @@ const view: View = {
 const help = element("help");
 const token = resumeToken();
 const keyboard = new Keyboard();
+const selection = new Selection();
 let socket: WebSocket | undefined;
 let rest: Rest | undefined;
 let stopped: Stop | undefined;
@@ -42,10 +46,18 @@ document.addEventListener("keydown", (event) => {
     // repeats, so no other key repeats during a rest.
     return;
   }
+  if (event.code === CYCLE && !event.metaKey && !event.ctrlKey && !event.altKey) {
+    // D4: Tab would move the focus of the browser, also when it walks no
+    // selection: during a rest, or after an aim and its direction.
+    event.preventDefault();
+  }
+  const pressed = rest === undefined ? keyboard.press(event) : undefined;
   if (rest !== undefined) {
     // H9: any key stops the rest, and does nothing else.
     rest = undefined;
-  } else if (answers(keyboard.press(event))) {
+  } else if (pressed === "next" || pressed === "previous") {
+    selection.cycle(world, pressed);
+  } else if (answers(pressed)) {
     event.preventDefault();
   } else {
     const opened = showPanels(event);
@@ -59,6 +71,16 @@ document.addEventListener("keydown", (event) => {
   // H9: the status shows why the last rest stopped until the next key.
   stopped = undefined;
   redraw();
+});
+document.addEventListener("click", (event) => {
+  if (event.target !== view.map) {
+    return;
+  }
+  const selected = selection.entity;
+  selection.click(world, tileAt(event.offsetX, event.offsetY));
+  if (selection.entity !== selected) {
+    redraw();
+  }
 });
 
 /**
@@ -148,6 +170,7 @@ function connect(): void {
       return;
     }
     world.apply(message);
+    selection.follow(world, message);
     if (message.kind === "awaited") {
       restAtTurn();
     }
@@ -171,7 +194,7 @@ function connect(): void {
 }
 
 function redraw(): void {
-  draw(view, world, socket !== undefined, keyboard.armed, rest !== undefined, stopped);
+  draw(view, world, socket !== undefined, keyboard.armed, rest !== undefined, stopped, selection.entity);
 }
 
 /** The token of this browser's world, chosen once and kept. */

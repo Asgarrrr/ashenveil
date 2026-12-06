@@ -715,9 +715,9 @@ test("the log line of a strike says whether it hit, on which part, or missed", (
   // B36: a hit names the part it landed on; a miss lands nowhere.
   assert.equal(
     logLine(world, act(200, 0, { kind: "hit", target: 1, part: "rear_left_leg" })),
-    "200  @ hits entity 1 on the rear left leg",
+    "200  @ hits a on the rear left leg",
   );
-  assert.equal(logLine(world, act(200, 0, { kind: "missed", target: 1 })), "200  @ misses entity 1");
+  assert.equal(logLine(world, act(200, 0, { kind: "missed", target: 1 })), "200  @ misses a");
 });
 
 test("a death removes the dead creature, and no other entity, and is logged after its hit", () => {
@@ -799,7 +799,7 @@ test("after the death the world goes on without the dead creature", () => {
 
 test("the log line of a death says who died", () => {
   const world = replay(death);
-  assert.equal(logLine(world, { kind: "death", time: 350, entity: 1 }), "350  entity 1 dies");
+  assert.equal(logLine(world, { kind: "death", time: 350, entity: 1 }), "350  a dies");
 });
 
 test("the log line of a change of strike says whether the entity can strike", () => {
@@ -807,9 +807,9 @@ test("the log line of a change of strike says whether the entity can strike", ()
   const world = replay(death);
   assert.equal(
     logLine(world, { kind: "strikes", time: 300, entity: 2, strikes: false }),
-    "300  entity 2 can strike no more",
+    "300  b can strike no more",
   );
-  assert.equal(logLine(world, { kind: "strikes", time: 500, entity: 2, strikes: true }), "500  entity 2 can strike again");
+  assert.equal(logLine(world, { kind: "strikes", time: 500, entity: 2, strikes: true }), "500  b can strike again");
 });
 
 test("the state of a struck part and the condition it changes are logged after their hit, on the entity they name alone", () => {
@@ -935,18 +935,18 @@ test("the entity list shows the parts of the character with their points, and th
   // the state of each part with the functions it carries.
   assert.equal(
     hostile,
-    "entity 1: wounded, bleeding; head unhurt (live, think); eyes unhurt (see); jaws unhurt (strike);" +
+    "a: wounded, bleeding; head unhurt (live, think); eyes unhurt (see); jaws unhurt (strike);" +
       " torso hurt (live, retain);" +
       " front right leg unhurt (walk); front left leg unhurt (walk); rear right leg unhurt (walk); rear left leg unhurt (walk)",
   );
-  assert.equal(summary(neutral), "entity 2: unhurt");
+  assert.equal(summary(neutral), "b: unhurt");
   // Before the hit, the creature is whole and unhurt: the state of its part
   // and the sign of its bleeding come between that hit and its condition
   // (B22).
   assert.deepEqual(lines(replay(death.slice(0, changed - 2))).map(summary), [
     `@: ${WHOLE_PARTS}`,
-    "entity 1: unhurt",
-    "entity 2: unhurt",
+    "a: unhurt",
+    "b: unhurt",
   ]);
 
   // An entity the client does not drive reads no healing numbers (H7).
@@ -977,6 +977,7 @@ function drawn(world, armed = undefined) {
     status: {},
     clock: {},
     me: list(),
+    selection: list(),
     entities: list(),
     actions: list(),
     turn: list(),
@@ -1068,15 +1069,15 @@ test("the page lists each entity the world holds, with its line, and no dead ent
   // says after its condition.
   assert.deepEqual(listed(indexOf(death, isConditionChange)), [
     `@: ${WHOLE_PARTS}`,
-    "entity 1: wounded, bleeding",
-    "entity 2: unhurt",
+    "a: wounded, bleeding",
+    "b: unhurt",
   ]);
   // A8: the page drawn after the death lists the hostile creature no more.
   // A13, B8, B43: its strike named the head of the character, which that line
   // shows at 1 of 4.
   assert.deepEqual(listed(indexOf(death, isDeath)), [
     `@: ${WHOLE_PARTS.replace("head 4/4", "head 1/4")}`,
-    "entity 2: unhurt",
+    "b: unhurt",
   ]);
 });
 
@@ -1084,10 +1085,10 @@ test("the page logs a change of condition above the bleeding, above the state of
   // The log shows the newest change first.
   const world = replay(death.slice(0, indexOf(death, isConditionChange) + 1));
   assert.deepEqual(drawn(world).log.lines.slice(0, 4), [
-    "250  entity 1 looks wounded",
-    "250  entity 1 starts to bleed",
-    "250  entity 1 has its torso hurt",
-    "250  @ hits entity 1 on the torso",
+    "250  a looks wounded",
+    "250  a starts to bleed",
+    "250  a has its torso hurt",
+    "250  @ hits a on the torso",
   ]);
 });
 
@@ -1107,9 +1108,9 @@ test("each condition decodes to its name", () => {
 test("the log line of a change of condition says how the entity looks", () => {
   const world = replay(death);
   const looks = (condition) => logLine(world, { kind: "condition", time: 200, entity: 2, condition });
-  assert.equal(looks("wounded"), "200  entity 2 looks wounded");
-  assert.equal(looks("badly_wounded"), "200  entity 2 looks badly wounded");
-  assert.equal(looks("dying"), "200  entity 2 looks dying");
+  assert.equal(looks("wounded"), "200  b looks wounded");
+  assert.equal(looks("badly_wounded"), "200  b looks badly wounded");
+  assert.equal(looks("dying"), "200  b looks dying");
 });
 
 /** Whether `message` is a change of disposition of the neutral creature, entity 2. */
@@ -1221,7 +1222,7 @@ test("the model holds three dispositions, and the map draws each apart", () => {
   ]);
   assert.deepEqual(
     glyphs(world).map(({ text }) => text),
-    ["@", "e", "e", "e"],
+    ["@", "a", "b", "c"],
   );
   const styles = glyphs(world).map(({ style }) => style);
   assert.equal(new Set(styles).size, 4, `${styles}`);
@@ -1252,7 +1253,7 @@ test("a warn decodes to its target, and the log line says whom it warned", () =>
   assert.deepEqual(decodeServerMessage(bytes), { kind: "perceived", change: warned });
 
   const world = replay(attack);
-  assert.equal(logLine(world, warned), "300  entity 2 warns @");
+  assert.equal(logLine(world, warned), "300  b warns @");
   world.apply({ kind: "perceived", change: warned });
   assert.deepEqual(world.log.at(-1), warned);
   assert.deepEqual(world.entities, replay(attack).entities, "the warn changed an entity");
@@ -1266,7 +1267,7 @@ test("the page logs consecutive warns of one warner at one target as one line, a
     world.apply({ kind: "perceived", change: act(time, 2, { kind: "warned", target: 0 }) });
   }
   const [grouped, ...others] = drawn(world).log.lines;
-  assert.equal(grouped, "500  entity 2 warns @ (×3)");
+  assert.equal(grouped, "500  b warns @ (×3)");
   // The group takes one line of the log, whatever its count.
   // Spec 0009, D7: the full log keeps every change, so no line drops.
   assert.deepEqual(others, drawn(replay(attack)).log.lines);
@@ -1284,9 +1285,9 @@ test("the page logs two groups of warns apart when another line comes between th
     world.apply({ kind: "perceived", change });
   }
   assert.deepEqual(drawn(world).log.lines.slice(0, 3), [
-    "600  entity 2 warns @ (×2)",
+    "600  b warns @ (×2)",
     "450  @ waits",
-    "400  entity 2 warns @ (×2)",
+    "400  b warns @ (×2)",
   ]);
 });
 
@@ -1303,9 +1304,9 @@ test("the page logs the warns of another warner, or at another target, on their 
     world.apply({ kind: "perceived", change });
   }
   assert.deepEqual(drawn(world).log.lines.slice(0, 3), [
-    "600  entity 1 warns entity 2 (×2)",
-    "500  entity 1 warns @ (×2)",
-    "400  entity 2 warns @ (×2)",
+    "600  a warns b (×2)",
+    "500  a warns @ (×2)",
+    "400  b warns @ (×2)",
   ]);
 });
 
@@ -1313,9 +1314,9 @@ test("the page logs a change of disposition as the creature turning hostile", ()
   const world = replay(attack.slice(0, indexOf(attack, isNeutralTurning) + 1));
   // The log shows the newest change first.
   assert.deepEqual(drawn(world).log.lines.slice(0, 3), [
-    "200  entity 2 turns hostile",
-    "200  entity 1 steps west",
-    "200  entity 2 looks wounded",
+    "200  b turns hostile",
+    "200  a steps west",
+    "200  b looks wounded",
   ]);
 });
 
@@ -1405,16 +1406,16 @@ test("after the death of its character, the model shows the stranger, controls i
   assert.deepEqual(page.log.lines, [
     "50  @ arrives",
     "50  entity 0 dies",
-    "50  entity 1 hits entity 0 on the torso",
+    "50  a hits entity 0 on the torso",
     "0  entity 0 waits",
   ]);
-  assert.deepEqual(page.entities.lines.map(summary), ["entity 1: unhurt", `@: ${WHOLE_PARTS}`]);
+  assert.deepEqual(page.entities.lines.map(summary), ["a: unhurt", `@: ${WHOLE_PARTS}`]);
   // The map draws the corpse, then the other character, then the stranger
   // as the controlled entity, over the corpse.
   const [under, other, stranger] = glyphs(world);
   assert.deepEqual(
     [under.text, other.text, stranger.text],
-    ["%", "e", "@"],
+    ["%", "a", "@"],
   );
   assert.deepEqual(stranger.point, under.point);
   assert.notEqual(stranger.style, other.style);
@@ -1514,7 +1515,7 @@ test("the recorded death of the character hands the client its stranger", () => 
   assert.equal(under.text, "%");
   assert.deepEqual(
     standing.map(({ text }) => text),
-    ["e", "@"],
+    ["a", "@"],
   );
 });
 
@@ -1549,8 +1550,8 @@ test("a change of health replaces the numbers of the body of the character, whic
   const page = drawn(world);
   // The healing numbers are those of the last turn, until the next.
   assert.deepEqual(page.entities.lines[0], `@: ${HURT_TORSO_PARTS}; blood 20/20 (healing time 200, waiting time 0, 0 to a whole body)`);
-  assert.deepEqual(page.entities.lines.map(summary).slice(1), ["entity 1: unhurt"]);
-  assert.deepEqual(page.log.lines.slice(1), ["0  entity 1 hits @ on the torso", "0  @ waits"]);
+  assert.deepEqual(page.entities.lines.map(summary).slice(1), ["a: unhurt"]);
+  assert.deepEqual(page.log.lines.slice(1), ["0  a hits @ on the torso", "0  @ waits"]);
   assert.equal(page.log.lines[0], `0  @ has ${HURT_TORSO_PARTS}, blood 20/20`);
   // A change that names an entity the client does not hold adds none, and
   // its numbers, unlike the character's, land on no one.
@@ -1608,7 +1609,7 @@ test("the recorded hits leave the torso of the character at 5 then 2 of 8, and n
     [0, struck],
     [1, otherCharacter()],
   ]);
-  assert.deepEqual(drawn(after).entities.lines.map(summary), [`@: ${HURT_TORSO_PARTS}`, "entity 1: unhurt"]);
+  assert.deepEqual(drawn(after).entities.lines.map(summary), [`@: ${HURT_TORSO_PARTS}`, "a: unhurt"]);
 
   // B8, B33: each hit entity 0 survived gave it the numbers of its body, its
   // torso falling by 3 each time. B20: the losses of blood between the hits
@@ -1654,7 +1655,7 @@ test("the model holds the healing numbers of the last turn, which the page shows
   assert.deepEqual(drawn(world).entities.lines, [
     "@: head 4/4, eyes 2/2, torso 2/8, right arm 4/4, left arm 4/4, right leg 4/4, left leg 4/4;" +
       " blood 19/20; bleeding 4 per 100, 10 still to drain (healing time 20, waiting time 5, 7 to a whole body)",
-    "entity 1: unhurt; head unhurt (live, think); eyes unhurt (see); torso unhurt (live, retain); right arm unhurt (strike);" +
+    "a: unhurt; head unhurt (live, think); eyes unhurt (see); torso unhurt (live, retain); right arm unhurt (strike);" +
       " left arm unhurt (strike); right leg unhurt (walk); left leg unhurt (walk)",
   ]);
 });
@@ -1668,8 +1669,10 @@ test("a change of condition to unhurt shows a healed creature unhurt", () => {
   world.apply({ kind: "perceived", change: healed });
 
   assert.deepEqual(world.entities.get(3), perceivedEntity(3, 3, 1, "hostile", creature("unhurt")));
-  assert.deepEqual(drawn(world).log.lines.slice(0, 2), ["300  entity 3 looks unhurt", "300  entity 3 waits"]);
-  assert.equal(summary(entityLine(world, world.entities.get(3))), "entity 3: unhurt");
+  // Spec 0009, D3: with no turn yet, no entity is controlled: entity 0 takes
+  // the letter a.
+  assert.deepEqual(drawn(world).log.lines.slice(0, 2), ["300  b looks unhurt", "300  b waits"]);
+  assert.equal(summary(entityLine(world, world.entities.get(3))), "b: unhurt");
 });
 
 test("an arrival puts the stranger on the tile it names", () => {
