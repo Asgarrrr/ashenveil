@@ -938,6 +938,17 @@ test("a rest is open beside a hostile creature that cannot strike", async () => 
   assert.deepEqual(page.socket.sent, [hello(0), waitOf(RESTER), waitOf(RESTER)]);
 });
 
+test("a character that strikes nothing has no rest beside a hostile creature that strikes", async () => {
+  // B45, H9: the character strikes nothing, so no attack is offered at all.
+  // Creature 6, hostile and whole, stands east and can attack it. The move
+  // east is offered toward its tile, as every move the map allows (#37).
+  const page = await openPage(restGreeting([creature(6, 3, 2, "hostile")], [WAIT, MOVE_EAST]));
+
+  assert.deepEqual(page.actions, ["wait: 50", "move east: 100", "no rest: a hostile creature within reach"]);
+  page.press("KeyR");
+  assert.deepEqual(page.socket.sent, [hello(0)]);
+});
+
 const warned = (time, entity, target) =>
   perceived({ kind: "act", time, entity, outcome: { kind: "warned", target } });
 
