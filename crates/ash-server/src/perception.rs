@@ -27,7 +27,8 @@ use crate::action;
 /// R16: what `character` perceives, as a protocol message. The numbers of a
 /// body for `character` alone (B33): every other entity shows the signs of
 /// B34 and B35. Every corpse shows what died, and the dead entity when
-/// `character` recognizes it (D4).
+/// `character` recognizes it (D4). Every blood mark shows its tile alone
+/// (B24).
 pub fn snapshot(world: &World, character: EntityId) -> ServerMessage {
     let snapshot = world.snapshot(character);
     ServerMessage::Snapshot(Snapshot {
@@ -52,6 +53,11 @@ pub fn snapshot(world: &World, character: EntityId) -> ServerMessage {
                 died: died_to_wire(corpse.died),
                 entity: corpse.entity,
             })
+            .collect(),
+        blood_marks: snapshot
+            .blood_marks
+            .into_iter()
+            .map(|mark| mark.position)
             .collect(),
     })
 }
@@ -140,6 +146,7 @@ fn change_to_wire(change: SimChange) -> PerceivedChange {
             },
             SimKind::Bleeds(bleeds) => ChangeKind::Bleeds(bleeds),
             SimKind::Strikes(strikes) => ChangeKind::Strikes(strikes),
+            SimKind::BloodMark(mark) => ChangeKind::BloodMark(mark.position),
         },
     }
 }

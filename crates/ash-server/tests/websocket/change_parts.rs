@@ -28,6 +28,8 @@ pub fn change_parts(change: &PerceivedChange) -> (EntityId, Option<Outcome>) {
         // Whether a body bleeds is a sign, never a number (B34, R18).
         ChangeKind::Bleeds(_) => None,
         ChangeKind::Strikes(_) => None,
+        // A blood mark is a tile, and names no one (B24).
+        ChangeKind::BloodMark(_) => None,
     };
     (entity, outcome)
 }

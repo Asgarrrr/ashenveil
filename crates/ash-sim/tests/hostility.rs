@@ -123,6 +123,7 @@ fn act_at(world: &World, index: usize) -> Act {
         | ChangeKind::PartState { .. }
         | ChangeKind::Bleeds(_)
         | ChangeKind::Strikes(_)
+        | ChangeKind::BloodMark(_)
         | ChangeKind::Health(_) => {
             panic!("change {index} is {change:?}")
         }

@@ -8,6 +8,7 @@ pub mod bleeding;
 pub mod blood;
 pub mod combine;
 pub mod function;
+pub mod mark;
 pub mod plan;
 pub mod wound;
 

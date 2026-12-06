@@ -148,6 +148,7 @@ impl Setup {
                     scheduler: Scheduler::default(),
                     draw_counts: Vec::new(),
                     corpses: Vec::new(),
+                    blood_marks: Vec::new(),
                     strangers: Vec::new(),
                 },
                 seed: Seed(seed),
@@ -281,8 +282,8 @@ impl World {
             .collect()
     }
 
-    /// R16: the whole map, every entity it senses and every corpse as
-    /// `character` perceives them, stamped with the clock. A character
+    /// R16: the whole map, every entity it senses, every corpse and every
+    /// blood mark as `character` perceives them, stamped with the clock. A character
     /// senses every entity (C17). The numbers of its body for `character`
     /// alone (B33); a position, a disposition and the signs of a body for
     /// the others: no speed, cost, next turn or number (R18, B34).
@@ -313,6 +314,7 @@ impl World {
                 })
                 .collect(),
             corpses: self.perceived_corpses(character),
+            blood_marks: self.store().blood_marks().to_vec(),
         }
     }
 
@@ -667,6 +669,16 @@ impl World {
                         ash_core::invariant!("the deaths of this world outnumber a rank")
                     };
                     self.store.corpses.push((rank, corpse));
+                }
+                // B24: at most one mark per tile, kept in the order of its key.
+                Effect::LeaveBloodMark(mark) => {
+                    let marks = &mut self.store.blood_marks;
+                    match marks.binary_search_by_key(&mark.key(), |held| held.key()) {
+                        Ok(_) => {
+                            ash_core::invariant!("{:?} already holds a blood mark", mark.position)
+                        }
+                        Err(row) => marks.insert(row, mark),
+                    }
                 }
                 Effect::Create {
                     parameters,

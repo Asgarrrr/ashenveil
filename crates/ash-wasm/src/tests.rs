@@ -157,9 +157,9 @@ fn the_snapshot_json_names_each_condition() {
 fn sensed_snapshot_json(signs: impl Iterator<Item = (Condition, bool)>) -> String {
     // This crate cannot name a `Time`, so the snapshot starts from its
     // bytes: tag 0 and the time, a width of 1, one tile, a floor, no
-    // entity and no corpse.
+    // entity, no corpse and no blood mark.
     let empty = [
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     ];
     let Ok(ServerMessage::Snapshot(empty)) = ServerMessage::decode(&empty) else {
         panic!("the empty snapshot does not decode");

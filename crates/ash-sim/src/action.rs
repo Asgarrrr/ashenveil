@@ -10,6 +10,7 @@ use ash_core::time::{ActionCost, CostFraction};
 use crate::belief;
 use crate::body::Body;
 use crate::body::function::{self, Function};
+use crate::body::mark;
 use crate::body::plan::{BodyPlan, Part};
 use crate::combat;
 use crate::controller::Choice;
@@ -307,6 +308,11 @@ pub(crate) fn resolve(
         entity: actor,
         kind: ChangeKind::Act(outcome),
     }));
+    // B24, R13: a step leaves the tile its entity stood on, which the store
+    // still holds; a bump leaves none.
+    if let Outcome::Stepped(_) = outcome {
+        in_order.extend(mark::left(store, actor, store.position(actor)));
+    }
     // A11: what an attack does to its target is perceived after the hit or
     // the miss.
     in_order.extend(combat::struck(store, actor, outcome));

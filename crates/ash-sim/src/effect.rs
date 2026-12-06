@@ -10,6 +10,7 @@ use ash_core::time::Time;
 use crate::belief::Belief;
 use crate::body::Body;
 use crate::body::blood::Remainder;
+use crate::body::mark::BloodMark;
 use crate::body::wound::Wound;
 use crate::controller::Controller;
 use crate::death::Corpse;
@@ -112,6 +113,9 @@ pub(crate) enum Effect {
     /// A death leaves this corpse, after every corpse of an earlier death
     /// (D2). No effect removes or moves a corpse.
     LeaveCorpse(Corpse),
+    /// A step left this blood mark on a tile that holds none (B24). No
+    /// effect removes a mark.
+    LeaveBloodMark(BloodMark),
     /// Every character perceives `change` (R16, R17).
     Perceive(PerceivedChange),
     /// The turn of the scheduler's next entity ends: it is due again at

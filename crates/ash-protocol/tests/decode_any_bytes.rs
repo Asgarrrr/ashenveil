@@ -222,6 +222,14 @@ fn server_messages() -> Vec<ServerMessage> {
                     entity: None,
                 },
             ],
+            blood_marks: vec![
+                TilePosition { x: 2, y: 0, z: 0 },
+                TilePosition {
+                    x: u32::MAX,
+                    y: 1,
+                    z: u32::MAX,
+                },
+            ],
         }),
         ServerMessage::Awaited {
             time: Time::new(u64::MAX),
@@ -309,6 +317,16 @@ fn server_messages() -> Vec<ServerMessage> {
         bleeds_change(u64::MAX, u32::MAX, false),
         strikes_change(200, 1, false),
         strikes_change(u64::MAX, u32::MAX, true),
+        blood_mark_change(200, 1, TilePosition { x: 3, y: 1, z: 0 }),
+        blood_mark_change(
+            u64::MAX,
+            u32::MAX,
+            TilePosition {
+                x: u32::MAX,
+                y: 0,
+                z: u32::MAX,
+            },
+        ),
         ServerMessage::Refused,
         ServerMessage::Quarantined,
         ServerMessage::ControllerTaken,
@@ -376,6 +394,14 @@ fn strikes_change(time: u64, entity: u32, strikes: bool) -> ServerMessage {
         time: Time::new(time),
         entity: EntityId::new(entity),
         kind: ChangeKind::Strikes(strikes),
+    })
+}
+
+fn blood_mark_change(time: u64, entity: u32, position: TilePosition) -> ServerMessage {
+    ServerMessage::Perceived(PerceivedChange {
+        time: Time::new(time),
+        entity: EntityId::new(entity),
+        kind: ChangeKind::BloodMark(position),
     })
 }
 
@@ -584,9 +610,9 @@ fn a_malformed_change_of_condition_is_refused() {
             "a change of condition with {rest:?} decodes"
         );
     }
-    // No kind follows a body that strikes or not, with the bytes of a death,
-    // of a wounded entity, of a part and its state or of a tile.
-    for tag in 9..=u8::MAX {
+    // No kind follows a blood mark, with the bytes of a death, of a wounded
+    // entity, of a part and its state or of a tile.
+    for tag in 10..=u8::MAX {
         for rest in [&[][..], &[1], &[2; 8], &[2; 12]] {
             assert!(
                 ServerMessage::decode(&change_bytes(tag, rest)).is_err(),
@@ -674,6 +700,41 @@ fn a_malformed_arrival_is_refused() {
         assert!(
             ServerMessage::decode(&bytes).is_err(),
             "an arrival with {rest:?} after its tile decodes"
+        );
+    }
+}
+
+#[test]
+fn a_malformed_blood_mark_is_refused() {
+    // The controls: a change of kind 9 is the blood mark the step of the
+    // entity it names left, at its time, on the tile that follows, x first,
+    // then y and z (B24).
+    for (x, y, z) in [(3, 1, 0), (0, u32::MAX, 7)] {
+        assert_eq!(
+            ServerMessage::decode(&change_bytes(9, &tile_bytes(x, y, z))),
+            Ok(ServerMessage::Perceived(PerceivedChange {
+                time: Time::new(100),
+                entity: EntityId::new(2),
+                kind: ChangeKind::BloodMark(TilePosition { x, y, z }),
+            })),
+            "({x}, {y}, {z})"
+        );
+    }
+
+    // A blood mark carries one tile: not none, not part of one, and nothing
+    // after it.
+    let tile = tile_bytes(3, 1, 0);
+    for length in 0..tile.len() {
+        assert!(
+            ServerMessage::decode(&change_bytes(9, &tile[..length])).is_err(),
+            "a blood mark with {length} bytes of tile decodes"
+        );
+    }
+    for rest in [&[0][..], &[1, 0, 0, 0], &tile] {
+        let bytes = change_bytes(9, &[&tile[..], rest].concat());
+        assert!(
+            ServerMessage::decode(&bytes).is_err(),
+            "a blood mark with {rest:?} after its tile decodes"
         );
     }
 }
@@ -859,7 +920,7 @@ fn floor_snapshot_bytes() -> Vec<u8> {
 
 /// The bytes of a snapshot at time 0 of one floor tile, holding entity 1 at
 /// (0, 0, 0), its disposition and its health, body or signs, already
-/// encoded in `disposition` and `health`, and no corpse.
+/// encoded in `disposition` and `health`, no corpse and no blood mark.
 fn snapshot_bytes(disposition: &[u8], health: &[u8]) -> Vec<u8> {
     let mut bytes = floor_snapshot_bytes();
     // One entity: its id, then its position.
@@ -869,18 +930,24 @@ fn snapshot_bytes(disposition: &[u8], health: &[u8]) -> Vec<u8> {
     bytes.extend(disposition);
     bytes.extend(health);
     bytes.extend(0_u32.to_le_bytes());
+    bytes.extend(NO_BLOOD_MARK);
     bytes
 }
 
-/// The bytes of a snapshot at time 0 of one floor tile, holding no entity
-/// and one corpse at (0, 0, 0), what died and its entity already encoded in
-/// `rest`.
+/// The count of the blood marks of a snapshot that holds none: the last
+/// bytes of a snapshot.
+const NO_BLOOD_MARK: [u8; 4] = 0_u32.to_le_bytes();
+
+/// The bytes of a snapshot at time 0 of one floor tile, holding no entity,
+/// one corpse at (0, 0, 0), what died and its entity already encoded in
+/// `rest`, and no blood mark.
 fn corpse_snapshot_bytes(rest: &[u8]) -> Vec<u8> {
     let mut bytes = floor_snapshot_bytes();
     bytes.extend(0_u32.to_le_bytes());
     bytes.extend(1_u32.to_le_bytes());
     bytes.extend([0; 12]);
     bytes.extend(rest);
+    bytes.extend(NO_BLOOD_MARK);
     bytes
 }
 
@@ -942,11 +1009,13 @@ fn a_malformed_corpse_is_refused() {
             "{what} decodes"
         );
     }
-    // A corpse cut short inside its tile.
+    // A corpse cut short inside its tile, which its two tags and the count
+    // of the blood marks follow.
     let whole = corpse_snapshot_bytes(&[1, 0]);
+    let tile_end = whole.len() - 2 - NO_BLOOD_MARK.len();
     for cut in 1..=12 {
         let mut bytes = whole.clone();
-        bytes.drain(whole.len() - 2 - cut..whole.len() - 2);
+        bytes.drain(tile_end - cut..tile_end);
         assert!(
             ServerMessage::decode(&bytes).is_err(),
             "a corpse with {cut} bytes fewer in its tile decodes"

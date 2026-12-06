@@ -398,7 +398,8 @@ test("a perceived body decodes as the points of each part, or as its signs", () 
     // B45: the jaws of a quadruped carry its strike alone, so this body
     // bleeds not and strikes nothing.
     ...entity(5, [1, ...sensedBytes("quadruped", "badly_wounded", { jaws: "out_of_use" }, false, false)]),
-    // No corpse.
+    // No corpse and no blood mark.
+    ...u32(0),
     ...u32(0),
   );
   const message = decodeServerMessage(bytes);
@@ -552,7 +553,7 @@ test("a corpse decodes to its tile, what died and the entity it names", () => {
   // A snapshot is tag 0, the time, a width of 1 and one floor tile, no
   // entity, then two corpses: a tile, what died (tag 0 a character, 1 a
   // creature), then tag 0 for no entity, or tag 1 and the entity. The first
-  // corpse lies on level 3.
+  // corpse lies on level 3. No blood mark.
   const u32 = (value) => [value, 0, 0, 0];
   const bytes = Uint8Array.of(
     ...[0, 0, 0, 0, 0, 0, 0, 0, 0],
@@ -563,6 +564,7 @@ test("a corpse decodes to its tile, what died and the entity it names", () => {
     ...u32(2),
     ...[...u32(3), ...u32(2), ...u32(3), 1, 1, ...u32(6)],
     ...[...u32(1), ...u32(4), ...u32(0), 0, 0],
+    ...u32(0),
   );
   const message = decodeServerMessage(bytes);
   assert.ok(message, "the snapshot does not decode");

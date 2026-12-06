@@ -14,6 +14,7 @@ use crate::belief::Belief;
 use crate::body::Body;
 use crate::body::blood::Remainder;
 use crate::body::function::{self, Function};
+use crate::body::mark::BloodMark;
 use crate::body::plan::BodyPlan;
 use crate::body::wound::Wound;
 use crate::controller::Controller;
@@ -110,6 +111,10 @@ pub(crate) struct Store {
     /// 5). It is the count of the earlier corpses: an effect that removes a
     /// corpse needs a saved counter of deaths first.
     pub(super) corpses: Vec<(u64, Corpse)>,
+    /// F6, B24: every blood mark, a set keyed by its tile and held in the
+    /// order of that key (ADR 0001, point 5), so the order the marks were
+    /// left in is no layout a reader sees.
+    pub(super) blood_marks: Vec<BloodMark>,
     /// F6, D6: the stranger of each dead character, in the order of the
     /// arrivals.
     pub(super) strangers: Vec<Stranger>,
@@ -163,6 +168,13 @@ impl Store {
         let mut ranked = self.corpses.clone();
         ranked.sort_unstable_by_key(|&(rank, _)| rank);
         ranked.into_iter().map(|(_, corpse)| corpse).collect()
+    }
+
+    /// B24: every blood mark, row by row from the north, each row from the
+    /// west. Under whole-map perception (R16), every character perceives
+    /// each of them, as it perceives every corpse (D4).
+    pub(crate) fn blood_marks(&self) -> &[BloodMark] {
+        &self.blood_marks
     }
 
     /// Where `entity`, which is embodied, stands. Under whole-map perception

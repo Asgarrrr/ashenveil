@@ -38,6 +38,7 @@ pub fn to_wire(change: SimChange) -> WireChange {
             },
             SimKind::Bleeds(bleeds) => WireKind::Bleeds(bleeds),
             SimKind::Strikes(strikes) => WireKind::Strikes(strikes),
+            SimKind::BloodMark(mark) => WireKind::BloodMark(mark.position),
         },
     }
 }

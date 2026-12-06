@@ -172,6 +172,7 @@ fn given_numbers(message: &ServerMessage) -> Vec<EntityId> {
             terrain: _,
             entities,
             corpses,
+            blood_marks,
         }) => {
             // D4: a corpse holds a tile, what died and its entity, never a
             // hit point.
@@ -181,6 +182,10 @@ fn given_numbers(message: &ServerMessage) -> Vec<EntityId> {
                     died: Died::Character | Died::Creature,
                     entity: _,
                 } = *corpse;
+            }
+            // B24: a blood mark holds its tile alone.
+            for mark in blood_marks {
+                let TilePosition { x: _, y: _, z: _ } = *mark;
             }
             entities
                 .iter()
@@ -279,7 +284,9 @@ fn given_numbers(message: &ServerMessage) -> Vec<EntityId> {
                 | ChangeKind::Disposition(
                     Disposition::Hostile | Disposition::Neutral | Disposition::Warning,
                 )
-                | ChangeKind::Arrival(TilePosition { x: _, y: _, z: _ }),
+                | ChangeKind::Arrival(TilePosition { x: _, y: _, z: _ })
+                // B24: a blood mark is a tile, never a number.
+                | ChangeKind::BloodMark(TilePosition { x: _, y: _, z: _ }),
         })
         | ServerMessage::Refused
         | ServerMessage::Quarantined
