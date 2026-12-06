@@ -79,13 +79,17 @@ pub(crate) fn move_attacks(
 }
 
 /// The outcome of `attacker` striking toward `direction`, which the rules
-/// allowed. One draw for the purpose attack decides whether it hits (A6,
-/// C42), and a hit draws its location once, for the purpose hit location
-/// (B25, B46): never on a miss. Both come from the handle of the attacker.
+/// allowed, naming the part of `aim` when it is an aimed attack (B26). One
+/// draw for the purpose attack decides whether it hits, at the same odds
+/// either way (A6, B29, C42). A plain hit draws its location once, for the
+/// purpose hit location (B25, B46); an aimed hit lands on the part it names
+/// and draws none (B26, ADR 0006, clause 4). Never on a miss. Every draw
+/// comes from the handle of the attacker.
 pub(crate) fn attack(
     store: &Store,
     attacker: EntityId,
     direction: Direction,
+    aim: Option<Part>,
     draws: &mut Draws,
 ) -> Outcome {
     let from = store.position(attacker);
@@ -105,12 +109,14 @@ pub(crate) fn attack(
         );
     }
     if draw::below(draws.next(Purpose::Attack), PERCENT) < HIT_CHANCE {
-        let plan = store.body_plan(target);
-        let location = draw::below(draws.next(Purpose::HitLocation), plan.total_weight());
-        Outcome::Hit {
-            target,
-            part: plan.part_of_a_hit(location),
-        }
+        let part = aim.unwrap_or_else(|| {
+            let plan = store.body_plan(target);
+            plan.part_of_a_hit(draw::below(
+                draws.next(Purpose::HitLocation),
+                plan.total_weight(),
+            ))
+        });
+        Outcome::Hit { target, part }
     } else {
         Outcome::Missed(target)
     }

@@ -187,7 +187,10 @@ impl Session {
         let reply = self.read();
         assert_eq!(self.world.submit(action::to_sim(action)), Ok(()));
         while self.world.awaited() == self.driven(self.second) {
-            let attack = SimAction::Attack(Direction::West);
+            let attack = SimAction::Attack {
+                direction: Direction::West,
+                aim: None,
+            };
             let offered = self
                 .world
                 .offers()
@@ -316,7 +319,10 @@ fn the_client_perceives_the_numbers_of_its_own_body_and_the_signs_of_the_charact
     // of the part the hit landed on, then its condition. B36: the hit names
     // that part, whichever it is, and B9 the state of a part the points it
     // holds leaves it in.
-    let struck = session.command(Action::Attack(Direction::East));
+    let struck = session.command(Action::Attack {
+        direction: Direction::East,
+        aim: None,
+    });
     let struck = changes(&struck);
     let time = struck[0].time;
     let ChangeKind::Act(Outcome::Hit {

@@ -1,7 +1,8 @@
 // The keys of the commands: the eight moves, wait (R4), the attack key
-// followed by a direction (A3), and the order of a rest (H8). Keys are
-// matched by physical position (`KeyboardEvent.code`), so the letter block
-// keeps its compass shape on AZERTY as on QWERTY.
+// followed by a direction (A3), the aim key followed by a direction and the
+// digit of a part (B26), and the order of a rest (H8). Keys are matched by
+// physical position (`KeyboardEvent.code`), so the letter block keeps its
+// compass shape on AZERTY as on QWERTY.
 
 import type { Action, Direction } from "./protocol.js";
 
@@ -10,6 +11,27 @@ const wait: Action = { kind: "wait" };
 
 /** The key that turns the next direction key into an attack toward it. */
 const ATTACK = "KeyF";
+
+/** B26: the key that opens an aimed attack: a direction, then a digit. */
+const AIM = "KeyG";
+
+/**
+ * A3, B26: what the next key completes. After `"attack"` or `"aim"`, a
+ * direction key; after a direction of an aim, the digit of a part.
+ */
+export type Armed = "attack" | "aim" | { aimed: Direction };
+
+/**
+ * B26, B30: an aimed attack the player ordered by its digit, which names a
+ * part among the aimed attacks offered toward `direction`, in their order.
+ * The keys know no body plan: the model turns the digit into an action.
+ */
+export interface Aimed {
+  kind: "aimed";
+  direction: Direction;
+  /** The digit pressed, from 1. */
+  digit: number;
+}
 
 /** The key that orders a rest (H8). A rest is no action: `press` names it. */
 export const REST = "KeyR";
@@ -39,34 +61,55 @@ const COMMANDS = new Map<string, Action>([
   ["Space", wait],
 ]);
 
+/** B26: the digit `key` names, from 1; `undefined` for any other key. */
+function digitOf(key: string): number | undefined {
+  const digit = /^Digit([1-9])$/.exec(key)?.[1];
+  return digit === undefined ? undefined : Number(digit);
+}
+
 /** Turns key presses into commands. */
 export class Keyboard {
-  /** The attack key was the last key pressed. The page shows it. */
-  attacking = false;
+  /** What the next key completes, after the attack or the aim key. The page shows it. */
+  armed: Armed | undefined;
 
   /**
-   * The command the press `key` completes, or the order of a rest, if any.
-   * After the attack key, a direction key attacks toward its direction; any
+   * The command the press `key` completes, the aimed attack it orders, or
+   * the order of a rest, if any. After the attack key, a direction key
+   * attacks toward its direction; after the aim key, a direction key opens
+   * the parts of that tile and the digit that follows names one (B26). Any
    * other key cancels.
    *
    * A key pressed with a modifier is a shortcut of the browser. It completes
    * no command and cancels the attack: Cmd+F or Ctrl+F, then a direction,
    * would strike with no purpose (A3).
    */
-  press(key: Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey" | "altKey">): Action | "rest" | undefined {
+  press(
+    key: Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey" | "altKey">,
+  ): Action | Aimed | "rest" | undefined {
+    const armed = this.armed;
+    this.armed = undefined;
     if (key.metaKey || key.ctrlKey || key.altKey) {
-      this.attacking = false;
       return undefined;
     }
-    if (key.code === ATTACK) {
-      this.attacking = true;
+    if (armed !== undefined && typeof armed === "object") {
+      const digit = digitOf(key.code);
+      return digit === undefined ? undefined : { kind: "aimed", direction: armed.aimed, digit };
+    }
+    if (key.code === ATTACK || key.code === AIM) {
+      this.armed = key.code === ATTACK ? "attack" : "aim";
       return undefined;
     }
     const command = COMMANDS.get(key.code);
-    if (!this.attacking) {
+    if (armed === undefined) {
       return key.code === REST ? "rest" : command;
     }
-    this.attacking = false;
-    return command?.kind === "move" ? { kind: "attack", direction: command.direction } : undefined;
+    if (command?.kind !== "move") {
+      return undefined;
+    }
+    if (armed === "attack") {
+      return { kind: "attack", direction: command.direction, aim: null };
+    }
+    this.armed = { aimed: command.direction };
+    return undefined;
   }
 }

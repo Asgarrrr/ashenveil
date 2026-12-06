@@ -101,7 +101,7 @@ fn the_struck_character_perceives_its_numbers_and_the_striker_the_part_and_the_c
             break;
         }
         let action = if world.awaited() == striker && world.is_embodied(struck) {
-            Action::Attack(Direction::East)
+            Action::attack(Direction::East)
         } else {
             Action::Wait
         };

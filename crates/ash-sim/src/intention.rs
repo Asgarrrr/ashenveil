@@ -473,11 +473,12 @@ fn moves_to(reached: &[(TilePosition, u32)], tile: TilePosition) -> Option<u32> 
         .map(|&(_, moves)| moves)
 }
 
-/// The offered attack on `target`, when there is one (A3).
+/// The offered plain attack on `target`, when there is one (A3). A creature
+/// names no part before S6 of spec 0008 (B43).
 fn attack_on(perception: &Perception<'_>, offers: &[Offer], target: EntityId) -> Option<Action> {
     let from = perception.position(perception.viewer());
     offers.iter().map(|offer| offer.action).find(|&action| {
-        matches!(action, Action::Attack(direction)
+        matches!(action, Action::Attack { direction, aim: None }
             if perception.occupant(from.step(direction)) == Some(target))
     })
 }

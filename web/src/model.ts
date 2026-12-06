@@ -122,6 +122,17 @@ export class PerceivedWorld {
     return this.offers.find((offer) => sameAction(offer.action, action))?.cost;
   }
 
+  /**
+   * B26, B30: the aimed attacks offered toward `direction`, in the order the
+   * offers hold them: the plan order of the entity on that tile (R14). A
+   * digit of the keys names one by its place in this list.
+   */
+  aimedAttacks(direction: Direction): Offer[] {
+    return this.offers.filter(
+      ({ action }) => action.kind === "attack" && action.aim !== null && action.direction === direction,
+    );
+  }
+
   /** False once the server ended the connection for good. */
   mayReconnect(): boolean {
     return this.ended === undefined;
@@ -213,8 +224,13 @@ export class PerceivedWorld {
 }
 
 function sameAction(a: Action, b: Action): boolean {
-  if (a.kind === "wait" || b.kind === "wait") {
-    return a.kind === b.kind;
+  // B26: the aimed attack at a part and the plain attack toward the same
+  // tile are two actions, at two costs.
+  if (a.kind === "attack" && b.kind === "attack") {
+    return a.direction === b.direction && a.aim === b.aim;
   }
-  return a.kind === b.kind && a.direction === b.direction;
+  if (a.kind === "move" && b.kind === "move") {
+    return a.direction === b.direction;
+  }
+  return a.kind === "wait" && b.kind === "wait";
 }

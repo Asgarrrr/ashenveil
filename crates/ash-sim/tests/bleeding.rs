@@ -83,7 +83,7 @@ fn strike_as(world: &mut World, striker: EntityId, direction: Direction, seed: u
         if awaited == striker {
             let time = world.clock();
             assert_eq!(
-                world.submit(Action::Attack(direction)),
+                world.submit(Action::attack(direction)),
                 Ok(()),
                 "seed {seed}"
             );
@@ -630,7 +630,7 @@ fn fought(world: &mut World, character: EntityId, creature: EntityId, seed: u64)
             return;
         }
         let action = if beside {
-            Action::Attack(Direction::East)
+            Action::attack(Direction::East)
         } else {
             Action::Wait
         };
@@ -651,7 +651,7 @@ fn a_waiting_quadruped_dies_under_repeated_plain_attacks() {
             break;
         }
         let action = if world.awaited() == attacker {
-            Action::Attack(Direction::East)
+            Action::attack(Direction::East)
         } else {
             Action::Wait
         };

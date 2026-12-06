@@ -39,7 +39,10 @@ mod turn;
 const COMMANDS: [Action; 3] = [
     Action::Move(Direction::SouthEast),
     Action::Move(Direction::SouthEast),
-    Action::Attack(Direction::NorthWest),
+    Action::Attack {
+        direction: Direction::NorthWest,
+        aim: None,
+    },
 ];
 
 /// The play of the test on the near world of `seed`: `COMMANDS`.

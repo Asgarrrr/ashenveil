@@ -50,6 +50,27 @@ fn a_refused_choice_writes_no_intention() {
     );
 }
 
+/// B27: the extra base cost prices the part an aim names, so an action that
+/// names none takes none and a caller that passes one crashes.
+#[test]
+#[should_panic(expected = "invariant violated")]
+fn an_extra_base_cost_on_an_action_that_names_no_part_crashes() {
+    let _ = Action::Wait.cost(Speed::new(1), ActionCost::new(250));
+}
+
+/// B27: and the other way, which would charge a named blow the price of a
+/// drawn one. Every part of a plan weighs at least 1, so an aim with no
+/// extra is a caller that forgot the weight, never a free aim.
+#[test]
+#[should_panic(expected = "invariant violated")]
+fn an_aim_with_no_extra_base_cost_crashes() {
+    let aim = Action::Attack {
+        direction: Direction::North,
+        aim: Some(Part::Torso),
+    };
+    let _ = aim.cost(Speed::new(1), ActionCost::new(0));
+}
+
 #[test]
 #[should_panic(expected = "invariant violated")]
 fn an_entity_out_of_its_turn_crashes() {

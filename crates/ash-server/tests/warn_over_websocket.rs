@@ -42,7 +42,10 @@ mod turn;
 const COMMANDS: [Action; 4] = [
     Action::Move(Direction::SouthEast),
     Action::Move(Direction::SouthEast),
-    Action::Attack(Direction::NorthWest),
+    Action::Attack {
+        direction: Direction::NorthWest,
+        aim: None,
+    },
     Action::Move(Direction::SouthEast),
 ];
 

@@ -24,7 +24,7 @@ pub fn chase(world: &World, target: TilePosition) -> Action {
         .into_iter()
         .filter_map(|offer| match offer.action {
             Action::Move(direction) => Some(direction),
-            Action::Wait | Action::Attack(_) | Action::Warn(_) => None,
+            Action::Wait | Action::Attack { .. } | Action::Warn(_) => None,
         })
         .min_by_key(|&direction| left(from.step(direction)))
         .map_or(Action::Wait, Action::Move)

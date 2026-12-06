@@ -191,7 +191,7 @@ fn strike_to_death(world: &mut World, striker: EntityId, direction: Direction, t
         world,
         |world| {
             if world.awaited() == striker {
-                Action::Attack(direction)
+                Action::attack(direction)
             } else {
                 Action::Wait
             }
@@ -371,7 +371,7 @@ fn the_entities_due_at_the_time_of_the_arrival_act_before_the_stranger() {
         |world| {
             seen = world.perceived_changes().len();
             match world.awaited() {
-                awaited if awaited == striker => Action::Attack(Direction::East),
+                awaited if awaited == striker => Action::attack(Direction::East),
                 awaited if awaited == victim => Action::Move(Direction::West),
                 _ => Action::Wait,
             }
@@ -452,7 +452,7 @@ fn with_no_other_entity_due_at_the_time_of_the_arrival_the_world_awaits_the_stra
         &mut world,
         |world| {
             if world.awaited() == striker {
-                Action::Attack(Direction::East)
+                Action::attack(Direction::East)
             } else {
                 Action::Move(Direction::West)
             }
@@ -650,9 +650,9 @@ fn crowd_to_the_death(seed: u64) -> Option<(Crowd, Before)> {
             if (awaited == victim && !struck(world, victim, striker))
                 || (awaited == west_of_first && living(world, first))
             {
-                Action::Attack(Direction::East)
+                Action::attack(Direction::East)
             } else if awaited == north_of_second && !struck(world, north_of_second, second) {
-                Action::Attack(Direction::South)
+                Action::attack(Direction::South)
             } else if awaited == striker && ready(world) {
                 // Every character, as it perceives the world before this
                 // strike, which may be the lethal one.
@@ -664,7 +664,7 @@ fn crowd_to_the_death(seed: u64) -> Option<(Crowd, Before)> {
                     .filter(|perceived| perceived.disposition.is_none())
                     .map(|perceived| (perceived.entity, world.snapshot(perceived.entity)))
                     .collect();
-                Action::Attack(Direction::West)
+                Action::attack(Direction::West)
             } else {
                 Action::Wait
             }
@@ -977,7 +977,7 @@ fn the_stranger_arrives_on_the_start_tile_after_the_first_character_walked_away(
                 Action::Move(Direction::East)
             }
             awaited if awaited == striker && world.is_embodied(victim) => {
-                Action::Attack(Direction::South)
+                Action::attack(Direction::South)
             }
             _ => Action::Wait,
         },

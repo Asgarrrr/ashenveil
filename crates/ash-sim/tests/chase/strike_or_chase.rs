@@ -22,7 +22,7 @@ pub fn strike_or_chase(world: &World, target: TilePosition) -> Action {
     Direction::ALL
         .into_iter()
         .filter(|&direction| from.step(direction) == target)
-        .map(Action::Attack)
+        .map(Action::attack)
         .find(|attack| offered.contains(attack))
         .unwrap_or_else(|| chase(world, target))
 }

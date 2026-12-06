@@ -75,7 +75,7 @@ fn strike_until_a_hit(world: &mut World, attacker: EntityId, target: EntityId) -
             continue;
         }
         let seen = changes_since(world, attacker, 0).count();
-        assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
+        assert_eq!(world.submit(Action::attack(Direction::East)), Ok(()));
         if let Some(ServerMessage::Perceived(PerceivedChange {
             kind: ChangeKind::Act(Outcome::Hit { part, .. }),
             ..
@@ -197,7 +197,7 @@ fn the_wire_arrival_names_the_tile_of_the_stranger() {
         assert!(turns < STRIKE_TURNS, "no death in {STRIKE_TURNS} turns");
         turns += 1;
         let action = if world.awaited() == striker && world.is_embodied(victim) {
-            Action::Attack(Direction::East)
+            Action::attack(Direction::East)
         } else {
             Action::Wait
         };
@@ -256,8 +256,8 @@ fn the_wire_snapshot_keeps_the_corpses_in_the_order_of_the_deaths() {
             break;
         }
         let action = match (died, world.awaited()) {
-            (0, awaited) if awaited == first_striker => Action::Attack(Direction::South),
-            (1, awaited) if awaited == second_striker => Action::Attack(Direction::East),
+            (0, awaited) if awaited == first_striker => Action::attack(Direction::South),
+            (1, awaited) if awaited == second_striker => Action::attack(Direction::East),
             _ => Action::Wait,
         };
         assert_eq!(world.submit(action), Ok(()), "{action:?}");

@@ -398,7 +398,7 @@ fn each_hit_on_a_character_shows_the_part_and_the_condition_to_the_other_and_its
                 }
                 let seen = world.perceived_changes().len();
                 let time = world.clock();
-                assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
+                assert_eq!(world.submit(Action::attack(Direction::East)), Ok(()));
                 // B23: an event of a body comes before the turns of its
                 // time, so the time holds out the next loss of blood, which
                 // the window after the attack would otherwise carry.

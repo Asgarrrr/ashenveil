@@ -110,7 +110,7 @@ fn strike_to_death(world: &mut World, striker: EntityId, direction: Direction, t
         world,
         |world| {
             if world.awaited() == striker {
-                Action::Attack(direction)
+                Action::attack(direction)
             } else {
                 Action::Wait
             }
@@ -459,7 +459,7 @@ fn a_stranger_perceives_its_own_numbers_and_never_its_own_condition() {
         &mut world,
         |world| {
             if world.awaited() == striker {
-                Action::Attack(Direction::East)
+                Action::attack(Direction::East)
             } else {
                 Action::Wait
             }

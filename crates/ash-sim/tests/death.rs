@@ -239,7 +239,7 @@ fn ambush_cast(seed: u64, with_third: bool) -> (World, Ambush) {
 /// second takes `lethal`.
 fn strike_twice(world: &mut World, cast: &Ambush, lethal: Action) {
     assert_eq!(world.awaited(), cast.first);
-    assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
+    assert_eq!(world.submit(Action::attack(Direction::East)), Ok(()));
     assert_eq!(world.awaited(), cast.second);
     assert_eq!(world.submit(lethal), Ok(()));
 }
@@ -293,7 +293,7 @@ fn strike_a_character(seed: u64, hits: usize) -> (World, EntityId) {
         );
         turns += 1;
         let action = if world.awaited() == attacker {
-            Action::Attack(Direction::East)
+            Action::attack(Direction::East)
         } else {
             Action::Wait
         };
@@ -484,7 +484,7 @@ fn the_world_runs_on_past_the_scheduler_entry_of_the_dead_creature() {
 fn at_a_tie_the_entry_of_the_dead_creature_acts_nothing_and_draws_nothing() {
     let mut first_and_second_strikes = Vec::new();
     for seed in ambush_seeds::<64>() {
-        let (mut world, cast) = ambush(seed, Action::Attack(Direction::West), true);
+        let (mut world, cast) = ambush(seed, Action::attack(Direction::West), true);
         let third = cast.third.expect("the ambush has a third character");
 
         // B13, B36: both strikes hit one carrier of live at time zero. The
@@ -535,7 +535,7 @@ fn at_a_tie_the_entry_of_the_dead_creature_acts_nothing_and_draws_nothing() {
         // leaves it wounded (B35); which part it lands on is the business of
         // `body.rs`.
         assert!(never_drew(&world, cast.creature), "seed {seed}");
-        assert_eq!(world.submit(Action::Attack(Direction::West)), Ok(()));
+        assert_eq!(world.submit(Action::attack(Direction::West)), Ok(()));
         let (first_strike, second_strike) = (strikes(seed, third, 0), strikes(seed, third, 1));
         // B23: an event of a body comes before the turns of its time, so the
         // time holds out the loss of blood of a later one, which the window
@@ -622,8 +622,8 @@ fn at_a_tie_with_a_living_creature_the_entry_of_the_dead_creature_draws_nothing(
     let (_, [first, second, ..]) = cast(0);
     for seed in seeds_of_two_hits::<64>(first, second) {
         let (mut world, [_, second, dead, living, third]) = cast(seed);
-        assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
-        assert_eq!(world.submit(Action::Attack(Direction::West)), Ok(()));
+        assert_eq!(world.submit(Action::attack(Direction::East)), Ok(()));
+        assert_eq!(world.submit(Action::attack(Direction::West)), Ok(()));
         assert_eq!(deaths(&world), [dead], "seed {seed}");
 
         // The world passed the entry of the dead creature, then the living
@@ -651,7 +651,7 @@ fn at_a_tie_with_a_living_creature_the_entry_of_the_dead_creature_draws_nothing(
         // the strike of the third character, on the second, takes its first
         // index.
         assert!(never_drew(&world, dead), "seed {seed}");
-        assert_eq!(world.submit(Action::Attack(Direction::West)), Ok(()));
+        assert_eq!(world.submit(Action::attack(Direction::West)), Ok(()));
         let (first_strike, second_strike) = (strikes(seed, third, 0), strikes(seed, third, 1));
         let acted = world.perceived_changes()[7];
         assert_eq!(
@@ -719,7 +719,7 @@ fn a_lethal_hit_made_by_a_move_kills_like_an_explicit_attack() {
         strike_twice(&mut world, &cast, lethal);
         world
     };
-    let by_attack = after_the_first_turn(Action::Attack(Direction::West));
+    let by_attack = after_the_first_turn(Action::attack(Direction::West));
     // A1: the second character moves into the hostile creature instead.
     let by_move = after_the_first_turn(Action::Move(Direction::West));
 
@@ -732,7 +732,7 @@ fn a_lethal_hit_made_by_a_move_kills_like_an_explicit_attack() {
 #[test]
 fn the_tile_of_the_dead_creature_is_free() {
     let [seed] = ambush_seeds();
-    let (mut world, cast) = ambush(seed, Action::Attack(Direction::West), false);
+    let (mut world, cast) = ambush(seed, Action::attack(Direction::West), false);
     assert_eq!(embodied(&world), [cast.first, cast.second]);
 
     // A3: no entity stands east of the first character, so no attack is
@@ -744,7 +744,7 @@ fn the_tile_of_the_dead_creature_is_free() {
         .map(|offer| offer.action)
         .collect();
     assert!(
-        !offered.contains(&Action::Attack(Direction::East)),
+        !offered.contains(&Action::attack(Direction::East)),
         "{offered:?}"
     );
     let seen = world.perceived_changes().len();
@@ -769,7 +769,7 @@ fn an_entity_created_after_a_death_gets_an_id_never_issued_before() {
     // the entities at its arrival would give the id of the second
     // character, then, with the third, the id of the dead creature.
     for with_third in [false, true] {
-        let (mut world, cast) = ambush(seed, Action::Attack(Direction::West), with_third);
+        let (mut world, cast) = ambush(seed, Action::attack(Direction::West), with_third);
         let living: Vec<EntityId> = [cast.first, cast.second]
             .into_iter()
             .chain(cast.third)
@@ -788,7 +788,7 @@ fn an_entity_created_after_a_death_gets_an_id_never_issued_before() {
             let action = match world.awaited() {
                 second if second == cast.second && world.is_embodied(cast.first) => {
                     if world.position(second) == at(2, 1) {
-                        Action::Attack(Direction::West)
+                        Action::attack(Direction::West)
                     } else {
                         Action::Move(Direction::West)
                     }

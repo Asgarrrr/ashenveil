@@ -124,7 +124,7 @@ fn a_creature_created_last_changes_no_draw_of_the_earlier_entities() {
         for world in [&mut alone, &mut joined] {
             while world.clock().units() < 100 {
                 let action = if world.awaited() == earlier.first && world.clock().units() > 0 {
-                    Action::Attack(Direction::East)
+                    Action::attack(Direction::East)
                 } else {
                     Action::Wait
                 };
@@ -179,7 +179,7 @@ fn a_creature_created_last_changes_no_draw_of_the_earlier_entities() {
 #[test]
 fn a_refused_move_or_attack_leaves_every_count_as_it_was() {
     let (mut world, character, creature) = fight(SEED);
-    assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
+    assert_eq!(world.submit(Action::attack(Direction::East)), Ok(()));
     assert_eq!(world.draw_count(character, Purpose::Attack), 1);
     assert_eq!(world.draw_count(creature, Purpose::Attack), 1);
     let before = world.clone();
@@ -187,7 +187,7 @@ fn a_refused_move_or_attack_leaves_every_count_as_it_was() {
     // North of (1, 1) is a wall: no move there, and no entity to strike.
     for refused in [
         Action::Move(Direction::North),
-        Action::Attack(Direction::North),
+        Action::attack(Direction::North),
     ] {
         assert_eq!(world.submit(refused), Err(Refused), "{refused:?}");
         assert_eq!(world, before, "{refused:?}");
@@ -204,7 +204,7 @@ fn long_run_of(seed: u64) -> World {
             .offers()
             .into_iter()
             .map(|offer| offer.action)
-            .find(|action| matches!(action, Action::Attack(_)));
+            .find(|action| matches!(action, Action::Attack { .. }));
         assert_eq!(world.submit(attack.unwrap_or(Action::Wait)), Ok(()));
     }
     world

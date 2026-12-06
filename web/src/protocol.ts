@@ -3,6 +3,7 @@
 
 import init, {
   decode_server_message,
+  encode_aimed_attack,
   encode_attack,
   encode_hello,
   encode_move,
@@ -19,10 +20,14 @@ export type Direction =
   | "west"
   | "northwest";
 
+/**
+ * B26: an attack names the part it lands on, an aimed attack, or `null` for
+ * the plain attack, which draws its part instead (B25).
+ */
 export type Action =
   | { kind: "wait" }
   | { kind: "move"; direction: Direction }
-  | { kind: "attack"; direction: Direction };
+  | { kind: "attack"; direction: Direction; aim: Part | null };
 
 /** What an action did (A11), naming its target where it has one. */
 export type Outcome =
@@ -223,10 +228,14 @@ export function encodeCommand(entity: number, action: Action): Bytes {
   if (action.kind === "wait") {
     return encode_wait(entity) as Bytes;
   }
-  const encode = action.kind === "move" ? encode_move : encode_attack;
-  const bytes = encode(entity, action.direction);
+  // B26: an aimed attack carries the part it names.
+  const aim = action.kind === "attack" ? action.aim : null;
+  const bytes =
+    aim === null
+      ? (action.kind === "move" ? encode_move : encode_attack)(entity, action.direction)
+      : encode_aimed_attack(entity, action.direction, aim);
   if (bytes === undefined) {
-    throw new Error(`the codec knows no direction ${action.direction}`);
+    throw new Error(`the codec knows no ${action.direction} ${aim ?? "attack"}`);
   }
   return bytes as Bytes;
 }

@@ -258,6 +258,14 @@ impl<'w> Perception<'w> {
         Some(intention::disposition_toward(intention, self.viewer))
     }
 
+    /// B1, B34: the body plan of `entity`, which the viewer senses. The plan
+    /// comes with the species, so what each part carries is perceived. It
+    /// never changes, so an entity sensed only by a past strike or bump
+    /// gives the plan it had then.
+    pub(crate) fn body_plan(&self, entity: EntityId) -> BodyPlan {
+        self.store.body_plan(self.sensed(entity).entity)
+    }
+
     /// What the viewer perceives of the body of `entity` (B34, B35, R16):
     /// the state of each part, what each part carries, whether it bleeds and
     /// the condition. Never a number (R18).

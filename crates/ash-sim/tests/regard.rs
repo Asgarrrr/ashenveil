@@ -231,7 +231,7 @@ fn a_creature_that_a_character_strikes_regards_every_character_as_a_threat() {
         // urgent threat (C27).
         wait(&mut world, 1);
         assert_eq!(world.awaited(), hunter);
-        assert_eq!(world.submit(Action::Attack(Direction::South)), Ok(()));
+        assert_eq!(world.submit(Action::attack(Direction::South)), Ok(()));
         let outcomes = outcomes_of(&world, creature);
         assert!(
             outcomes
@@ -294,7 +294,7 @@ fn a_character_struck_by_a_character_shows_no_disposition() {
         let struck = world.create_entity(character, at(2, 1), Controller::Player);
         let mut world = world.start();
 
-        assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
+        assert_eq!(world.submit(Action::attack(Direction::East)), Ok(()));
 
         for viewer in [striker, struck] {
             assert_eq!(disposition(&world, viewer, struck), None, "seed {seed}");

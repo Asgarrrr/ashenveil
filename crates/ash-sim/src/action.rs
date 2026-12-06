@@ -8,6 +8,8 @@ use ash_core::tile::Direction;
 use ash_core::time::{ActionCost, CostFraction};
 
 use crate::belief;
+use crate::body::function::{self, Function};
+use crate::body::plan::Part;
 use crate::combat;
 use crate::controller::Choice;
 use crate::effect::Effect;
@@ -25,22 +27,49 @@ pub enum Action {
     Move(Direction),
     /// Let time pass. Always possible (R14).
     Wait,
-    /// Strike the entity on the adjacent tile in a direction (A3).
-    Attack(Direction),
+    /// Strike the entity on the adjacent tile in a direction (A3). `aim`
+    /// names the part the blow lands on: an aimed attack (B26). A plain
+    /// attack names none and draws its part instead (B25).
+    Attack {
+        direction: Direction,
+        aim: Option<Part>,
+    },
     /// Tell this entity that it stands too close (C29). Never offered to a
     /// character (C37).
     Warn(EntityId),
 }
 
 impl Action {
-    /// R6, B12: the base cost (R5, A5, C29) divided by the entity's speed,
-    /// rounded up once. No factor reaches a cost yet.
-    pub fn cost(self, speed: Speed) -> ActionCost {
-        let base_cost = match self {
-            Self::Move(_) | Self::Attack(_) => ActionCost::new(100),
-            Self::Wait | Self::Warn(_) => ActionCost::new(50),
+    /// A3, B32: the plain attack toward `direction`, which names no part.
+    pub const fn attack(direction: Direction) -> Self {
+        Self::Attack {
+            direction,
+            aim: None,
+        }
+    }
+
+    /// R6, B12, B27: the base cost (R5, A5, C29) plus `extra`, divided by the
+    /// entity's speed and rounded up once (reading 4). `extra` is the extra
+    /// base cost an aim adds, and nothing for every other action: it reads
+    /// the weight of the named part in the plan of the target, which `self`
+    /// does not carry, so `becomes` is the one rule that computes it. No
+    /// factor of the body reaches a cost yet. Every part of a plan weighs at
+    /// least 1, so an aim adds 150 at the least and every other action adds
+    /// nothing. Both halves of that are invariants, not costs: an extra on an
+    /// action that names no part, and an aim with no extra, which would
+    /// charge a named blow the price of a drawn one.
+    pub fn cost(self, speed: Speed, extra: ActionCost) -> ActionCost {
+        if (extra.units() != 0) != matches!(self, Self::Attack { aim: Some(_), .. }) {
+            ash_core::invariant!("{self:?} and {extra:?} price each other wrong");
+        }
+        let base: u64 = match self {
+            Self::Move(_) | Self::Attack { .. } => 100,
+            Self::Wait | Self::Warn(_) => 50,
         };
-        CostFraction::of(base_cost).rounded_up(speed)
+        let Some(base) = base.checked_add(extra.units()) else {
+            ash_core::invariant!("the base cost of {self:?} and {extra:?} overflow")
+        };
+        CostFraction::of(ActionCost::new(base)).rounded_up(speed)
     }
 }
 
@@ -72,30 +101,79 @@ pub(crate) fn allowed(
         Action::Move(direction) => perception.map().allows_move(from, direction),
         // A3: an attack strikes an adjacent tile only, so never across a
         // wall corner (#37).
-        Action::Attack(direction) => {
+        Action::Attack { direction, aim } => {
             perception.map().allows_move(from, direction)
-                && perception.occupant(from.step(direction)).is_some()
+                && match (perception.occupant(from.step(direction)), aim) {
+                    (None, _) => false,
+                    (Some(_), None) => true,
+                    // B30, B31: an aimed attack names a part of the plan of
+                    // its target, out of use or not, and only an actor that
+                    // sees and strikes holds one.
+                    (Some(target), Some(part)) => {
+                        aims(store, actor) && perception.body_plan(target).planned(part).is_some()
+                    }
+                }
         }
         Action::Warn(target) => warn::offered(store, perception, actor).contains(&target),
     }
 }
 
 /// R14, C30: every action `actor` is allowed, the wait first, then the
-/// moves and the attacks clockwise from the north, then the warns in the
-/// creation order of their targets. The same for every controller (R3).
+/// moves and the plain attacks clockwise from the north, then the aimed
+/// attacks, then the warns in the creation order of their targets. The same
+/// for every controller (R3).
 pub(crate) fn offered(store: &Store, perception: &Perception<'_>, actor: EntityId) -> Vec<Action> {
     let moves = Direction::ALL.map(Action::Move);
-    let attacks = Direction::ALL.map(Action::Attack);
+    let attacks = Direction::ALL.map(Action::attack);
     core::iter::once(Action::Wait)
         .chain(moves)
         .chain(attacks)
         .filter(|&action| allowed(store, perception, actor, action))
+        .chain(aimed_attacks(store, perception, actor))
         .chain(
             warn::offered(store, perception, actor)
                 .into_iter()
                 .map(Action::Warn),
         )
         .collect()
+}
+
+/// B30, R14: one aimed attack per part of the plan of each adjacent entity,
+/// every part of the plan, out of use or not, clockwise from the north by
+/// its tile and in plan order within one tile. None at all for an actor
+/// that does not see or does not strike (B15, B31): every hit it makes is
+/// drawn. It reads the perception and the own body of `actor`, which no
+/// choice writes (ADR 0007, clause 4).
+fn aimed_attacks(store: &Store, perception: &Perception<'_>, actor: EntityId) -> Vec<Action> {
+    if !aims(store, actor) {
+        return Vec::new();
+    }
+    let from = perception.position(actor);
+    Direction::ALL
+        .into_iter()
+        .filter(|&direction| perception.map().allows_move(from, direction))
+        .filter_map(|direction| {
+            perception
+                .occupant(from.step(direction))
+                .map(|target| (direction, perception.body_plan(target)))
+        })
+        .flat_map(|(direction, plan)| {
+            plan.parts().iter().map(move |planned| Action::Attack {
+                direction,
+                aim: Some(planned.part()),
+            })
+        })
+        .collect()
+}
+
+/// B15, B31, B37: whether `actor` can aim: it holds a value of see, so it
+/// can name a part, and a value of strike, so it can attack at all. Its own
+/// body, which no choice writes (ADR 0007, clause 4).
+fn aims(store: &Store, actor: EntityId) -> bool {
+    let (plan, body) = (store.body_plan(actor), store.body(actor));
+    [Function::See, Function::Strike]
+        .into_iter()
+        .all(|wanted| !function::value(plan, body, wanted).is_nothing())
 }
 
 /// R9, A1, A5: the action that `submitted`, which the rules allow `actor`,
@@ -107,15 +185,38 @@ pub(crate) fn becomes(
     actor: EntityId,
     submitted: Action,
 ) -> (Action, ActionCost) {
-    // A1: a character's move into a creature it perceives as hostile is the
-    // attack on it, with the attack's outcome and cost (A5).
+    // A1, B32: a character's move into a creature it perceives as hostile is
+    // the plain attack on it, with the attack's outcome and cost (A5).
     let action = match submitted {
         Action::Move(direction) if combat::move_attacks(store, perception, actor, direction) => {
-            Action::Attack(direction)
+            Action::attack(direction)
         }
         other => other,
     };
-    (action, action.cost(store.speed(actor)))
+    let extra = extra_base_cost(perception, actor, action);
+    (action, action.cost(store.speed(actor), extra))
+}
+
+/// B27: the extra base cost the aim of `action` adds, by the weight of the
+/// part it names in the plan of its target: nothing for every other action.
+/// The rules allowed `action`, so the tile it strikes holds a target whose
+/// plan holds that part.
+fn extra_base_cost(perception: &Perception<'_>, actor: EntityId, action: Action) -> ActionCost {
+    let Action::Attack {
+        direction,
+        aim: Some(part),
+    } = action
+    else {
+        return ActionCost::new(0);
+    };
+    let to = perception.position(actor).step(direction);
+    let Some(target) = perception.occupant(to) else {
+        ash_core::invariant!("{actor:?} aims at {to:?}, which no entity holds")
+    };
+    match perception.body_plan(target).planned(part) {
+        Some(planned) => planned.extra_base_cost(),
+        None => ash_core::invariant!("the plan of {target:?} holds no {part:?}"),
+    }
 }
 
 /// F4: what the choice of `actor` changes, or `Refused` when `allowed`
@@ -172,7 +273,7 @@ pub(crate) fn resolve(
                 }
             }
         }
-        Action::Attack(direction) => combat::attack(store, actor, direction, draws),
+        Action::Attack { direction, aim } => combat::attack(store, actor, direction, aim, draws),
         // C29: a warn has no other effect.
         Action::Warn(target) => Outcome::Warned(target),
     };

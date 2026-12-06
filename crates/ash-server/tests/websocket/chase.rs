@@ -23,7 +23,7 @@ pub fn chase(world: &World, from: TilePosition, target: TilePosition) -> SimActi
         .into_iter()
         .filter_map(|offer| match offer.action {
             SimAction::Move(direction) => Some(direction),
-            SimAction::Wait | SimAction::Attack(_) | SimAction::Warn(_) => None,
+            SimAction::Wait | SimAction::Attack { .. } | SimAction::Warn(_) => None,
         })
         .min_by_key(|&direction| left(from.step(direction)))
         .map_or(SimAction::Wait, SimAction::Move)

@@ -160,7 +160,7 @@ fn a_missed_attack_on_the_neutral_creature_is_followed_by_its_change_of_disposit
     to_hunter(&mut world, hunter);
     let time = world.clock();
 
-    let changes = strike(&mut world, hunter, Action::Attack(Direction::South));
+    let changes = strike(&mut world, hunter, Action::attack(Direction::South));
 
     // A11: the miss, then the change of disposition. The creature is due
     // right after the attack and at the same time, so this list cannot tell
@@ -198,7 +198,7 @@ fn a_hit_on_the_neutral_creature_is_followed_by_the_state_of_the_part_its_bleedi
     to_hunter(&mut world, hunter);
     let time = world.clock();
 
-    let changes = strike(&mut world, hunter, Action::Attack(Direction::South));
+    let changes = strike(&mut world, hunter, Action::attack(Direction::South));
 
     // B36: the hit, then what the hit does to the creature. 3 of the 6
     // points of a quadruped torso is hurt, the wound makes it bleed, and the
@@ -267,7 +267,7 @@ fn only_the_character_the_provoked_creature_targets_perceives_it_hostile() {
             "seed {seed}"
         );
 
-        strike(&mut world, hunter, Action::Attack(Direction::South));
+        strike(&mut world, hunter, Action::attack(Direction::South));
 
         // C5: a disposition is toward one character, the target of the
         // intention that the creature forms at its turn and strikes.
@@ -313,7 +313,7 @@ fn the_next_move_into_the_provoked_creature_is_an_attack_that_adds_no_change_of_
             "seed {seed}"
         );
 
-        strike(&mut world, hunter, Action::Attack(Direction::South));
+        strike(&mut world, hunter, Action::attack(Direction::South));
         let changes = strike(&mut world, hunter, Action::Move(Direction::South));
 
         // A1: a hit or a miss of the creature, now hostile.
@@ -350,7 +350,7 @@ fn an_attack_into_an_empty_direction_is_refused_and_changes_no_disposition() {
     to_hunter(&mut world, hunter);
     let before = world.clone();
     // (7, 1) is floor, and no entity stands there (A3).
-    let empty = Action::Attack(Direction::North);
+    let empty = Action::attack(Direction::North);
     assert!(
         world.offers().iter().all(|offer| offer.action != empty),
         "an attack toward no entity is offered"
@@ -367,7 +367,7 @@ fn an_attack_into_an_empty_direction_is_refused_and_changes_no_disposition() {
     assert_eq!(world, before);
     // The index the refusal left is the one the attack that follows takes:
     // the first of the hunter, a miss.
-    let changes = strike(&mut world, hunter, Action::Attack(Direction::South));
+    let changes = strike(&mut world, hunter, Action::attack(Direction::South));
     assert_eq!(changes[0].kind, ChangeKind::Act(Outcome::Missed(creature)));
 }
 
@@ -382,7 +382,7 @@ fn the_run_replays_identically() {
         } = passage(seed);
         // The hunter strikes until the creature dies, and no snapshot shows
         // it: by an attack first, then by moves into it.
-        let mut action = Action::Attack(Direction::South);
+        let mut action = Action::attack(Direction::South);
         for _ in 0..MOST_TURNS {
             if disposition(&world, hunter, creature).is_none() {
                 break;

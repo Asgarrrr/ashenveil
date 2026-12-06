@@ -63,6 +63,19 @@ const COMMANDS: usize = 400;
 /// has lost live.
 const HITS: u64 = 3;
 
+/// B6, B27, R6: the parts of the biped plan, in plan order, each with the
+/// cost of an aimed attack at it at the speed 2 of a creature: the 100 of the
+/// attack and the extra of the weight of the part, halved and rounded up once.
+const BIPED_AIMS: [(Part, u64); 7] = [
+    (Part::Head, 150),
+    (Part::Eyes, 175),
+    (Part::Torso, 125),
+    (Part::RightArm, 150),
+    (Part::LeftArm, 150),
+    (Part::RightLeg, 125),
+    (Part::LeftLeg, 125),
+];
+
 /// Whether the first `HITS` strikes of `killer` all hit, each on the torso
 /// of the biped it strikes. The location of a hit is drawn (B25), so a seed
 /// that leaves it free leaves the time of the death free as well.
@@ -191,7 +204,7 @@ fn provoked_at(
     let creature = setup.create_entity(neutral, creature, Controller::Simulation);
     let mut world = setup.start();
     assert_eq!(world.submit(Action::Wait), Ok(()));
-    assert_eq!(world.submit(Action::Attack(toward)), Ok(()));
+    assert_eq!(world.submit(Action::attack(toward)), Ok(()));
     (world, character, creature)
 }
 
@@ -743,9 +756,20 @@ fn a_creature_that_attacks_holds_the_offer_of_a_warn_at_its_target_last_among_it
     // C30, R14: the offer reads the senses and the parameters, never the
     // intention. After its strike at zero, the provoked creature holds its
     // intention to attack the character next to it, to the west. Its offers:
-    // the wait, the moves clockwise from the north, the attack, then the
-    // warn, which costs 25 at speed 2.
-    for seed in ANY_SEEDS {
+    // the wait, the moves clockwise from the north, the attack, the aimed
+    // attacks at the parts of the character, then the warn, which costs 25 at
+    // speed 2.
+    //
+    // B31, B15: the strike of the character wounds one part of the creature,
+    // which the seed draws (B25). The eyes of a quadruped hold one point, so
+    // a hit there takes its sight and its aimed attacks with it; every other
+    // part leaves it whole enough to see and to strike. The seeds are the
+    // ones whose strike misses or lands elsewhere.
+    let striker = EntityId::new(1);
+    let seeing: [u64; 16] = seeds_where(|seed| {
+        !strikes(seed, striker, 0) || lands_on(seed, striker, 0, BodyPlan::Quadruped) != Part::Eyes
+    });
+    for seed in seeing {
         let (mut world, character, creature) = provoked(seed);
         play(
             &mut world,
@@ -763,8 +787,18 @@ fn a_creature_that_attacks_holds_the_offer_of_a_warn_at_its_target_last_among_it
         };
         let mut expected = vec![offer(Action::Wait, 25)];
         expected.extend(Direction::ALL.map(|direction| offer(Action::Move(direction), 50)));
-        expected.push(offer(Action::Attack(Direction::West), 50));
+        expected.push(offer(Action::attack(Direction::West), 50));
+        expected.extend(BIPED_AIMS.map(|(part, cost)| {
+            offer(
+                Action::Attack {
+                    direction: Direction::West,
+                    aim: Some(part),
+                },
+                cost,
+            )
+        }));
         expected.push(offer(Action::Warn(character), 25));
+
         assert_eq!(world.offers_of(creature), expected, "seed {seed}");
     }
 }
@@ -916,7 +950,7 @@ fn a_creature_whose_warned_target_dies_within_its_senses_chooses_again_at_its_ne
             &mut world,
             |world, awaited| match awaited {
                 awaited if awaited != killer => Action::Wait,
-                _ if world.is_embodied(victim) => Action::Attack(Direction::West),
+                _ if world.is_embodied(victim) => Action::attack(Direction::West),
                 _ if world.position(killer) == at(13, 7) => Action::Move(Direction::West),
                 _ => Action::Wait,
             },

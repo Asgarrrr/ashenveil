@@ -95,7 +95,7 @@ fn play(seed: u64) -> Option<Vec<Step>> {
                 .iter()
                 .find(|perceived| perceived.position == from.step(direction))
                 .map(|perceived| (perceived.entity, perceived.disposition)),
-            SimAction::Wait | SimAction::Attack(_) | SimAction::Warn(_) => None,
+            SimAction::Wait | SimAction::Attack { .. } | SimAction::Warn(_) => None,
         };
         assert_eq!(world.submit(action), Ok(()), "{action:?}");
         struck |= ahead == Some((hostile, Some(SimDisposition::Hostile)));

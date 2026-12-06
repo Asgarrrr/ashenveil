@@ -2,7 +2,7 @@
 // the command of each key and each wait of a rest, and redraws.
 
 import { draw, type View } from "./draw.js";
-import { Keyboard, REST } from "./keys.js";
+import { type Aimed, type Armed, Keyboard, REST } from "./keys.js";
 import { PerceivedWorld } from "./model.js";
 import { type Action, decodeServerMessage, encodeCommand, encodeHello, loadCodec } from "./protocol.js";
 import { next, order, type Rest, type Stop } from "./rest.js";
@@ -31,7 +31,7 @@ let stopped: Stop | undefined;
 
 connect();
 document.addEventListener("keydown", (event) => {
-  const attacking = keyboard.attacking;
+  const armed = keyboard.armed;
   if (event.repeat && event.code === REST) {
     // H9: a held rest key repeats no choice. Its repeat neither stops the
     // rest it ordered nor orders one after a stop. Only the last key pressed
@@ -43,8 +43,8 @@ document.addEventListener("keydown", (event) => {
     rest = undefined;
   } else if (answers(keyboard.press(event))) {
     event.preventDefault();
-  } else if (keyboard.attacking === attacking && stopped === undefined) {
-    // The status shows the armed attack or a stopped rest. A redraw
+  } else if (sameArmed(keyboard.armed, armed) && stopped === undefined) {
+    // The status shows the armed attack or aim, or a stopped rest. A redraw
     // rebuilds the lists and drops a text selection, so a key that changes
     // nothing redraws nothing.
     return;
@@ -54,18 +54,29 @@ document.addEventListener("keydown", (event) => {
   redraw();
 });
 
+/** Whether two armed states show the same thing on the page. */
+function sameArmed(a: Armed | undefined, b: Armed | undefined): boolean {
+  return typeof a === "object" && typeof b === "object" ? a.aimed === b.aimed : a === b;
+}
+
 /** True when the key `pressed` answered the turn: a command, or a rest's first wait. */
-function answers(pressed: Action | "rest" | undefined): boolean {
+function answers(pressed: Action | Aimed | "rest" | undefined): boolean {
   if (pressed === "rest") {
     rest = order(world);
     restAtTurn();
     return rest !== undefined;
   }
+  // B26, B30: a digit names a part among the aimed attacks offered toward
+  // its direction, in their order.
+  const action =
+    pressed?.kind === "aimed"
+      ? world.aimedAttacks(pressed.direction)[pressed.digit - 1]?.action
+      : pressed;
   // R14: only an offered action is sent, so none is refused.
-  if (pressed === undefined || world.controlled === undefined || world.costOf(pressed) === undefined) {
+  if (action === undefined || world.controlled === undefined || world.costOf(action) === undefined) {
     return false;
   }
-  answerTurn(world.controlled, pressed);
+  answerTurn(world.controlled, action);
   return true;
 }
 
@@ -131,7 +142,7 @@ function connect(): void {
 }
 
 function redraw(): void {
-  draw(view, world, socket !== undefined, keyboard.attacking, rest !== undefined, stopped);
+  draw(view, world, socket !== undefined, keyboard.armed, rest !== undefined, stopped);
 }
 
 /** The token of this browser's world, chosen once and kept. */

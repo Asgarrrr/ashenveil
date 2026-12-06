@@ -584,7 +584,7 @@ fn a_neutral_creature_next_to_a_character_never_attacks_until_provoked() {
     });
     let (mut world, character, creature) = provoked_neighbour(seed);
 
-    assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
+    assert_eq!(world.submit(Action::attack(Direction::East)), Ok(()));
 
     // B9, B37: the torso of the quadruped holds 6 points, so the hit of the
     // character leaves it hurt; the torso of the biped holds 8, so the first
@@ -706,7 +706,7 @@ fn in_the_skeleton_world_the_creature_kills_the_character_and_strikes_the_strang
     for _ in 0..MOST_TURNS {
         let creature_at = world.position(creature);
         let action = match direction_to(&world, creature_at) {
-            Some(direction) if !hit => Action::Attack(direction),
+            Some(direction) if !hit => Action::attack(direction),
             _ => move_toward(&world, creature_at),
         };
         let from = world.position(character);
@@ -802,7 +802,7 @@ fn in_the_skeleton_world_the_creature_kills_the_character_and_strikes_the_strang
         }
         let creature_at = world.position(creature);
         let action = direction_to(&world, creature_at)
-            .map_or_else(|| move_toward(&world, creature_at), Action::Attack);
+            .map_or_else(|| move_toward(&world, creature_at), Action::attack);
         assert_eq!(world.submit(action), Ok(()), "{action:?}");
     }
     // B36: a single hit leaves every part of a quadruped hurt or out of use,
@@ -862,7 +862,7 @@ fn in_the_skeleton_world_the_creature_kills_the_character_and_strikes_the_strang
 /// stranger arrives or `MOST_TURNS` have passed.
 fn provoked_until_the_arrival(seed: u64) -> (World, EntityId, EntityId) {
     let (mut world, character, creature) = provoked_neighbour(seed);
-    assert_eq!(world.submit(Action::Attack(Direction::East)), Ok(()));
+    assert_eq!(world.submit(Action::attack(Direction::East)), Ok(()));
     for _ in 0..MOST_TURNS {
         if world.stranger_of(character).is_some() {
             break;

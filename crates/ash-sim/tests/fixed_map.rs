@@ -268,7 +268,7 @@ fn with_the_start_tile_held_the_stranger_arrives_on_the_nearest_free_tile_first_
         assert!(turns < MOST_TURNS, "no stranger after {MOST_TURNS} turns");
         turns += 1;
         let action = if world.awaited() == striker && world.is_embodied(victim) {
-            Action::Attack(East)
+            Action::attack(East)
         } else {
             Action::Wait
         };
