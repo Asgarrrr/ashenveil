@@ -104,6 +104,14 @@ impl Value {
 /// none out of use. Halves, so a value stays a fraction of integers.
 const HALVES: u32 = 2;
 
+/// B14: the factor a body with no walk pays for a move: it crawls. It is
+/// also the cap of the factor of a walk that is worth less (reading 5).
+const CRAWL: u64 = 5;
+
+/// B17: what a whole body gives of think, in the halves of its value, so
+/// `2 - think` leaves a whole body's cost unchanged (reading 4).
+const WHOLE_THINK: u64 = 2;
+
 /// B12, reading 4: a factor the body of an entity applies to a cost, as a
 /// fraction of time units. It is the one path from the value of a function
 /// to a cost, so no call site transposes a numerator and a denominator
@@ -122,29 +130,62 @@ impl Factor {
     }
 }
 
-/// B12: the factor of a whole body: it leaves every cost as it is.
-const WHOLE: Factor = Factor {
-    numerator: 1,
-    denominator: 1,
-};
-
-/// B14: the factor walk applies to the cost of a move. This commit lays down
-/// the signature alone: no factor of a body reaches a cost yet, so
-/// `cargo xtask accept functions` fails by assertion and never by a type.
-pub(crate) fn walk(_plan: BodyPlan, _body: Body) -> Factor {
-    WHOLE
+/// B14, reading 5: the factor walk applies to the cost of a move: the
+/// smaller of the inverse of walk and the crawl. A body with no walk crawls,
+/// so no inverse of nothing divides. The cap is on the factor, not on the
+/// cost, so it composes with every other factor (reading 5).
+pub(crate) fn walk(plan: BodyPlan, body: Body) -> Factor {
+    let walk = value(plan, body, Function::Walk);
+    let (numerator, denominator) = (u64::from(walk.numerator()), u64::from(walk.denominator()));
+    let Some(crawling) = numerator.checked_mul(CRAWL) else {
+        ash_core::invariant!("the walk {walk:?} overflows the crawl")
+    };
+    if denominator > crawling {
+        return Factor {
+            numerator: CRAWL,
+            denominator: 1,
+        };
+    }
+    Factor {
+        numerator: denominator,
+        denominator: numerator,
+    }
 }
 
-/// B15: the factor strike applies to the cost of an attack. Neutral until
-/// the rules of this slice land, like `walk`.
-pub(crate) fn strike(_plan: BodyPlan, _body: Body) -> Factor {
-    WHOLE
+/// B15: the factor strike applies to the cost of an attack: the inverse of
+/// strike. The rules offer no attack to a body that strikes nothing (B15,
+/// B45), so a value of nothing prices no attack and crashes through
+/// `invariant!`.
+pub(crate) fn strike(plan: BodyPlan, body: Body) -> Factor {
+    let strike = value(plan, body, Function::Strike);
+    if strike.is_nothing() {
+        ash_core::invariant!("a body that strikes nothing prices no attack")
+    }
+    Factor {
+        numerator: u64::from(strike.denominator()),
+        denominator: u64::from(strike.numerator()),
+    }
 }
 
-/// B17: the factor think applies to every cost, the wait and the warn
-/// included. Neutral until the rules of this slice land, like `walk`.
-pub(crate) fn think(_plan: BodyPlan, _body: Body) -> Factor {
-    WHOLE
+/// B17, reading 4: the factor think applies to every cost, the wait and the
+/// warn included: `2 - think`, the share of think the body lost added to
+/// one. A hurt head costs half more.
+pub(crate) fn think(plan: BodyPlan, body: Body) -> Factor {
+    let think = value(plan, body, Function::Think);
+    let denominator = u64::from(think.denominator());
+    let (Some(whole), numerator) = (
+        denominator.checked_mul(WHOLE_THINK),
+        u64::from(think.numerator()),
+    ) else {
+        ash_core::invariant!("the think {think:?} overflows a factor")
+    };
+    match whole.checked_sub(numerator) {
+        Some(numerator) => Factor {
+            numerator,
+            denominator,
+        },
+        None => ash_core::invariant!("the think {think:?} is worth more than a whole body's"),
+    }
 }
 
 /// B15, B45: whether `body` can strike under `plan`. The rules offer no
