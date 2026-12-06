@@ -50,6 +50,14 @@ fn a_refused_choice_writes_no_intention() {
     );
 }
 
+/// B27: the extra base cost prices the part an aim names, so an action that
+/// names none takes none and a caller that passes one crashes.
+#[test]
+#[should_panic(expected = "invariant violated")]
+fn an_extra_base_cost_on_an_action_that_names_no_part_crashes() {
+    let _ = Action::Wait.cost(Speed::new(1), ActionCost::new(250));
+}
+
 #[test]
 #[should_panic(expected = "invariant violated")]
 fn an_entity_out_of_its_turn_crashes() {

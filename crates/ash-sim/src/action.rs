@@ -53,8 +53,14 @@ impl Action {
     /// base cost an aim adds, and nothing for every other action: it reads
     /// the weight of the named part in the plan of the target, which `self`
     /// does not carry, so `becomes` is the one rule that computes it. No
-    /// factor of the body reaches a cost yet.
+    /// factor of the body reaches a cost yet. Every part of a plan weighs at
+    /// least 1, so an aim adds 150 at the least and every other action adds
+    /// nothing: an extra on an action that names no part is a violated
+    /// invariant, not a cost.
     pub fn cost(self, speed: Speed, extra: ActionCost) -> ActionCost {
+        if extra.units() != 0 && !matches!(self, Self::Attack { aim: Some(_), .. }) {
+            ash_core::invariant!("{self:?} names no part, so {extra:?} prices nothing");
+        }
         let base: u64 = match self {
             Self::Move(_) | Self::Attack { .. } => 100,
             Self::Wait | Self::Warn(_) => 50,
