@@ -7,8 +7,9 @@ use alloc::vec::Vec;
 use ash_core::entity::EntityId;
 use ash_core::time::ActionCost;
 
-use crate::body::Body;
+use crate::body::bleeding::Drain;
 use crate::body::plan::BodyPlan;
+use crate::body::{self, Body};
 use crate::combat;
 use crate::effect::Effect;
 use crate::world::Store;
@@ -28,6 +29,7 @@ pub(crate) fn waited(store: &Store, entity: EntityId, cost: ActionCost) -> Vec<E
     if before.is_whole(plan) {
         return Vec::new();
     }
+    let at = store.clock();
     let healing_time = store.healing_time(entity);
     let Some(waited) = store.waiting_time(entity).checked_add(cost.units()) else {
         ash_core::invariant!("the waiting time of {entity:?} overflows")
@@ -44,17 +46,28 @@ pub(crate) fn waited(store: &Store, entity: EntityId, cost: ActionCost) -> Vec<E
         }
         body = body.healed(plan);
     }
-    let Some(remainder) = waited.checked_rem(healing_time.get()) else {
+    let Some(kept) = waited.checked_rem(healing_time.get()) else {
         ash_core::invariant!("{entity:?} has no healing time")
     };
+    // B21, reading 9: a wait that heals the torso changes the value of
+    // retain, so the loss up to this turn is counted before it.
+    let counted = body::counted(store, entity, at);
+    let wounds = store.wounds(entity);
+    let during = Drain::of(plan, before, wounds.iter().copied(), at);
+    let drain = Drain::of(plan, body, wounds.iter().copied(), at);
     let mut effects = alloc::vec![Effect::Wait {
         entity,
         body,
-        waiting_time: remainder,
+        remainder: counted,
+        waiting_time: kept,
     }];
-    if body != before {
-        effects.extend(combat::perceived_health(store, entity, before, body));
-    }
+    effects.extend(combat::perceived_health(
+        store,
+        entity,
+        at,
+        (before, during),
+        (body, drain),
+    ));
     effects
 }
 

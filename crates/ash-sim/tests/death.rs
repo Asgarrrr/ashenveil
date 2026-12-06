@@ -86,6 +86,7 @@ fn names(change: PerceivedChange, entity: EntityId) -> bool {
             | ChangeKind::Disposition { .. }
             | ChangeKind::Arrival(_)
             | ChangeKind::PartState { .. }
+            | ChangeKind::Bleeds(_)
             | ChangeKind::Health(_) => false,
             ChangeKind::Act(
                 Outcome::Bumped(target)
@@ -104,6 +105,16 @@ fn wounded(entity: EntityId) -> PerceivedChange {
         time: Time::ZERO,
         entity,
         kind: ChangeKind::Condition(Condition::Wounded),
+    }
+}
+
+/// B20, B34: the sign the first hit on `entity` shows at time zero: the
+/// wound it opened bleeds.
+fn bleeds(entity: EntityId) -> PerceivedChange {
+    PerceivedChange {
+        time: Time::ZERO,
+        entity,
+        kind: ChangeKind::Bleeds(true),
     }
 }
 
@@ -292,8 +303,9 @@ fn strike_a_character(seed: u64, hits: usize) -> (World, EntityId) {
 }
 
 #[test]
-fn a_creature_dies_when_live_is_nothing_and_its_death_is_perceived_right_after() {
+fn a_creature_dies_when_live_or_its_blood_is_nothing_and_its_death_is_perceived() {
     let mut misses_per_hunt = Vec::new();
+    let (mut killed_by_a_hit, mut bled_out) = (0, 0);
     for seed in seeds_of_hunts::<24>(&[0, 1]) {
         // The hostile creature, then the neutral one: an attack strikes
         // either (A3), and both follow the quadruped plan (B6).
@@ -325,8 +337,11 @@ fn a_creature_dies_when_live_is_nothing_and_its_death_is_perceived_right_after()
             assert!(hits.len() > 1, "seed {seed}, prey {prey}: {changes:?}");
             misses_per_hunt.push(strike(&|outcome| outcome == Outcome::Missed(target)).len());
 
-            // D1, B36: the death is the change right after the lethal hit,
-            // at the same time, and the only death.
+            // D1, B13, B22, B36: the only death of the run is the target's.
+            // A hit that empties a carrier of live kills at once, so the
+            // death is the change right after it, at its time; blood that
+            // the wounds drained kills between two turns, later than the
+            // last hit.
             let lethal = *hits.last().expect("a lethal hit");
             let time = changes[lethal].time;
             let deaths: Vec<(usize, PerceivedChange)> = changes
@@ -335,18 +350,22 @@ fn a_creature_dies_when_live_is_nothing_and_its_death_is_perceived_right_after()
                 .enumerate()
                 .filter(|(_, change)| change.kind == ChangeKind::Death)
                 .collect();
+            let [(index, death)] = deaths[..] else {
+                panic!("seed {seed}, prey {prey}: {deaths:?}")
+            };
             assert_eq!(
-                deaths,
-                [(
-                    lethal + 1,
-                    PerceivedChange {
-                        time,
-                        entity: target,
-                        kind: ChangeKind::Death,
-                    }
-                )],
+                (death.entity, death.kind),
+                (target, ChangeKind::Death),
                 "seed {seed}, prey {prey}"
             );
+            if index == lethal + 1 {
+                assert_eq!(death.time, time, "seed {seed}, prey {prey}");
+                killed_by_a_hit += 1;
+            } else {
+                assert!(death.time > time, "seed {seed}, prey {prey}");
+                assert!(index > lethal, "seed {seed}, prey {prey}");
+                bled_out += 1;
+            }
             // The earlier hits left the creature in the world: the lethal
             // one comes last.
             assert!(hits[0] < lethal);
@@ -365,6 +384,9 @@ fn a_creature_dies_when_live_is_nothing_and_its_death_is_perceived_right_after()
         misses_per_hunt.iter().any(|&misses| misses > 1),
         "{misses_per_hunt:?}"
     );
+    // Both deaths happen among these hunts, so both branches above ran.
+    assert!(killed_by_a_hit > 0);
+    assert!(bled_out > 0);
 }
 
 #[test]
@@ -441,6 +463,7 @@ fn the_world_runs_on_past_the_scheduler_entry_of_the_dead_creature() {
                 | ChangeKind::Disposition { .. }
                 | ChangeKind::Arrival(_)
                 | ChangeKind::PartState { .. }
+                | ChangeKind::Bleeds(_)
                 | ChangeKind::Health(_) => None,
             })
             .collect();
@@ -486,6 +509,7 @@ fn at_a_tie_the_entry_of_the_dead_creature_acts_nothing_and_draws_nothing() {
                     state: PartState::Hurt,
                 },
             },
+            bleeds(cast.creature),
             wounded(cast.creature),
             hit_by(cast.second),
             PerceivedChange {
@@ -513,7 +537,14 @@ fn at_a_tie_the_entry_of_the_dead_creature_acts_nothing_and_draws_nothing() {
         assert!(never_drew(&world, cast.creature), "seed {seed}");
         assert_eq!(world.submit(Action::Attack(Direction::West)), Ok(()));
         let (first_strike, second_strike) = (strikes(seed, third, 0), strikes(seed, third, 1));
-        let strike = &world.perceived_changes()[killed.len()..];
+        // B23: an event of a body comes before the turns of its time, so the
+        // time holds out the loss of blood of a later one, which the window
+        // after the strike would otherwise carry.
+        let strike: Vec<PerceivedChange> = world.perceived_changes()[killed.len()..]
+            .iter()
+            .filter(|change| change.time == Time::ZERO)
+            .copied()
+            .collect();
         if first_strike {
             assert!(
                 matches!(
@@ -526,7 +557,15 @@ fn at_a_tie_the_entry_of_the_dead_creature_acts_nothing_and_draws_nothing() {
                 matches!(strike[1].kind, ChangeKind::Health(_)) && strike[1].entity == cast.second,
                 "seed {seed}: {strike:?}"
             );
-            assert_eq!(strike.last(), Some(&wounded(cast.second)), "seed {seed}");
+            // B20, B34, B35: the wound it opened bleeds, and the body it
+            // left short of whole is wounded. The state of the part comes
+            // before them when the hit left it hurt, which part being the
+            // business of `body.rs`.
+            assert_eq!(
+                strike[strike.len() - 2..],
+                [bleeds(cast.second), wounded(cast.second)],
+                "seed {seed}"
+            );
         } else {
             assert_eq!(
                 strike,
@@ -588,9 +627,10 @@ fn at_a_tie_with_a_living_creature_the_entry_of_the_dead_creature_draws_nothing(
         assert_eq!(deaths(&world), [dead], "seed {seed}");
 
         // The world passed the entry of the dead creature, then the living
-        // creature took its turn: the roam drew once. Five changes come
-        // before its act: the two hits, the state of the part and the change
-        // of condition after the first (B35, B36), and the death.
+        // creature took its turn: the roam drew once. Six changes come
+        // before its act: the two hits, the state of the part, the bleeding
+        // and the change of condition after the first (B20, B34 to B36), and
+        // the death.
         assert_eq!(
             (world.awaited(), world.clock()),
             (third, Time::ZERO),
@@ -599,7 +639,7 @@ fn at_a_tie_with_a_living_creature_the_entry_of_the_dead_creature_draws_nothing(
         let changes = world.perceived_changes();
         assert!(
             matches!(
-                changes[5..],
+                changes[6..],
                 [PerceivedChange { entity, kind: ChangeKind::Act(_), .. }] if entity == living
             ),
             "seed {seed}: {changes:?}"
@@ -613,7 +653,7 @@ fn at_a_tie_with_a_living_creature_the_entry_of_the_dead_creature_draws_nothing(
         assert!(never_drew(&world, dead), "seed {seed}");
         assert_eq!(world.submit(Action::Attack(Direction::West)), Ok(()));
         let (first_strike, second_strike) = (strikes(seed, third, 0), strikes(seed, third, 1));
-        let acted = world.perceived_changes()[6];
+        let acted = world.perceived_changes()[7];
         assert_eq!(
             (acted.time, acted.entity),
             (Time::ZERO, third),
@@ -788,16 +828,16 @@ fn an_entity_created_after_a_death_gets_an_id_never_issued_before() {
             }),
             "third {with_third}: {stranger:?} never acts"
         );
-        // The dead creature is named by the two hits, the state of the part
-        // and the change of condition after the first (B35, B36), and the
-        // death, then never again.
+        // The dead creature is named by the two hits, the state of the part,
+        // the bleeding and the change of condition after the first (B20,
+        // B34 to B36), and the death, then never again.
         assert!(
-            world.perceived_changes()[..5]
+            world.perceived_changes()[..6]
                 .iter()
                 .all(|&change| names(change, cast.creature))
         );
         assert!(
-            world.perceived_changes()[5..]
+            world.perceived_changes()[6..]
                 .iter()
                 .all(|&change| !names(change, cast.creature))
         );

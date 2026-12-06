@@ -9,10 +9,13 @@ use core::num::NonZeroU64;
 use ash_core::draw::{self, Purpose};
 use ash_core::entity::EntityId;
 use ash_core::tile::Direction;
+use ash_core::time::Time;
 
-use crate::body::Body;
+use crate::body::bleeding::Drain;
 use crate::body::function::{self, Function};
 use crate::body::plan::{BodyPlan, Part};
+use crate::body::wound::Wound;
+use crate::body::{self, Body};
 use crate::death;
 use crate::effect::Effect;
 use crate::perception::{self, ChangeKind, Disposition, Outcome, PerceivedChange, Perception};
@@ -157,63 +160,114 @@ fn harmed(store: &Store, attacker: EntityId, target: EntityId) -> Effect {
     }
 }
 
-/// B7 to B10, B13, B36: what a hit on `part` of `target` changes, in order.
-/// The part loses 3 points, never below zero, and a part out of use loses
-/// none. The target dies when the value of live becomes nothing, a character
-/// or a creature alike, with the effects of a death (D1). A target that
-/// lives on is perceived through `perceived_health`, at the time of the hit.
+/// B7 to B11, B13, B21, B36: what a hit on `part` of `target` changes, in
+/// order. The loss of its bleeding up to the hit is counted first
+/// (reading 9); the part then loses 3 points, never below zero, and a part
+/// out of use loses none. The hit opens a wound on that part, whatever its
+/// state (B10, B11), and the next event of its body follows it. The target
+/// dies when the value of live becomes nothing, a character or a creature
+/// alike, with the effects of a death (D1). A target that lives on is
+/// perceived through `perceived_health`, at the time of the hit.
 fn hit(store: &Store, target: EntityId, part: Part) -> Vec<Effect> {
+    let at = store.clock();
     let plan = store.body_plan(target);
     let before = store.body(target);
     let body = before.hit(plan, part);
+    let remainder = body::counted(store, target, at);
     let mut effects = alloc::vec![Effect::Damage {
         entity: target,
         body,
+        remainder,
     }];
     if function::value(plan, body, Function::Live).is_nothing() {
-        effects.extend(death::effects(store, target));
+        effects.extend(death::effects(store, target, at));
         return effects;
     }
-    effects.extend(perceived_health(store, target, before, body));
+    let wound = Wound::opened(part, at);
+    let during = Drain::of(plan, before, store.wounds(target).iter().copied(), at);
+    let mut wounds = store.wounds(target).to_vec();
+    wounds.push(wound);
+    let drain = Drain::of(plan, body, wounds.iter().copied(), at);
+    effects.push(Effect::Wound {
+        entity: target,
+        wound,
+    });
+    effects.extend(perceived_health(
+        store,
+        target,
+        at,
+        (before, during),
+        (body, drain),
+    ));
     effects
 }
 
+/// B33, H6: the new numbers of the body of `entity` at `at`, which only its
+/// own controller receives, and only when it is a character (R18, B34).
+pub(crate) fn perceived_numbers(
+    store: &Store,
+    entity: EntityId,
+    at: Time,
+    body: Body,
+    drain: Drain,
+) -> Option<Effect> {
+    let plan = store.body_plan(entity);
+    (store.species(entity) == Species::Character).then(|| {
+        Effect::Perceive(PerceivedChange {
+            time: at,
+            entity,
+            kind: ChangeKind::Health(perception::own_health(plan, body, drain)),
+        })
+    })
+}
+
 /// B33 to B36, H6: what is perceived of `entity`, which lives on, when its
-/// body goes from `before` to `after`, in order, at the time of the turn. A
-/// character perceives its own new numbers; then every other character
-/// perceives the new state of each part that changed state, in plan order,
+/// body and what its wounds drain go from `before` to `after`, in order, at
+/// `at`. A character perceives its own new numbers, when one of them
+/// changed; then every other character perceives the new state of each part
+/// that changed state, in plan order, a body that starts or stops bleeding,
 /// and the new condition, if it changed.
 pub(crate) fn perceived_health(
     store: &Store,
     entity: EntityId,
-    before: Body,
-    after: Body,
+    at: Time,
+    before: (Body, Drain),
+    after: (Body, Drain),
 ) -> impl Iterator<Item = Effect> {
+    let (was, drained) = before;
+    let (body, drain) = after;
     let perceived = move |kind| {
         Effect::Perceive(PerceivedChange {
-            time: store.clock(),
+            time: at,
             entity,
             kind,
         })
     };
     let plan = store.body_plan(entity);
-    let health = (store.species(entity) == Species::Character)
-        .then(|| perceived(ChangeKind::Health(perception::own_health(plan, after))));
+    let health = ((body, drain) != (was, drained))
+        .then(|| perceived_numbers(store, entity, at, body, drain))
+        .flatten();
     let states: Vec<Effect> = plan
         .parts()
         .iter()
         .map(|planned| planned.part())
-        .filter(|&part| after.state(plan, part) != before.state(plan, part))
+        .filter(|&part| body.state(plan, part) != was.state(plan, part))
         .map(|part| {
             perceived(ChangeKind::PartState {
                 part,
-                state: after.state(plan, part),
+                state: body.state(plan, part),
             })
         })
         .collect();
-    let condition = (condition(plan, after) != condition(plan, before))
-        .then(|| perceived(ChangeKind::Condition(condition(plan, after))));
-    health.into_iter().chain(states).chain(condition)
+    let bleeds =
+        (drain.bleeds() != drained.bleeds()).then(|| perceived(ChangeKind::Bleeds(drain.bleeds())));
+    let condition = (condition(plan, body) != condition(plan, was))
+        .then(|| perceived(ChangeKind::Condition(condition(plan, body))));
+    health
+        .into_iter()
+        .chain(states)
+        .chain(bleeds)
+        .chain(condition)
 }
 
 #[cfg(test)]

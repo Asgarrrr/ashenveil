@@ -7,9 +7,11 @@ use ash_core::tile::{Direction, Terrain, TilePosition};
 use ash_core::time::Time;
 
 use crate::action::Offer;
+use crate::body::bleeding::Drain;
+use crate::body::blood::Blood;
 use crate::body::function::Carried;
 use crate::body::plan::{BodyPlan, PARTS, Part};
-use crate::body::{Blood, Body, PartState};
+use crate::body::{self, Body, PartState};
 use crate::combat::{self, Condition};
 use crate::death::Died;
 use crate::intention;
@@ -44,6 +46,10 @@ pub enum ChangeKind {
     /// B36). Only another character perceives it: the character it belongs
     /// to reads its numbers instead (B33, B34).
     PartState { part: Part, state: PartState },
+    /// A hit left the entity bleeding, or the last of its wounds stopped
+    /// (B20, B34, B36). Only another character perceives it: the character it
+    /// belongs to reads its bleeding in numbers instead (B33).
+    Bleeds(bool),
     /// A hit or a wait left the character with this body (B33, H6): the
     /// change after it, at the same time, before any change of a part state
     /// or of the condition (B36). Only that character perceives it (R18).
@@ -94,13 +100,15 @@ pub enum Disposition {
 
 /// Whether `character` perceives `change`, a change of its lifetime (D5,
 /// D11). Under whole-map perception (R16), it perceives every kind but
-/// four: the body numbers of another entity (R18, B33), its own condition
-/// and its own part states, which its numbers already give (B34), and a
-/// disposition toward another character (C5).
+/// four: the body numbers of another entity (R18, B33), its own condition,
+/// its own part states and its own bleeding, which its numbers already give
+/// (B34), and a disposition toward another character (C5).
 pub(crate) fn perceives(character: EntityId, change: &PerceivedChange) -> bool {
     match change.kind {
         ChangeKind::Health(_) => change.entity == character,
-        ChangeKind::Condition(_) | ChangeKind::PartState { .. } => change.entity != character,
+        ChangeKind::Condition(_) | ChangeKind::PartState { .. } | ChangeKind::Bleeds(_) => {
+            change.entity != character
+        }
         ChangeKind::Disposition { toward, .. } => toward == character,
         ChangeKind::Act(_) | ChangeKind::Death | ChangeKind::Arrival(_) => true,
     }
@@ -251,8 +259,8 @@ impl<'w> Perception<'w> {
     }
 
     /// What the viewer perceives of the body of `entity` (B34, B35, R16):
-    /// the state of each part, what each part carries and the condition.
-    /// Never a number (R18).
+    /// the state of each part, what each part carries, whether it bleeds and
+    /// the condition. Never a number (R18).
     ///
     /// For an entity sensed only by a past strike or bump, it reads the body
     /// that entity holds now, not one the contact gave. No rule reads it for
@@ -260,25 +268,34 @@ impl<'w> Perception<'w> {
     /// act on the true state of an entity out of its senses (pillar 2, C19).
     pub(crate) fn sensed_health(&self, entity: EntityId) -> SensedHealth {
         let sensed = self.sensed(entity).entity;
-        sensed_health(self.store.body_plan(sensed), self.store.body(sensed))
+        sensed_health(
+            self.store.body_plan(sensed),
+            self.store.body(sensed),
+            body::drain_of(self.store, sensed, self.time()).bleeds(),
+        )
     }
 }
 
 /// B33: what a character perceives of its own body: the points and the
-/// maximum of each part of its plan, and its blood. Only that character
-/// perceives it (R18).
+/// maximum of each part of its plan, its blood, and what its wounds drain.
+/// Only that character perceives it (R18).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OwnHealth {
     pub body: PerceivedBody<PartPoints>,
     pub blood: Blood,
+    /// B33: its bleeding per 100 time units, and the blood its wounds will
+    /// still drain at its present value of retain.
+    pub drain: Drain,
 }
 
 /// B34, B35: what every other character perceives of a body: the state of
-/// each part of its plan, what each part carries, and its condition. Never
-/// a number (R18).
+/// each part of its plan, what each part carries, whether it bleeds, and its
+/// condition. Never a number (R18).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SensedHealth {
     pub body: PerceivedBody<PartSigns>,
+    /// B34: whether it bleeds, a sign and no number.
+    pub bleeds: bool,
     pub condition: Condition,
 }
 
@@ -342,7 +359,7 @@ impl<T: Copy> PerceivedBody<T> {
 /// B33: the numbers of `body` under `plan`, for its own controller alone
 /// (R18). It takes the body, not an entity: a rule shows the body its
 /// effects leave, which the store does not hold yet (F4).
-pub(crate) fn own_health(plan: BodyPlan, body: Body) -> OwnHealth {
+pub(crate) fn own_health(plan: BodyPlan, body: Body, drain: Drain) -> OwnHealth {
     OwnHealth {
         body: PerceivedBody::of_plan(plan, |part| PartPoints {
             current: body.points(plan, part),
@@ -352,11 +369,13 @@ pub(crate) fn own_health(plan: BodyPlan, body: Body) -> OwnHealth {
             },
         }),
         blood: body.blood(),
+        drain,
     }
 }
 
-/// B34, B35: the signs `body` shows to every other character under `plan`.
-pub(crate) fn sensed_health(plan: BodyPlan, body: Body) -> SensedHealth {
+/// B34, B35: the signs `body` shows to every other character under `plan`,
+/// bleeding or not.
+pub(crate) fn sensed_health(plan: BodyPlan, body: Body, bleeds: bool) -> SensedHealth {
     SensedHealth {
         body: PerceivedBody::of_plan(plan, |part| PartSigns {
             state: body.state(plan, part),
@@ -365,6 +384,7 @@ pub(crate) fn sensed_health(plan: BodyPlan, body: Body) -> SensedHealth {
                 None => ash_core::invariant!("{plan:?} holds no {part:?}"),
             },
         }),
+        bleeds,
         condition: combat::condition(plan, body),
     }
 }

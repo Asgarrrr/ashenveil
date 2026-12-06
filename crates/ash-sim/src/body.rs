@@ -4,25 +4,27 @@
 //!
 //! There is no total of points, current or maximum (B8).
 
+pub mod bleeding;
+pub mod blood;
 pub mod combine;
 pub mod function;
 pub mod plan;
+pub mod wound;
 
+use ash_core::entity::EntityId;
+use ash_core::time::Time;
+
+use bleeding::Drain;
+use blood::{Blood, Remainder};
 use plan::{BodyPlan, PARTS, Part};
+
+use crate::world::Store;
 
 /// B8: the points a hit removes from the part it lands on.
 const DAMAGE: u32 = 3;
 
 /// B38, B39: the points one reach of the healing time gives.
 const REGAINED: u32 = 1;
-
-/// B19: the blood reserve of an entity: a current number and a maximum. Its
-/// species sets the maximum (C34).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Blood {
-    pub current: u32,
-    pub max: u32,
-}
 
 /// B9: the state of one part. Derived from its points and its maximum,
 /// never saved.
@@ -79,6 +81,12 @@ impl Body {
     /// B19: its blood reserve.
     pub fn blood(self) -> Blood {
         self.blood
+    }
+
+    /// B21: this body with `blood` in place of its reserve, which the loss
+    /// of a bleeding leaves.
+    pub fn with_blood(self, blood: Blood) -> Self {
+        Self { blood, ..self }
     }
 
     /// B2: the current points of `part`. A part `plan` does not hold
@@ -167,6 +175,39 @@ impl Body {
             None => ash_core::invariant!("{plan:?} holds no {part:?}"),
         }
     }
+}
+
+/// B20, B33: what the wounds of `entity` drain at `at`: its bleeding and the
+/// blood they will still drain (ADR 0008, clause 3).
+pub(crate) fn drain_of(store: &Store, entity: EntityId, at: Time) -> Drain {
+    Drain::of(
+        store.body_plan(entity),
+        store.body(entity),
+        store.wounds(entity).iter().copied(),
+        at,
+    )
+}
+
+/// B21, reading 9: the remainder of `entity` with the loss of its bleeding
+/// counted up to `at`, which every change of its body counts first. No whole
+/// blood point leaves here: the event of a body comes before every turn of
+/// its time (B23), so a point that was due has already left, and one that
+/// leaves here crashes through `invariant!`.
+pub(crate) fn counted(store: &Store, entity: EntityId, at: Time) -> Remainder {
+    let (plan, body) = (store.body_plan(entity), store.body(entity));
+    let remainder = store.remainder(entity);
+    let bleeding = Drain::of(
+        plan,
+        body,
+        store.wounds(entity).iter().copied(),
+        remainder.counted(),
+    )
+    .bleeding();
+    let (blood, counted) = remainder.lost(body.blood(), bleeding, at);
+    if blood != body.blood() {
+        ash_core::invariant!("a blood point of {entity:?} left outside the event of its body")
+    }
+    counted
 }
 
 #[cfg(test)]

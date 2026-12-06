@@ -5,7 +5,9 @@ use super::*;
 /// B6, B33: the bytes of a character's own biped body: the tag of its plan,
 /// the count of its parts, then its seven parts in plan order, each its own
 /// tag, its points — its tag plus one — and a maximum of 10; then its
-/// blood, 15 of 20. The points pin the plan order against the part tags.
+/// blood, 15 of 20, its bleeding of 2 per 100 time units and the 5 blood its
+/// wounds will still drain. The points pin the plan order against the part
+/// tags.
 fn own_body_bytes() -> Vec<u8> {
     let mut bytes = vec![0];
     bytes.extend(7_u32.to_le_bytes());
@@ -16,6 +18,8 @@ fn own_body_bytes() -> Vec<u8> {
     }
     bytes.extend(15_u32.to_le_bytes());
     bytes.extend(20_u32.to_le_bytes());
+    bytes.extend(2_u64.to_le_bytes());
+    bytes.extend(5_u32.to_le_bytes());
     bytes
 }
 
@@ -29,7 +33,7 @@ const OWN_BODY_JSON: &str = concat!(
     r#"{"part":"left_arm","current":5,"max":10},"#,
     r#"{"part":"right_leg","current":6,"max":10},"#,
     r#"{"part":"left_leg","current":7,"max":10}"#,
-    r#"],"blood":15,"blood_max":20}"#,
+    r#"],"blood":15,"blood_max":20,"bleeding":2,"still_to_drain":5}"#,
 );
 
 #[test]
@@ -136,6 +140,7 @@ fn the_snapshot_json_names_each_condition() {
                         state: PartState::Unhurt,
                         carries: Carried::of([true, false, false, false, false, false]),
                     }),
+                    bleeds: false,
                     condition,
                 }),
             })
@@ -220,7 +225,7 @@ fn each_perceived_change_crosses_as_its_json() {
     // Tag 2 is a perceived change; its next tag is the kind of change.
     let own_body = own_body_bytes();
     let health = format!(r#"{{"kind":"health","time":25,"entity":2,"health":{OWN_BODY_JSON}}}"#);
-    let changes: [(&[&[u8]], &str); 15] = [
+    let changes: [(&[&[u8]], &str); 17] = [
         (
             &[&[2, 0], &time, &entity, &[0, 4]],
             r#"{"kind":"act","time":25,"entity":2,"outcome":{"kind":"stepped","direction":"south"}}"#,
@@ -277,6 +282,14 @@ fn each_perceived_change_crosses_as_its_json() {
         (
             &[&[2, 6], &time, &entity, &[2, 1]],
             r#"{"kind":"part_state","time":25,"entity":2,"part":"torso","state":"hurt"}"#,
+        ),
+        (
+            &[&[2, 7], &time, &entity, &[1]],
+            r#"{"kind":"bleeds","time":25,"entity":2,"bleeds":true}"#,
+        ),
+        (
+            &[&[2, 7], &time, &entity, &[0]],
+            r#"{"kind":"bleeds","time":25,"entity":2,"bleeds":false}"#,
         ),
     ];
     for (fields, change) in changes {

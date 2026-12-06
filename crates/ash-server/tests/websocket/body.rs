@@ -20,7 +20,7 @@ pub const BIPED: [(Part, u32, &[Function]); 7] = [
     (Part::LeftLeg, 4, &[Function::Walk]),
 ];
 
-/// B19: the blood of a character, which no rule of this slice lowers (B22).
+/// B19: the whole blood of a character.
 pub const BLOOD: u32 = 20;
 
 /// B38: the numbers of a whole biped body: every part at its maximum, and
@@ -36,7 +36,9 @@ pub fn with(part: Part, current: u32) -> OwnHealth {
 }
 
 /// The numbers of a biped body whose each part holds what `points` gives
-/// it, from the part and its maximum.
+/// it, from the part and its maximum. Its blood is whole and nothing
+/// drains: a body that bleeds overrides `blood`, `bleeding` and
+/// `still_to_drain` (B33).
 pub fn of(points: impl Fn(Part, u32) -> u32) -> OwnHealth {
     OwnHealth {
         body: PerceivedBody::of_plan(BodyPlan::Biped, |part| {
@@ -48,17 +50,20 @@ pub fn of(points: impl Fn(Part, u32) -> u32) -> OwnHealth {
         }),
         blood: BLOOD,
         blood_max: BLOOD,
+        bleeding: 0,
+        still_to_drain: 0,
     }
 }
 
 /// B34, B38: the signs a whole biped body shows: every part unhurt, each
-/// naming the functions it carries, and `condition`.
+/// naming the functions it carries, no bleeding, and `condition`.
 pub fn sensed_whole(condition: Condition) -> SensedHealth {
     SensedHealth {
         body: PerceivedBody::of_plan(BodyPlan::Biped, |part| PartSigns {
             state: PartState::Unhurt,
             carries: carried(part),
         }),
+        bleeds: false,
         condition,
     }
 }

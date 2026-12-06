@@ -48,11 +48,14 @@ fn points_bytes(tag: u8) -> Vec<u8> {
 }
 
 /// The bytes of a character's own biped body: each part at its own tag of
-/// 10 points, then its blood, 15 of 20.
+/// 10 points, then its blood, 15 of 20, then its bleeding, 2 per 100 time
+/// units, and the 5 blood its wounds will still drain.
 fn own_body_bytes() -> Vec<u8> {
     let mut bytes = body_bytes(points_bytes);
     bytes.extend(15_u32.to_le_bytes());
     bytes.extend(20_u32.to_le_bytes());
+    bytes.extend(2_u64.to_le_bytes());
+    bytes.extend(5_u32.to_le_bytes());
     bytes
 }
 
@@ -65,6 +68,8 @@ fn own_body() -> OwnHealth {
         }),
         blood: 15,
         blood_max: 20,
+        bleeding: 2,
+        still_to_drain: 5,
     }
 }
 
@@ -73,9 +78,10 @@ fn own_body() -> OwnHealth {
 const SIGNS: [u8; 7] = [1, 1, 1, 0, 0, 0, 0];
 
 /// The bytes of the signs a biped body shows: every part hurt, carrying
-/// live and walk, the whole body wounded.
+/// live and walk, the body bleeding, the whole body wounded.
 fn sensed_body_bytes() -> Vec<u8> {
     let mut bytes = body_bytes(|_| SIGNS.to_vec());
+    bytes.push(1);
     bytes.push(1);
     bytes
 }
@@ -90,6 +96,7 @@ fn sensed_body() -> SensedHealth {
             state: PartState::Hurt,
             carries: Carried::of(held),
         }),
+        bleeds: true,
         condition: Condition::Wounded,
     }
 }
@@ -278,6 +285,8 @@ fn server_messages() -> Vec<ServerMessage> {
         health_change(u64::MAX, u32::MAX),
         part_state_change(200, 0, Part::Torso, PartState::Hurt),
         part_state_change(u64::MAX, u32::MAX, Part::RearLeftLeg, PartState::OutOfUse),
+        bleeds_change(200, 1, true),
+        bleeds_change(u64::MAX, u32::MAX, false),
         ServerMessage::Refused,
         ServerMessage::Quarantined,
         ServerMessage::ControllerTaken,
@@ -329,6 +338,14 @@ fn part_state_change(time: u64, entity: u32, part: Part, state: PartState) -> Se
         time: Time::new(time),
         entity: EntityId::new(entity),
         kind: ChangeKind::PartState { part, state },
+    })
+}
+
+fn bleeds_change(time: u64, entity: u32, bleeds: bool) -> ServerMessage {
+    ServerMessage::Perceived(PerceivedChange {
+        time: Time::new(time),
+        entity: EntityId::new(entity),
+        kind: ChangeKind::Bleeds(bleeds),
     })
 }
 
@@ -537,9 +554,9 @@ fn a_malformed_change_of_condition_is_refused() {
             "a change of condition with {rest:?} decodes"
         );
     }
-    // No kind follows the state of a part, with the bytes of a death, of a
+    // No kind follows a body that bleeds, with the bytes of a death, of a
     // wounded entity, of a part and its state or of a tile.
-    for tag in 7..=u8::MAX {
+    for tag in 8..=u8::MAX {
         for rest in [&[][..], &[1], &[2; 8], &[2; 12]] {
             assert!(
                 ServerMessage::decode(&change_bytes(tag, rest)).is_err(),
@@ -734,6 +751,39 @@ fn a_malformed_part_state_is_refused() {
     }
 }
 
+#[test]
+fn a_malformed_bleeds_is_refused() {
+    // The controls: a change of kind 7 is the entity it names starting to
+    // bleed, byte 1, or stopping, byte 0 (B20, B34, B36).
+    for (byte, bleeds) in [(0, false), (1, true)] {
+        assert_eq!(
+            ServerMessage::decode(&change_bytes(7, &[byte])),
+            Ok(ServerMessage::Perceived(PerceivedChange {
+                time: Time::new(100),
+                entity: EntityId::new(2),
+                kind: ChangeKind::Bleeds(bleeds),
+            })),
+            "bleeds byte {byte}"
+        );
+    }
+
+    // One sign has one encoding: no other byte stands for either.
+    for byte in 2..=u8::MAX {
+        assert!(
+            ServerMessage::decode(&change_bytes(7, &[byte])).is_err(),
+            "a bleeds byte of {byte} decodes"
+        );
+    }
+    // A bleeds carries one sign: not none, not two, and no condition after
+    // it.
+    for rest in [&[][..], &[1, 1], &[1, 0], &[1, 2, 1]] {
+        assert!(
+            ServerMessage::decode(&change_bytes(7, rest)).is_err(),
+            "a bleeds with {rest:?} decodes"
+        );
+    }
+}
+
 /// The bytes of a snapshot at time 0 of one floor tile: its tag, its time,
 /// a width of 1, then one tile: floor.
 fn floor_snapshot_bytes() -> Vec<u8> {
@@ -914,10 +964,19 @@ fn a_malformed_health_is_refused() {
         ("no numbers and no signs", vec![]),
         ("numbers with no body", vec![0]),
         ("signs with no body", vec![1]),
-        ("numbers with no blood", own[..own.len() - 8].to_vec()),
+        ("numbers with no blood", own[..own.len() - 20].to_vec()),
+        ("numbers with no drain", own[..own.len() - 12].to_vec()),
+        (
+            "numbers with no still to drain",
+            own[..own.len() - 4].to_vec(),
+        ),
         (
             "signs with no condition",
             sensed[..sensed.len() - 1].to_vec(),
+        ),
+        (
+            "signs with no bleeds and no condition",
+            sensed[..sensed.len() - 2].to_vec(),
         ),
         (
             "signs with a condition tag of 4",
@@ -930,6 +989,17 @@ fn a_malformed_health_is_refused() {
         assert!(
             ServerMessage::decode(&snapshot_bytes(&[0], &bytes)).is_err(),
             "{what} decodes"
+        );
+    }
+    // B34: whether a body bleeds is one sign, the byte before its condition.
+    // One sign has one encoding: no other byte stands for either.
+    for byte in 2..=u8::MAX {
+        let mut bleeds = sensed.clone();
+        let last = sensed.len() - 2;
+        bleeds[last] = byte;
+        assert!(
+            ServerMessage::decode(&snapshot_bytes(&[0], &bleeds)).is_err(),
+            "a bleeds byte of {byte} decodes"
         );
     }
     // Neither numbers nor signs: no kind follows them, with the bytes of

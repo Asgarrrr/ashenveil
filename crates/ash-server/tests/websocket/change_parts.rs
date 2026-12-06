@@ -25,6 +25,8 @@ pub fn change_parts(change: &PerceivedChange) -> (EntityId, Option<Outcome>) {
         ChangeKind::Health(_) => None,
         // The state of a part is a kind, never a number (B9, R18).
         ChangeKind::PartState { .. } => None,
+        // Whether a body bleeds is a sign, never a number (B34, R18).
+        ChangeKind::Bleeds(_) => None,
     };
     (entity, outcome)
 }

@@ -36,6 +36,7 @@ pub fn to_wire(change: SimChange) -> WireChange {
                 part: part_to_wire(part),
                 state: part_state_to_wire(state),
             },
+            SimKind::Bleeds(bleeds) => WireKind::Bleeds(bleeds),
         },
     }
 }
@@ -64,6 +65,8 @@ pub fn own_to_wire(own: SimOwnHealth) -> WireOwnHealth {
         }),
         blood: own.blood.current,
         blood_max: own.blood.max,
+        bleeding: own.drain.bleeding().per_hundred(),
+        still_to_drain: own.drain.still(),
     }
 }
 

@@ -63,6 +63,22 @@ macro_rules! little_endian {
 
 little_endian!(u8, u32, u64, u128);
 
+/// One byte: 0 for false, 1 for true. Any other byte is refused, so one sign
+/// has one encoding.
+impl Wire for bool {
+    fn write(&self, out: &mut Vec<u8>) {
+        u8::from(*self).write(out);
+    }
+
+    fn read(input: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        match u8::read(input)? {
+            0 => Ok(false),
+            1 => Ok(true),
+            _ => Err(DecodeError),
+        }
+    }
+}
+
 impl<T: Wire> Wire for Vec<T> {
     fn write(&self, out: &mut Vec<u8>) {
         let Ok(count) = u32::try_from(self.len()) else {
