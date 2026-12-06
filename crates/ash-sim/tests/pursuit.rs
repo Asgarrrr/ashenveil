@@ -50,7 +50,7 @@ use location::lands_on;
 use outcomes::outcomes_of;
 use perceived_by::perceived_by;
 use perceived_disposition::disposition;
-use seed::seed_where;
+use seed::{seed_where, seeds_where};
 use strike::strikes;
 use tile::at;
 
@@ -58,27 +58,64 @@ use tile::at;
 /// hit or miss, step or roam, the claim stands.
 const ANY_SEEDS: core::ops::Range<u64> = 0..16;
 
-/// B12 to B17: the seeds of `ANY_SEEDS` whose first hit of `striker` misses
-/// the quadruped it strikes or lands on its torso. The torso carries live
-/// and retain alone, so it is the one part of that plan whose wound changes
-/// neither a cost nor a sense of the creature: a hit on its jaws doubles
-/// what its attack costs, one on its head raises every cost by half, one on
-/// a leg slows its steps, and one on its eyes leaves it sensing by contact
-/// alone. The scripts below read turns at fixed times, and an answer to a
-/// target that stepped out of reach (C14, C32).
-fn unchanged_seeds(striker: EntityId) -> impl Iterator<Item = u64> {
-    ANY_SEEDS.filter(move |&seed| {
-        !strikes(seed, striker, 0) || lands_on(seed, striker, 0, BodyPlan::Quadruped) == Part::Torso
+/// The strikes a provoked creature gives the character that struck it in
+/// the scripts below, at zero and at 50.
+const BLOWS: u64 = 2;
+
+/// B12 to B17: whether the first hit of `striker` misses the quadruped it
+/// strikes or lands on its torso. The torso carries live and retain alone,
+/// so it is the one part of that plan whose wound changes neither a cost nor
+/// a sense of the creature: a hit on its jaws doubles what its attack costs,
+/// one on its head raises every cost by half, one on a leg slows its steps,
+/// and one on its eyes leaves it sensing by contact alone.
+fn the_creature_is_unchanged(seed: u64, striker: EntityId) -> bool {
+    !strikes(seed, striker, 0) || lands_on(seed, striker, 0, BodyPlan::Quadruped) == Part::Torso
+}
+
+/// B12 to B17: whether the first `BLOWS` strikes of `creature` leave every
+/// cost and every sense of the biped character they strike unchanged, and
+/// leave it alive. The head of a biped carries think and live, its legs carry
+/// walk, which prices its moves, and its eyes hold 2 points, which one hit
+/// takes whole. Its torso and its arms price nothing the struck character
+/// does here: it strikes once, first, then moves and waits.
+///
+/// Only a hit draws a location, so the hits that come before a blow give the
+/// index of its own draw (`draw/location.rs`).
+fn the_character_is_unchanged(seed: u64, creature: EntityId) -> bool {
+    let mut hits = 0;
+    for index in 0..BLOWS {
+        if !strikes(seed, creature, index) {
+            continue;
+        }
+        let part = lands_on(seed, creature, hits, BodyPlan::Biped);
+        hits += 1;
+        if !matches!(part, Part::Torso | Part::RightArm | Part::LeftArm) {
+            return false;
+        }
+    }
+    true
+}
+
+/// The first `N` seeds that serve a script where the character `striker`
+/// strikes `creature` once and takes its blows: the blows they trade leave
+/// the cost of every action of both as it was. The scripts read turns at
+/// fixed times, and an answer to a target that stepped out of reach (C14,
+/// C32, R6).
+#[track_caller]
+fn unchanged_seeds<const N: usize>(striker: EntityId, creature: EntityId) -> [u64; N] {
+    seeds_where(|seed| {
+        the_creature_is_unchanged(seed, striker) && the_character_is_unchanged(seed, creature)
     })
 }
 
-/// B14, B17: the seeds of `ANY_SEEDS` whose first hit of `creature` spares
-/// the head and the legs of the biped it strikes. Walk prices a move and
-/// think prices every action, so a wound on them raises what each move of
-/// the character costs: a creature of its own speed, which it outruns whole,
+/// B14, B17: the first `N` seeds whose first hit of `creature` spares the
+/// head and the legs of the biped it strikes. Walk prices a move and think
+/// prices every action, so a wound on them raises what each move of the
+/// character costs: a creature of its own speed, which it outruns whole,
 /// catches it (C36, R6). The claims on a flight hold on every other seed.
-fn fleeing_seeds(creature: EntityId) -> impl Iterator<Item = u64> {
-    ANY_SEEDS.filter(move |&seed| {
+#[track_caller]
+fn fleeing_seeds<const N: usize>(creature: EntityId) -> [u64; N] {
+    seeds_where(|seed| {
         !strikes(seed, creature, 0)
             || !matches!(
                 lands_on(seed, creature, 0, BodyPlan::Biped),
@@ -319,7 +356,7 @@ fn adjacent_it_attacks_and_a_character_that_flees_in_a_straight_line_at_speed_1_
         )
     };
     let (_, _, creature_of) = flight(0);
-    for seed in fleeing_seeds(creature_of) {
+    for seed in fleeing_seeds::<16>(creature_of) {
         let (mut world, character, creature) = flight(seed);
         play(
             &mut world,
@@ -428,8 +465,8 @@ fn provoked(seed: u64) -> (World, EntityId, EntityId, EntityId) {
 #[test]
 fn a_struck_neutral_creature_turns_hostile_and_strikes_at_its_next_turn_and_warning_when_the_character_steps_back()
  {
-    let (_, _, striker_of, _) = provoked(0);
-    for seed in unchanged_seeds(striker_of) {
+    let (_, _, striker_of, creature_of) = provoked(0);
+    for seed in unchanged_seeds::<16>(striker_of, creature_of) {
         let (mut world, watcher, character, creature) = provoked(seed);
 
         // At zero the watcher waits and the character strikes. The creature
@@ -863,8 +900,8 @@ fn when_its_target_leaves_as_another_character_comes_next_to_it_it_turns_neutral
         let creature = world.create_entity(neutral, at(20, 6), Controller::Simulation);
         (world.start(), watcher, striker, other, creature)
     };
-    let (_, _, striker_of, _, _) = cast(0);
-    for seed in unchanged_seeds(striker_of) {
+    let (_, _, striker_of, _, creature_of) = cast(0);
+    for seed in unchanged_seeds::<16>(striker_of, creature_of) {
         let (mut world, watcher, striker, other, creature) = cast(seed);
         for (awaited, action) in [
             (watcher, Action::Wait),
