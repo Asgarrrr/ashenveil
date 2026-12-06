@@ -39,7 +39,7 @@ export interface Aimed {
 export const REST = "KeyR";
 
 /** D4: the key that walks the selection, back with Shift. Not an action: `press` names it. */
-const CYCLE = "Tab";
+export const CYCLE = "Tab";
 
 /** Row by row from the north-west: letter block, numpad, command. */
 const COMPASS: [string, string, Action][] = [

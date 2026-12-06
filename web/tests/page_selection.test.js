@@ -175,6 +175,24 @@ test("a former character and its stranger take no letter, so the stranger relabe
   assert.deepEqual(lettersOf(reloaded), before);
 });
 
+test("letters during an ellipsis after a reload match the letters live", () => {
+  // Character 1 strikes character 0 until it dies. A reload during the
+  // ellipsis receives the changes alone: no snapshot, no turn.
+  const changes = [waited(50, 2), hit(100, 1, CHARACTER), death(100, CHARACTER)];
+  const live = play(
+    snapshot([character(CHARACTER, 1, 1), character(1, 2, 1), creature(2, 4, 4, "neutral")]),
+    awaited(CHARACTER),
+    ...changes,
+  ).world;
+  const reloaded = play(...changes).world;
+
+  assert.deepEqual(lettersOf(live), [
+    [1, "a"],
+    [2, "b"],
+  ]);
+  assert.deepEqual(lettersOf(reloaded), lettersOf(live));
+});
+
 test("the map and every text name an entity by its letter", () => {
   const { world } = play(
     snapshot([character(CHARACTER, 1, 1), creature(7, 2, 1, "hostile"), creature(4, 1, 3, "neutral")]),
@@ -230,6 +248,18 @@ test("at a turn, an empty selection takes the first hostile entity by letter wit
 
 test("a neutral or a warning entity is never selected by itself", () => {
   const { selection } = play(ring, awaited(CHARACTER, attack("northwest"), attack("northeast")));
+
+  assert.equal(selection.entity, undefined);
+});
+
+test("an adjacent hostile entity with no attack offered on it is not selected by itself", () => {
+  // Hostile creature 1 east of the character, past a wall corner say: the
+  // offers hold moves and no attack.
+  const moves = ["north", "south", "west"].map((direction) => ({ action: { kind: "move", direction }, cost: 100 }));
+  const { selection } = play(
+    snapshot([character(CHARACTER, 2, 2), creature(1, 3, 2, "hostile")]),
+    awaited(CHARACTER, ...moves),
+  );
 
   assert.equal(selection.entity, undefined);
 });
@@ -375,10 +405,11 @@ async function openPage(stream) {
   return {
     element,
     sent,
-    /** Presses Tab, with Shift when `shiftKey`; true when the page kept the browser from moving the focus. */
-    tab(shiftKey = false) {
+    /** Presses the key at `code` with `modifiers` held; true when the page prevented the browser's default. */
+    press(code, modifiers = {}) {
       let prevented = false;
-      const event = { code: "Tab", key: "Tab", shiftKey, metaKey: false, ctrlKey: false, altKey: false, repeat: false };
+      const event = { code, key: "", shiftKey: false, metaKey: false, ctrlKey: false, altKey: false, repeat: false };
+      Object.assign(event, modifiers);
       event.preventDefault = () => {
         prevented = true;
       };
@@ -386,6 +417,10 @@ async function openPage(stream) {
         listener(event);
       }
       return prevented;
+    },
+    /** Presses Tab, with Shift when `shiftKey`; true when the page kept the browser from moving the focus. */
+    tab(shiftKey = false) {
+      return this.press("Tab", { shiftKey });
     },
     /** Clicks the map at the pixel `point` of the canvas. */
     click([offsetX, offsetY]) {
@@ -421,4 +456,29 @@ test("on the page, Tab keeps the focus and names the selection under Me; a click
   assert.deepEqual(panel.lines, ["b: neutral"]);
   // Selecting sends no command.
   assert.deepEqual(page.sent, []);
+});
+
+test("on the page, Tab during a rest or after an aim keeps the focus; during a rest it only stops the rest", async () => {
+  // The recorded struck character, up to its second turn: its torso at 5 of
+  // 8, and character 1, which strikes it, perceived with no disposition.
+  const stranger = fixture("stranger.json");
+  const turns = stranger.flatMap((bytes, index) => (decodeServerMessage(bytes).kind === "awaited" ? [index] : []));
+  const page = await openPage(stranger.slice(0, turns[1] + 1));
+  const panel = page.element("selection");
+
+  page.press("KeyR");
+  assert.equal(page.sent.length, 1, "the rest sent no wait");
+  assert.equal(page.tab(), true);
+  assert.deepEqual(panel.lines, []);
+  // The rest stopped: the next Tab walks the selection, and nothing more is sent.
+  page.tab();
+  assert.deepEqual(panel.lines, ["a"]);
+  assert.equal(page.sent.length, 1);
+
+  // B26: after the aim key and a direction, the page waits for a digit.
+  page.press("KeyG");
+  page.press("KeyE");
+  assert.equal(page.tab(), true);
+  // Ctrl+Tab is the browser's.
+  assert.equal(page.press("Tab", { ctrlKey: true }), false);
 });

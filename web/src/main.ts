@@ -3,7 +3,7 @@
 // redraws.
 
 import { draw, tileAt, type View } from "./draw.js";
-import { type Aimed, type Armed, Keyboard, REST } from "./keys.js";
+import { type Aimed, type Armed, CYCLE, Keyboard, REST } from "./keys.js";
 import { PerceivedWorld } from "./model.js";
 import { type Action, decodeServerMessage, encodeCommand, encodeHello, loadCodec } from "./protocol.js";
 import { next, order, type Rest, type Stop } from "./rest.js";
@@ -46,13 +46,16 @@ document.addEventListener("keydown", (event) => {
     // repeats, so no other key repeats during a rest.
     return;
   }
+  if (event.code === CYCLE && !event.metaKey && !event.ctrlKey && !event.altKey) {
+    // D4: Tab would move the focus of the browser, also when it walks no
+    // selection: during a rest, or after an aim and its direction.
+    event.preventDefault();
+  }
   const pressed = rest === undefined ? keyboard.press(event) : undefined;
   if (rest !== undefined) {
     // H9: any key stops the rest, and does nothing else.
     rest = undefined;
   } else if (pressed === "next" || pressed === "previous") {
-    // D4: Tab would move the focus of the browser.
-    event.preventDefault();
     selection.cycle(world, pressed);
   } else if (answers(pressed)) {
     event.preventDefault();

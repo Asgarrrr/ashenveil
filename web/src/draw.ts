@@ -60,7 +60,7 @@ export function draw(
 ): void {
   // D3: the letters walk the whole log, so the lines share one reading.
   const names = letters(world);
-  drawMap(view.map, world, selected);
+  drawMap(view.map, world, selected, names);
   view.status.textContent = status(world, connected, armed, resting, stopped);
   view.clock.textContent = String(world.time);
   view.me.replaceChildren(...ownBody(world).map(item));
@@ -238,7 +238,12 @@ const BLOOD_MARK_COLOR = "#b22";
  * (D4). A mark lies under the corpses and the entities of its tile (B24),
  * and an entity standing on a corpse hides it (D3).
  */
-export function drawMap(canvas: HTMLCanvasElement, world: PerceivedWorld, selected: number | undefined): void {
+export function drawMap(
+  canvas: HTMLCanvasElement,
+  world: PerceivedWorld,
+  selected: number | undefined,
+  names: Map<number, string> = letters(world),
+): void {
   canvas.width = world.width * TILE;
   canvas.height = world.height * TILE;
   const context = canvas.getContext("2d");
@@ -262,7 +267,6 @@ export function drawMap(canvas: HTMLCanvasElement, world: PerceivedWorld, select
   for (const { position: { x, y } } of world.corpses) {
     context.fillText("%", (x + 0.5) * TILE, (y + 0.5) * TILE);
   }
-  const names = letters(world);
   for (const [entity, { position: { x, y } }] of world.entities) {
     context.fillStyle = color(world, entity);
     context.fillText(name(world, names, entity), (x + 0.5) * TILE, (y + 0.5) * TILE);

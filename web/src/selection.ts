@@ -36,11 +36,14 @@ export function letters(world: PerceivedWorld): Map<number, string> {
  * The controlled entity and each character this client drove before it,
  * read from the log, so a reload finds them again. The log holds the changes
  * of each character in turn (R17, D11): each stranger's start at its own
- * arrival, right after the death of the character before it.
+ * arrival, right after the death of the character before it. A reload
+ * during an ellipsis receives the changes alone, no turn (D17): the log then
+ * ends at the death of the character this client drove last.
  */
 function controlledIds({ log, controlled }: PerceivedWorld): Set<number> {
   const ids = new Set<number>();
-  let character = controlled;
+  const last = log.at(-1);
+  let character = controlled ?? (last?.kind === "death" ? last.entity : undefined);
   let end = log.length;
   while (character !== undefined && !ids.has(character)) {
     ids.add(character);
