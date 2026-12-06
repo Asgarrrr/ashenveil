@@ -25,6 +25,8 @@ use ash_sim::regard::Regard;
 use ash_sim::species::Species;
 use ash_sim::world::{Setup, World};
 
+#[path = "draw/aimed.rs"]
+mod aimed;
 #[path = "perception/attacks.rs"]
 mod attacks;
 #[path = "perception/change.rs"]
@@ -44,6 +46,7 @@ mod strike;
 #[path = "world/tile.rs"]
 mod tile;
 
+use aimed::aims_at;
 use attacks::attacks;
 use change::change;
 use location::lands_on;
@@ -108,20 +111,15 @@ fn unchanged_seeds<const N: usize>(striker: EntityId, creature: EntityId) -> [u6
     })
 }
 
-/// B14, B17: the first `N` seeds whose first hit of `creature` spares the
-/// head and the legs of the biped it strikes. Walk prices a move and think
+/// B14, B17, B43, B44: the first `N` seeds whose first attack of
+/// `creature` names the torso of the biped it strikes, or misses. A hit on
+/// the torso spares the head and the legs. Walk prices a move and think
 /// prices every action, so a wound on them raises what each move of the
 /// character costs: a creature of its own speed, which it outruns whole,
-/// catches it (C36, R6). The claims on a flight hold on every other seed.
+/// catches it (C36, R6).
 #[track_caller]
 fn fleeing_seeds<const N: usize>(creature: EntityId) -> [u64; N] {
-    seeds_where(|seed| {
-        !strikes(seed, creature, 0)
-            || !matches!(
-                lands_on(seed, creature, 0, BodyPlan::Biped),
-                Part::Head | Part::RightLeg | Part::LeftLeg
-            )
-    })
+    seeds_where(|seed| aims_at(seed, creature, 0) == Part::Torso || !strikes(seed, creature, 0))
 }
 
 /// The commands a run may take before it fails its test.
@@ -343,10 +341,11 @@ fn its_steps_follow_a_shortest_path_around_a_wall() {
 #[test]
 fn adjacent_it_attacks_and_a_character_that_flees_in_a_straight_line_at_speed_1_is_never_struck() {
     // C36: both act at speed 1. The character waits once, so the creature
-    // strikes it, then flees east along row 6 for 8 moves. It moves before
-    // the creature at each of their turns, so it stands 2 moves away each
-    // time the creature chooses. The flight ends at 800, before the give-up
-    // (C33).
+    // strikes it at 0, then flees east along row 6 from 50. An aim at the
+    // torso costs 250 and an aim at the head 300 (B27), so the creature steps
+    // from 250 or 300 on, one or two moves behind where a plain strike would
+    // have left it. It ends the flight 2 or 3 moves from the character. The
+    // flight ends at its 6th step, before the give-up at 800 (C33).
     let flight = |seed| {
         one_character(
             seed,
@@ -366,7 +365,7 @@ fn adjacent_it_attacks_and_a_character_that_flees_in_a_straight_line_at_speed_1_
         let struck = perceived_by(&world, character);
 
         play(&mut world, flees_east(character), |world| {
-            outcomes_of(world, creature).len() >= 9
+            outcomes_of(world, creature).len() >= 7
         });
 
         let outcomes = outcomes_of(&world, creature);
@@ -377,9 +376,13 @@ fn adjacent_it_attacks_and_a_character_that_flees_in_a_straight_line_at_speed_1_
                 .all(|outcome| matches!(outcome, Outcome::Stepped(_))),
             "seed {seed}: {outcomes:?}"
         );
+        let distance = match aims_at(seed, creature_of, 0) {
+            Part::Head => 3,
+            _ => 2,
+        };
         assert_eq!(
             moves_in_the_open(world.position(character), world.position(creature)),
-            1,
+            distance,
             "seed {seed}"
         );
         // B33: the flight took no further hit, so no later change of the
@@ -727,14 +730,21 @@ fn the_death_of_its_target_ends_the_intention_at_its_next_turn_where_it_chooses_
         );
         // B23: the target can bleed out between two turns, so its death does
         // not always fall on a turn of the creature. The creature's next turn
-        // comes 100 after its last one either way (A5).
+        // comes one cost after its last one either way: each of its acts is
+        // an attack on its target, whose aim names the head at 300 or the
+        // torso at 250 (A5, B27, B43). Every attack draws its aim (B13).
+        let last = u64::try_from(acted - 1).expect("a count of acts");
+        let cost = match aims_at(seed, creature, last) {
+            Part::Head => 300,
+            _ => 250,
+        };
         let turn = perceived_by(&world, other)
             .iter()
             .filter(|change| change.entity == creature && matches!(change.kind, ChangeKind::Act(_)))
             .map(|change| change.time.units())
             .next_back()
             .expect("the other character perceived the acts of the creature")
-            + 100;
+            + cost;
         play(
             &mut world,
             |_, _| Action::Wait,

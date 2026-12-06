@@ -288,7 +288,9 @@ fn over_5_000_time_units_of_the_skeleton_world_no_key_is_consumed_twice() {
 /// hit location (B25): a miss draws no location. Each other act of a
 /// creature is a roam among the wait and at least one move: one draw for the
 /// purpose roam. With one character, no creature picks among attacks, and
-/// the character never roams.
+/// the character never roams. The character holds no aim, and a creature
+/// that attacks here strikes plainly, so none draws for the purpose aim
+/// (B43, B44).
 #[test]
 fn over_the_long_run_each_count_is_the_number_of_draws_of_its_purpose() {
     let (seed, world) = long_run();
@@ -321,7 +323,8 @@ fn over_the_long_run_each_count_is_the_number_of_draws_of_its_purpose() {
             0,
             0,
             0,
-            acts_where(character, is_a_hit)
+            acts_where(character, is_a_hit),
+            0
         ]
     );
     for creature in creatures {
@@ -334,7 +337,8 @@ fn over_the_long_run_each_count_is_the_number_of_draws_of_its_purpose() {
                 roams,
                 0,
                 0,
-                acts_where(creature, is_a_hit)
+                acts_where(creature, is_a_hit),
+                0
             ],
             "{creature:?}"
         );

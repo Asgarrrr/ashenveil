@@ -26,6 +26,8 @@ use ash_sim::regard::Regard;
 use ash_sim::species::{Parameters, Species};
 use ash_sim::world::{Setup, World};
 
+#[path = "draw/aimed.rs"]
+mod aimed;
 #[path = "perception/attacks.rs"]
 mod attacks;
 #[path = "perception/change.rs"]
@@ -45,6 +47,7 @@ mod strike;
 #[path = "world/tile.rs"]
 mod tile;
 
+use aimed::aims_at;
 use attacks::attacks;
 use change::change;
 use location::lands_on;
@@ -489,9 +492,11 @@ fn struck_setup(seed: u64) -> (World, EntityId, EntityId) {
 }
 
 /// The character waits until the creature strikes it, then flees east
-/// along row 6 until the turn of the creature at 1400. The creature forms
+/// along row 6 until the turn of the creature at 1350. The creature forms
 /// its intention at 0, 6 moves away, steps next to the character in 5
-/// turns, from 0 to 400, and strikes at its 6th turn, at 500. From then the
+/// turns, from 0 to 400, and strikes at its 6th turn, at 500. On the seeds
+/// of this target that strike names the torso, so it costs 250 (B27, B43)
+/// and the creature acts again at 750, then every 100. From then the
 /// character moves first at each time, so the creature chooses with the
 /// character 2 moves away and never strikes again.
 fn struck_then_fled(seed: u64) -> (World, EntityId, EntityId) {
@@ -519,10 +524,16 @@ fn striker() -> EntityId {
     struck_setup(0).2
 }
 
-/// A6, B25: whether the first strike of the creature of `struck_setup` hits
-/// the torso of the character it pursues, a biped.
+/// B43, B44: whether the first strike of the creature of `struck_setup`
+/// names the torso of the character it pursues, a biped.
+fn aims_at_the_torso(seed: u64) -> bool {
+    aims_at(seed, striker(), 0) == Part::Torso
+}
+
+/// A6, B43: whether the first strike of the creature of `struck_setup` hits
+/// the torso of the character it pursues.
 fn hits_the_torso_of_the_character(seed: u64) -> bool {
-    strikes(seed, striker(), 0) && lands_on(seed, striker(), 0, BodyPlan::Biped) == Part::Torso
+    strikes(seed, striker(), 0) && aims_at_the_torso(seed)
 }
 
 #[test]
@@ -530,10 +541,11 @@ fn a_strike_by_the_creature_hit_or_miss_starts_the_count_again() {
     // C33, amendment 8: the count runs from the later of the start of the
     // intention, at 0, and the last attack, at 500. The pursuit is
     // fruitless at the first turn after 1300, not after 800.
-    // B25: the strike of the creature lands on the torso of the character,
-    // so the outcome it perceives names one part.
+    // B43: the strike of the creature names the torso of the character, hit
+    // or miss, so its turns fall at the same times on both seeds, and the
+    // outcome of the hit names one part.
     let hit = seed_where(hits_the_torso_of_the_character);
-    let miss = seed_where(|seed| !strikes(seed, striker(), 0));
+    let miss = seed_where(|seed| !strikes(seed, striker(), 0) && aims_at_the_torso(seed));
     for (seed, struck) in [(hit, true), (miss, false)] {
         let (world, character, creature) = struck_then_fled(seed);
 
@@ -559,7 +571,7 @@ fn a_strike_by_the_creature_hit_or_miss_starts_the_count_again() {
             dispositions_perceived(&world, character),
             [
                 turned(0, creature, character, Disposition::Hostile),
-                turned(1400, creature, character, Disposition::Neutral),
+                turned(1350, creature, character, Disposition::Neutral),
             ],
             "seed {seed}"
         );
@@ -575,7 +587,7 @@ fn after_the_give_up_the_wounded_characters_offers_hold_an_attack_on_the_creatur
     let (mut world, character, creature) = struck_then_fled(seed);
     assert_eq!(
         dispositions_perceived(&world, character).last(),
-        Some(&turned(1400, creature, character, Disposition::Neutral))
+        Some(&turned(1350, creature, character, Disposition::Neutral))
     );
 
     let toward = step_next_to(&mut world, character, creature);

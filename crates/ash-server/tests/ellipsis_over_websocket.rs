@@ -114,16 +114,33 @@ fn connect(address: SocketAddr, received: usize) -> Socket {
 /// seed pins every hit of this run on a torso, which carries neither think
 /// nor walk, so no factor of the body of either creature moves its costs and
 /// a whole body prices them.
-fn cost_of(outcome: Outcome, speed: Speed) -> u64 {
-    let action = match outcome {
-        Outcome::Waited => SimAction::Wait,
-        Outcome::Stepped(direction) => SimAction::Move(direction),
-        Outcome::Bumped(_) => SimAction::Move(Direction::North),
-        Outcome::Hit { .. } | Outcome::Missed(_) => SimAction::attack(Direction::North),
-        Outcome::Warned(target) => SimAction::Warn(target),
+///
+/// B27, B43, B44: a creature that aims names the part of its hit, a part of
+/// the biped it strikes, and pays the extra base cost of that part; this
+/// target reads no miss of a creature that aims.
+fn cost_of(outcome: Outcome, speed: Speed, aims: bool) -> u64 {
+    let (action, extra) = match outcome {
+        Outcome::Hit { part, .. } if aims => {
+            let Some(planned) = BodyPlan::Biped.planned(part) else {
+                panic!("a biped holds no {part:?}")
+            };
+            (
+                SimAction::Attack {
+                    direction: Direction::North,
+                    aim: Some(part),
+                },
+                planned.extra_base_cost(),
+            )
+        }
+        Outcome::Missed(_) if aims => panic!("a missed aim names no part"),
+        Outcome::Waited => (SimAction::Wait, NO_EXTRA),
+        Outcome::Stepped(direction) => (SimAction::Move(direction), NO_EXTRA),
+        Outcome::Bumped(_) => (SimAction::Move(Direction::North), NO_EXTRA),
+        Outcome::Hit { .. } | Outcome::Missed(_) => (SimAction::attack(Direction::North), NO_EXTRA),
+        Outcome::Warned(target) => (SimAction::Warn(target), NO_EXTRA),
     };
     action
-        .cost(QUADRUPED, Body::whole(QUADRUPED, 0), speed, NO_EXTRA)
+        .cost(QUADRUPED, Body::whole(QUADRUPED, 0), speed, extra)
         .units()
 }
 
@@ -318,7 +335,9 @@ fn the_lethal_reply_holds_the_hit_the_death_the_arrival_10_000_later_and_the_str
     );
     // D19: the world ran meanwhile. Each creature acted when due through
     // the ellipsis: from the cost of a move after the death at the latest,
-    // never more than the cost of a move apart, at its speed (R6).
+    // or of the lethal blow for the hostile creature, never more than the
+    // cost of a move apart, at its speed (R6, B27). C34, B44: the hostile
+    // creature aims, the neutral one does not.
     let span = |entity| {
         let times: Vec<u64> = session
             .world
@@ -337,13 +356,29 @@ fn the_lethal_reply_holds_the_hit_the_death_the_arrival_10_000_later_and_the_str
             .max();
         (times.first().copied(), times.last().copied(), longest)
     };
-    for (entity, speed) in [session.hostile, session.neutral] {
+    let creatures = [(session.hostile, true), (session.neutral, false)];
+    let ChangeKind::Act(blow) = session
+        .world
+        .perceived_changes()
+        .iter()
+        .find(|change| change.entity == session.hostile.0 && change.time == Time::new(died))
+        .map(|change| change.kind)
+        .expect("the lethal blow of the hostile creature")
+    else {
+        panic!("the lethal blow is an act")
+    };
+    for ((entity, speed), aims) in creatures {
         let (first_act, _, longest) = span(entity);
         let most = SimAction::Move(Direction::North)
             .cost(QUADRUPED, Body::whole(QUADRUPED, 0), speed, NO_EXTRA)
             .units();
+        let reach = if aims {
+            cost_of(blow, speed, aims)
+        } else {
+            most
+        };
         assert!(
-            first_act.is_some_and(|time| time <= died + most)
+            first_act.is_some_and(|time| time <= died + reach)
                 && longest.is_some_and(|gap| gap <= most),
             "{entity:?}: {:?}",
             span(entity)
@@ -366,7 +401,7 @@ fn the_lethal_reply_holds_the_hit_the_death_the_arrival_10_000_later_and_the_str
             })
             .collect()
     };
-    for (entity, speed) in [session.hostile, session.neutral] {
+    for ((entity, speed), aims) in creatures {
         let acts = acts(entity);
         let from = acts
             .iter()
@@ -374,7 +409,11 @@ fn the_lethal_reply_holds_the_hit_the_death_the_arrival_10_000_later_and_the_str
             .expect("an act before the death");
         for pair in acts[from..].windows(2) {
             let [(time, outcome), (next, _)] = [pair[0], pair[1]];
-            assert_eq!(next - time, cost_of(outcome, speed), "{entity:?}: {pair:?}");
+            assert_eq!(
+                next - time,
+                cost_of(outcome, speed, aims),
+                "{entity:?}: {pair:?}"
+            );
         }
         let &(last, outcome) = acts
             .iter()
@@ -382,15 +421,15 @@ fn the_lethal_reply_holds_the_hit_the_death_the_arrival_10_000_later_and_the_str
             .find(|&&(time, _)| time < died + ELLIPSIS)
             .expect("an act before the arrival");
         assert!(
-            last + cost_of(outcome, speed) >= died + ELLIPSIS,
+            last + cost_of(outcome, speed, aims) >= died + ELLIPSIS,
             "{entity:?}: {:?}",
             (last, outcome)
         );
     }
     let (hostile, speed) = session.hostile;
     let acts = acts(hostile);
-    // B36: the lethal hit names the part its draw landed on, which no cost
-    // of this slice reads, so the test takes the outcome the world holds.
+    // B36, B27: the lethal hit names the part its aim drew, whose weight
+    // prices the blow, so the test takes the outcome the world holds.
     let &(_, lethal) = acts
         .iter()
         .find(|&&(time, _)| time == died)
@@ -399,7 +438,7 @@ fn the_lethal_reply_holds_the_hit_the_death_the_arrival_10_000_later_and_the_str
         .into_iter()
         .find(|&(time, _)| time > died)
         .map(|(time, _)| time);
-    assert_eq!(after_the_death, Some(died + cost_of(lethal, speed)));
+    assert_eq!(after_the_death, Some(died + cost_of(lethal, speed, true)));
 }
 
 #[test]

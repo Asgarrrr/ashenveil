@@ -5,6 +5,7 @@ use core::num::NonZeroU64;
 
 use ash_core::entity::Speed;
 
+use crate::body::function::Function;
 use crate::body::plan::BodyPlan;
 use crate::drive::Drive;
 use crate::intention::Distance;
@@ -70,6 +71,13 @@ impl Species {
             Self::Character | Self::BeingHostileByNature => Duration::NeverFades,
             Self::NeutralCreature => Duration::TimeUnits(20_000),
         };
+        // B43, B44: the being hostile by nature aims at live; the neutral
+        // creature has none. A character has none either: its player names
+        // the part of each aimed attack (B26).
+        let aim = match self {
+            Self::BeingHostileByNature => Some(Function::Live),
+            Self::Character | Self::NeutralCreature => None,
+        };
         let mut regards = [Regard::Indifferent; SPECIES];
         if self == Self::BeingHostileByNature {
             regards[Self::Character.rank()] = Regard::Threat;
@@ -83,6 +91,7 @@ impl Species {
             body_plan,
             blood,
             healing_time,
+            aim,
             regards,
             memory_duration,
             alert_distance,
@@ -109,6 +118,9 @@ pub struct Parameters {
     pub(crate) blood: u32,
     /// H2, B38: the waiting that gives it one point.
     pub(crate) healing_time: NonZeroU64,
+    /// B43: the function whose carriers it names when it attacks. `None`
+    /// when it names none.
+    pub(crate) aim: Option<Function>,
     /// C9: its base regard toward each species, by rank.
     pub(crate) regards: [Regard; SPECIES],
     /// C13: how long a memory of a harm lasts in it.

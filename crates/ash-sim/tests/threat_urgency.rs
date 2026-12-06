@@ -23,6 +23,8 @@ use ash_sim::world::{Setup, World};
 
 use Direction::{East, South, West};
 
+#[path = "draw/aimed.rs"]
+mod aimed;
 #[path = "perception/attacks.rs"]
 mod attacks;
 #[path = "perception/change.rs"]
@@ -37,6 +39,7 @@ mod strike;
 #[path = "world/tile.rs"]
 mod tile;
 
+use aimed::aims_at;
 use attacks::attacks;
 use change::change;
 use location::lands_on;
@@ -228,25 +231,39 @@ fn struck_at_50(
 }
 
 /// The acts of the creature that the two claims of the take await: its
-/// strike at `a` at zero, then one at `b` at 100, 200 and 300.
+/// strike at `a` at zero, then three at `b`.
 const ACTS: usize = 4;
 
+/// B27, R6, B43, B44: the times of the first `acts` attacks of `creature`, a
+/// being hostile by nature at speed 1 whose body no blow changes the costs
+/// of. The first comes at zero, and each comes one cost after the one
+/// before: an aim at the head of a biped costs 300, one at its torso 250.
+/// Every attack on a living character draws its aim (B13).
+fn attack_times(seed: u64, creature: EntityId, acts: usize) -> Vec<u64> {
+    let acts = u64::try_from(acts).expect("a count of acts");
+    (0..acts)
+        .scan(0, |time, attack| {
+            let at = *time;
+            *time += match aims_at(seed, creature, attack) {
+                Part::Head => 300,
+                _ => 250,
+            };
+            Some(at)
+        })
+        .collect()
+}
+
 /// B6, B8, B13: whether `b` of `struck_at_50` keeps the value of live
-/// through the strikes of `creature` at 100, 200 and 300. Two hits empty the
+/// through the strikes of `creature` after its first. Two hits empty the
 /// head of a biped and three its torso, and no other of its parts carries
-/// live, so `b` acts again at 300 unless the hits gather on one of the two.
+/// live, so `b` acts again after the last unless the hits gather on one of
+/// the two. Every attack names its part by its aim (B43, B44).
 fn the_striker_lives(seed: u64, creature: EntityId) -> bool {
     let acts = u64::try_from(ACTS).expect("a count of acts");
-    // B25: the index of a hit location counts the hits of the attacker, not
-    // its attacks, and the first strike of the creature answers `a`.
-    let on_the_striker: Vec<Part> = (0..acts)
+    // The first strike of the creature answers `a`.
+    let on_the_striker: Vec<Part> = (1..acts)
         .filter(|&attack| strikes(seed, creature, attack))
-        .enumerate()
-        .filter(|&(_, attack)| attack > 0)
-        .map(|(hit, _)| {
-            let hit = u64::try_from(hit).expect("a count of hits");
-            lands_on(seed, creature, hit, BodyPlan::Biped)
-        })
+        .map(|attack| aims_at(seed, creature, attack))
         .collect();
     let landed = |part| on_the_striker.iter().filter(|&&on| on == part).count();
     landed(Part::Head) < 2 && landed(Part::Torso) < 3
@@ -256,7 +273,7 @@ fn the_striker_lives(seed: u64, creature: EntityId) -> bool {
 /// creature unchanged. The torso of a quadruped carries live and retain
 /// alone: a hit on its jaws doubles what its attack costs, and one on its
 /// head raises every cost by half, so the creature would answer at other
-/// times than the 200 and the 300 the claims below read.
+/// times than the ones `attack_times` gives.
 fn the_creature_is_unchanged(seed: u64, b: EntityId) -> bool {
     !strikes(seed, b, 0) || lands_on(seed, b, 0, BodyPlan::Quadruped) == Part::Torso
 }
@@ -276,6 +293,9 @@ fn the_being_hostile_by_nature_attacks_the_character_that_struck_it_over_its_tar
     // since its last turn, its target did not.
     for seed in ANY_SEEDS {
         let (world, [creature, a, b]) = struck_at_50(seed, Action::Wait, Action::attack(East), 2);
+        let [_, next] = attack_times(seed, creature, 2)[..] else {
+            panic!("two attack times")
+        };
 
         let acts = acts_of(&world, creature);
         assert!(
@@ -283,20 +303,20 @@ fn the_being_hostile_by_nature_attacks_the_character_that_struck_it_over_its_tar
             "seed {seed}: {acts:?}"
         );
         assert!(
-            attacks(acts[1].1, b) && acts[1].0 == 100,
+            attacks(acts[1].1, b) && acts[1].0 == next,
             "seed {seed}: {acts:?}"
         );
         assert_eq!(
             dispositions_perceived(&world, a),
             [
                 turned(0, creature, a, Disposition::Hostile),
-                turned(100, creature, a, Disposition::Neutral),
+                turned(next, creature, a, Disposition::Neutral),
             ],
             "seed {seed}"
         );
         assert_eq!(
             dispositions_perceived(&world, b),
-            [turned(100, creature, b, Disposition::Hostile)],
+            [turned(next, creature, b, Disposition::Hostile)],
             "seed {seed}"
         );
     }
@@ -304,28 +324,29 @@ fn the_being_hostile_by_nature_attacks_the_character_that_struck_it_over_its_tar
 
 #[test]
 fn after_the_take_it_keeps_attacking_the_character_that_struck_it_when_neither_strikes() {
-    // C28: at 200 and 300 `a` and `b` stand 1 move away and neither struck
-    // it since its last turn. The distance alone never takes the target. The
-    // claim needs `b` to stand there at 300, so the seeds are those where
-    // the strikes of the creature leave it alive.
+    // C28: at its third and fourth attacks `a` and `b` stand 1 move away and
+    // neither struck it since its last turn. The distance alone never takes
+    // the target. The claim needs `b` to stand there at the fourth, so the
+    // seeds are those where the strikes of the creature leave it alive.
     let seeds: [u64; 16] = seeds_of_the_take();
     for seed in seeds {
         let (world, [creature, a, b]) =
             struck_at_50(seed, Action::Wait, Action::attack(East), ACTS);
+        let times = attack_times(seed, creature, ACTS);
 
         assert_eq!(world.position(a), at(14, 6), "seed {seed}");
         let acts = acts_of(&world, creature);
         assert!(
-            attacks(acts[2].1, b) && acts[2].0 == 200,
+            attacks(acts[2].1, b) && acts[2].0 == times[2],
             "seed {seed}: {acts:?}"
         );
         assert!(
-            attacks(acts[3].1, b) && acts[3].0 == 300,
+            attacks(acts[3].1, b) && acts[3].0 == times[3],
             "seed {seed}: {acts:?}"
         );
         assert_eq!(
             dispositions_perceived(&world, b),
-            [turned(100, creature, b, Disposition::Hostile)],
+            [turned(times[1], creature, b, Disposition::Hostile)],
             "seed {seed}"
         );
     }
@@ -360,9 +381,15 @@ fn when_both_characters_strike_it_keeps_its_target() {
     // C27, C28: `a` and `b` strike at 50, both 1 move away. The target is as
     // urgent as `b`, so it keeps it. B8, B13: two hits can empty a carrier
     // of live and kill the creature, and one never does, so the claim holds
-    // on the seeds where one strike at least misses.
-    let (_, _, a, b) = world_with(0, (hostile(), at(13, 6)), (1, at(14, 6)), (2, at(11, 6)));
-    let seeds: [u64; 8] = seeds_where(|seed| !(strikes(seed, a, 0) && strikes(seed, b, 0)));
+    // on the seeds where one strike at least misses. B17: a hit of the
+    // creature on the head of `a` at zero would raise its wait to 75, so `a`
+    // would strike at 75; the seeds are those where that first attack spares
+    // the head (B43, B44).
+    let (_, creature, a, b) = world_with(0, (hostile(), at(13, 6)), (1, at(14, 6)), (2, at(11, 6)));
+    let seeds: [u64; 8] = seeds_where(|seed| {
+        !(strikes(seed, a, 0) && strikes(seed, b, 0))
+            && !(strikes(seed, creature, 0) && aims_at(seed, creature, 0) == Part::Head)
+    });
     for seed in seeds {
         let (world, [creature, a, b]) =
             struck_at_50(seed, Action::attack(West), Action::attack(East), 2);
@@ -378,7 +405,7 @@ fn when_both_characters_strike_it_keeps_its_target() {
         }
         let acts = acts_of(&world, creature);
         assert!(
-            attacks(acts[1].1, a) && acts[1].0 == 100,
+            attacks(acts[1].1, a) && acts[1].0 == attack_times(seed, creature, 2)[1],
             "seed {seed}: {acts:?}"
         );
         assert_eq!(dispositions_perceived(&world, b), [], "seed {seed}");
