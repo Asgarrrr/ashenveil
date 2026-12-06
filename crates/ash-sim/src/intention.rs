@@ -152,16 +152,18 @@ pub(crate) fn answer_a_threat(
             return None;
         }
         let action = match intention.answer {
-            Answer::Attack => pursued(
+            // C18: a sensed target renews the belief at this turn, so only a
+            // target out of the senses can be lost. It is pursued in the
+            // critical zone at its exit value.
+            Answer::Attack if perception.perceives(intention.target) => act_on(
                 perception,
                 own_state,
                 draws,
                 offers,
-                intention,
-                belief,
-                patience,
+                intention.target,
                 critical.exit,
             ),
+            Answer::Attack => pursued(perception, draws, offers, belief, patience, critical.exit),
             Answer::Warn => warned(
                 perception,
                 own_state,
@@ -274,36 +276,23 @@ fn ignoring_holds(
         .is_some()
 }
 
-/// C18 to C20, C23, C31: the act of the viewer on its held `intention` to
-/// attack, with its `belief` of a target that did not die within its
-/// senses, or `None` when the intention ends. It ends when the viewer does
-/// not sense its target and its belief is older than its `patience`: a
-/// target that died or left out of its senses is lost that way. A sensed
-/// target is pursued in the critical zone at `exit`. Out of its senses, the
-/// viewer takes one step to the believed tile while that tile stands in the
-/// zone; on that tile it searches, as the roam chooses. A pursuit never
-/// reads the true position of a target the viewer does not sense.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "B45 adds the own state to the intention, the belief and the distances a pursuit already reads"
-)]
+/// C18 to C20, C23, C31: the act of the viewer on its held intention to
+/// attack a target out of its senses, with its `belief` of a target that did
+/// not die within its senses, or `None` when the intention ends. It ends when
+/// its belief is older than its `patience`: a target that died or left out
+/// of its senses is lost that way. The viewer takes one step to the believed
+/// tile while that tile stands in the critical zone at `exit`; on that tile
+/// it searches, as the roam chooses. A pursuit never reads the true position
+/// of a target the viewer does not sense.
 fn pursued(
     perception: &Perception<'_>,
-    own_state: &OwnState<'_>,
     draws: &mut Draws,
     offers: &[Offer],
-    intention: Intention,
     belief: Belief,
     patience: u64,
     exit: u32,
 ) -> Option<Action> {
     let viewer = perception.viewer();
-    // C18: a sensed target renews the belief at this turn, so only a target
-    // out of the senses can be lost.
-    let target = intention.target;
-    if perception.perceives(target) {
-        return act_on(perception, own_state, draws, offers, target, exit);
-    }
     if belief.is_older_than(patience, perception.time()) {
         return None;
     }
