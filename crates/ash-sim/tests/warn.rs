@@ -306,7 +306,7 @@ fn a_provoked_neutral_creature_warns_a_character_3_moves_away_at_each_of_its_tur
  {
     // The character steps back west at 100 and 200, to 3 moves, then waits
     // to 600. At speed 2 a warn costs 25: the creature warns at each 25.
-    for seed in scripted_seeds::<8>() {
+    for seed in scripted_seeds::<16>() {
         let (mut world, character, creature) = provoked(seed);
         let script = [(100, Direction::West), (200, Direction::West)];
         play(&mut world, scripted(character, &script), |world| {
@@ -333,7 +333,7 @@ fn adjacent_it_strikes_and_when_the_character_steps_back_one_tile_it_warns_and_d
     // C26: its critical distance is 1 / 1, so it holds its place. C32: at
     // its turn at 100 the character stands 2 moves away: the intention to
     // attack ends, and the creature chooses again by the enter values.
-    for seed in scripted_seeds::<8>() {
+    for seed in scripted_seeds::<16>() {
         let (mut world, character, creature) = provoked(seed);
         let script = [(100, Direction::West)];
         play(&mut world, scripted(character, &script), |world| {
@@ -373,7 +373,7 @@ fn a_warned_character_that_steps_next_to_it_is_struck_with_the_change_to_hostile
     // C25: the target of the warn enters the critical zone at 200. The
     // intention to warn ends and an intention to attack begins: one change
     // of disposition, right before the strike.
-    for seed in scripted_seeds::<8>() {
+    for seed in scripted_seeds::<16>() {
         let (mut world, character, creature) = provoked(seed);
         let script = [(100, Direction::West), (200, Direction::East)];
         play(&mut world, scripted(character, &script), |world| {
@@ -571,7 +571,7 @@ fn a_character_across_a_wall_corner_is_two_moves_away_so_it_is_warned_not_struck
     // them, so they are 2 moves apart and no attack joins them. The line of
     // sight passes the corner between a wall and a floor tile: the creature
     // sees the character (C14).
-    for seed in scripted_seeds::<8>() {
+    for seed in scripted_seeds::<16>() {
         let (mut world, character, creature) =
             provoked_at(seed, at(6, 1), at(6, 2), Direction::South);
         let script = [(100, Direction::West)];
@@ -602,7 +602,7 @@ fn a_creature_in_the_band_that_does_not_sense_its_target_waits_until_its_patienc
     // cuts the line. The creature last sensed it at 175. It waits, and
     // stays warning, until its belief is older than its patience of 200:
     // at 400 its intention ends, and it roams.
-    for seed in scripted_seeds::<8>() {
+    for seed in scripted_seeds::<16>() {
         let (mut world, character, creature) =
             provoked_at(seed, at(6, 1), at(6, 2), Direction::South);
         let script = [(100, Direction::West), (200, Direction::West)];
