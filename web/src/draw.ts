@@ -1,7 +1,6 @@
 // Throwaway Canvas 2D drawing of the perceived world. It reads the model and
 // never changes it; the real renderer will replace this file.
 
-import type { Armed } from "./keys.js";
 import type { PerceivedWorld } from "./model.js";
 import { ownBody } from "./own_body.js";
 import type {
@@ -16,7 +15,7 @@ import type {
 } from "./protocol.js";
 import { openness, type Stop } from "./rest.js";
 import { letters } from "./selection.js";
-import { selectionPanel } from "./selection_panel.js";
+import { rowStrikes, selectionPanel } from "./selection_panel.js";
 import { strip } from "./turn.js";
 
 const TILE = 32;
@@ -44,8 +43,7 @@ export interface View {
 }
 
 /**
- * `armed`: what the next key completes, after the attack or the aim key
- * (A3, B26).
+ * `armed`: `F` armed the strike prefix (D6).
  * `resting`: a rest repeats the wait (H8).
  * `stopped`: why the last rest stopped at a turn, until the next key (H9).
  * `selected`: the entity of the selection (D4).
@@ -54,7 +52,7 @@ export function draw(
   view: View,
   world: PerceivedWorld,
   connected: boolean,
-  armed: Armed | undefined,
+  armed: boolean,
   resting: boolean,
   stopped: Stop | undefined,
   selected: number | undefined,
@@ -65,12 +63,23 @@ export function draw(
   view.status.textContent = status(world, connected, armed, resting, stopped);
   view.clock.textContent = String(world.time);
   view.me.replaceChildren(...ownBody(world).map(item));
-  view.selection.replaceChildren(...selectionPanel(world, selected, names).map(item));
+  const panel = selectionPanel(world, selected, names);
+  // D6: the rows are the last lines of the panel. A row a click does not act
+  // on shows greyed.
+  const strikes = rowStrikes(world, selected);
+  const firstRow = panel.length - strikes.length;
+  view.selection.replaceChildren(
+    ...panel.map((line, index) =>
+      index >= firstRow && strikes[index - firstRow] === undefined
+        ? Object.assign(item(line), { className: "greyed" })
+        : item(line),
+    ),
+  );
   view.entities.replaceChildren(
     ...[...world.entities.values()].map((perceived) => item(entityLine(world, perceived, names))),
   );
   view.actions.replaceChildren(
-    ...world.offers.map(({ action, cost }) => item(`${describe(world, action)}: ${cost}`)),
+    ...world.offers.map(({ action, cost }) => item(`${describe(action)}: ${cost}`)),
     ...restLine(world).map(item),
   );
   const { greyed, thisTurn } = strip(world, STRIP_LINES);
@@ -299,7 +308,7 @@ function restLine(world: PerceivedWorld): string[] {
 function status(
   world: PerceivedWorld,
   connected: boolean,
-  armed: Armed | undefined,
+  armed: boolean,
   resting: boolean,
   stopped: Stop | undefined,
 ): string {
@@ -312,17 +321,10 @@ function status(
       if (!connected) {
         return "Connecting…";
       }
-      if (armed === "attack") {
-        return "Attack: press a direction. Escape cancels.";
-      }
-      // B26, B32: the aim reads a direction, then the digit of a part. The
-      // action list shows each part with its digit and its cost, so the
-      // player chooses on the cost.
-      if (armed === "aim") {
-        return "Aimed attack: press a direction. Escape cancels.";
-      }
-      if (armed !== undefined) {
-        return `Aimed attack ${armed.aimed}: press the digit of a part. Escape cancels.`;
+      // D6: the keys that complete the prefix. The selection panel shows the
+      // digit of each part and its cost, so the player chooses on the cost.
+      if (armed) {
+        return "Attack: F or Enter strikes the selection, the digit of a part aims at it, a direction attacks toward it. Escape cancels.";
       }
       if (resting) {
         return "Resting: any key stops.";
@@ -365,23 +367,15 @@ function happened(world: PerceivedWorld, names: Map<number, string>, outcome: Ou
   }
 }
 
-/**
- * B26, B32: the line of an action. An aimed attack names the part it lands
- * on and the digit that orders it, after the aim key and its direction, so
- * the player reads the cost of each part before pressing a digit.
- */
-function describe(world: PerceivedWorld, action: Action): string {
+/** B26, B32: the line of an action. An aimed attack names the part it lands on. */
+function describe(action: Action): string {
   if (action.kind === "wait") {
     return "wait";
   }
   if (action.kind === "move" || action.aim === null) {
     return `${action.kind} ${action.direction}`;
   }
-  const digit =
-    world
-      .aimedAttacks(action.direction)
-      .findIndex((offer) => offer.action.kind === "attack" && offer.action.aim === action.aim) + 1;
-  return `attack ${action.direction} on the ${words(action.aim)} (${digit})`;
+  return `attack ${action.direction} on the ${words(action.aim)}`;
 }
 
 function item(text: string): HTMLLIElement {

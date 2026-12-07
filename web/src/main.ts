@@ -1,13 +1,14 @@
 // The page: connects to the server, feeds every message to the model and the
-// selection, sends the command of each key and each wait of a rest, and
-// redraws.
+// selection, sends the command of each key, of each row click and each wait
+// of a rest, and redraws.
 
 import { draw, tileAt, type View } from "./draw.js";
-import { type Aimed, type Armed, CYCLE, Keyboard, REST } from "./keys.js";
+import { CYCLE, Keyboard, REST, type Strike } from "./keys.js";
 import { PerceivedWorld } from "./model.js";
-import { type Action, decodeServerMessage, encodeCommand, encodeHello, loadCodec } from "./protocol.js";
+import { type Action, decodeServerMessage, encodeCommand, encodeHello, loadCodec, type Offer } from "./protocol.js";
 import { next, order, type Rest, type Stop } from "./rest.js";
 import { Selection } from "./selection.js";
+import { aimedStrike, rowStrikes } from "./selection_panel.js";
 
 /** `cargo xtask play` starts the server here (`xtask/src/play.rs`). */
 const SERVER = "ws://127.0.0.1:8001";
@@ -48,7 +49,7 @@ document.addEventListener("keydown", (event) => {
   }
   if (event.code === CYCLE && !event.metaKey && !event.ctrlKey && !event.altKey) {
     // D4: Tab would move the focus of the browser, also when it walks no
-    // selection: during a rest, or after an aim and its direction.
+    // selection: during a rest.
     event.preventDefault();
   }
   const pressed = rest === undefined ? keyboard.press(event) : undefined;
@@ -61,8 +62,8 @@ document.addEventListener("keydown", (event) => {
     event.preventDefault();
   } else {
     const opened = showPanels(event);
-    if (!opened && sameArmed(keyboard.armed, armed) && stopped === undefined) {
-      // The status shows the armed attack or aim, or a stopped rest. A redraw
+    if (!opened && keyboard.armed === armed && stopped === undefined) {
+      // The status shows the armed prefix, or a stopped rest. A redraw
       // rebuilds the lists and drops a text selection, so a key that changes
       // nothing redraws nothing.
       return;
@@ -82,6 +83,17 @@ document.addEventListener("click", (event) => {
     redraw();
   }
 });
+// D6: one listener on the panel orders the aimed attack of the row clicked.
+// The rows are the last lines of the panel, one per part in plan order.
+view.selection.onclick = (event) => {
+  const strikes = rowStrikes(world, selection.entity);
+  const lines = [...view.selection.children];
+  const offer = strikes[lines.indexOf(event.target as Element) - (lines.length - strikes.length)];
+  if (offer !== undefined && world.controlled !== undefined) {
+    answerTurn(world.controlled, offer.action);
+    redraw();
+  }
+};
 
 /**
  * D1, D7: `?` shows or hides the key help, and Escape hides it; `L` opens or
@@ -105,30 +117,33 @@ function showPanels(event: KeyboardEvent): boolean {
   return false;
 }
 
-/** Whether two armed states show the same thing on the page. */
-function sameArmed(a: Armed | undefined, b: Armed | undefined): boolean {
-  return typeof a === "object" && typeof b === "object" ? a.aimed === b.aimed : a === b;
-}
-
 /** True when the key `pressed` answered the turn: a command, or a rest's first wait. */
-function answers(pressed: Action | Aimed | "rest" | undefined): boolean {
+function answers(pressed: Action | Strike | "rest" | undefined): boolean {
   if (pressed === "rest") {
     rest = order(world);
     restAtTurn();
     return rest !== undefined;
   }
-  // B26, B30: a digit names a part among the aimed attacks offered toward
-  // its direction, in their order.
-  const action =
-    pressed?.kind === "aimed"
-      ? world.aimedAttacks(pressed.direction)[pressed.digit - 1]?.action
-      : pressed;
+  const action = pressed?.kind === "strike" ? strikeOffer(pressed)?.action : pressed;
   // R14: only an offered action is sent, so none is refused.
   if (action === undefined || world.controlled === undefined || world.costOf(action) === undefined) {
     return false;
   }
   answerTurn(world.controlled, action);
   return true;
+}
+
+/**
+ * D6: the offer `strike` orders on the selection: the plain attack, or the
+ * aimed attack on the part at its digit. A digit outside the plan orders
+ * nothing.
+ */
+function strikeOffer(strike: Strike): Offer | undefined {
+  const entity = selection.entity;
+  if (entity === undefined) {
+    return undefined;
+  }
+  return strike.digit === null ? world.plainAttackOn(entity) : aimedStrike(world, entity, strike.digit);
 }
 
 /**
@@ -169,7 +184,12 @@ function connect(): void {
       opened.close();
       return;
     }
+    const controlled = world.controlled;
     world.apply(message);
+    if (world.controlled !== controlled) {
+      // D6: a key typed for one character never completes a strike of another.
+      keyboard.armed = false;
+    }
     selection.follow(world, message);
     if (message.kind === "awaited") {
       restAtTurn();
@@ -182,6 +202,8 @@ function connect(): void {
     // greeting of the next connection sends the open turn again.
     rest = undefined;
     stopped = undefined;
+    // D6: a key typed before the close never completes a strike after it.
+    keyboard.armed = false;
     world.offers = [];
     redraw();
     // The server answers a quarantined world, or a taken character, the

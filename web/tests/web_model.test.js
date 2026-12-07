@@ -962,10 +962,10 @@ test("the entity list shows the parts of the character with their points, and th
 });
 
 /**
- * The page elements `draw` fills for `world`, with `armed` as the attack or
- * the aim the keys hold (A3, B26): a list keeps the text of its items.
+ * The page elements `draw` fills for `world`, with `armed` true when `F`
+ * armed the prefix (A3, D6): a list keeps the text of its items.
  */
-function drawn(world, armed = undefined) {
+function drawn(world, armed = false) {
   const list = () => ({
     lines: [],
     replaceChildren(...items) {
@@ -1038,24 +1038,23 @@ test("Me is empty before the server sent the numbers of the controlled body", ()
   assert.deepEqual(drawn(world).me.lines, []);
 });
 
-test("the page lists each aimed attack with the part it names, its digit and its cost", () => {
+test("the page lists each aimed attack with the part it names and its cost", () => {
   // B30, B32: one line per part of the quadruped on (4, 1), northeast of the
-  // character, in plan order, each with the digit that orders it and the
-  // cost the player pays before choosing it. B27: the costs come from the
-  // weights of the plan.
+  // character, in plan order, each with the cost the player pays before
+  // choosing it. B27: the costs come from the weights of the plan.
   const page = drawn(replay(walk.slice(0, controllerTaken)));
 
   assert.deepEqual(
     page.actions.lines.filter((line) => line.includes(" on the ")),
     [
-      "attack northeast on the head (1): 300",
-      "attack northeast on the eyes (2): 350",
-      "attack northeast on the jaws (3): 350",
-      "attack northeast on the torso (4): 250",
-      "attack northeast on the front right leg (5): 300",
-      "attack northeast on the front left leg (6): 300",
-      "attack northeast on the rear right leg (7): 300",
-      "attack northeast on the rear left leg (8): 300",
+      "attack northeast on the head: 300",
+      "attack northeast on the eyes: 350",
+      "attack northeast on the jaws: 350",
+      "attack northeast on the torso: 250",
+      "attack northeast on the front right leg: 300",
+      "attack northeast on the front left leg: 300",
+      "attack northeast on the rear right leg: 300",
+      "attack northeast on the rear left leg: 300",
     ],
   );
   // R14: the plain attack comes before them, at its own cost (A5).
@@ -1817,27 +1816,6 @@ test("the attack key followed by a direction key attacks toward it", () => {
   assert.deepEqual(press(["KeyF", "KeyP", "KeyD"]), [undefined, undefined, move("east")]);
 });
 
-test("the aim key, a direction key and a digit name an aimed attack of that tile", () => {
-  // B26, B30: the keys know no body plan: they name a part by its digit
-  // among the aimed attacks offered toward the direction, and the model
-  // turns the digit into the action. The recorded walk ends next to the
-  // quadruped on (4, 1), northeast.
-  const world = replay(walk.slice(0, controllerTaken));
-  const order = { kind: "aimed", direction: "northeast", digit: 4 };
-  assert.deepEqual(press(["KeyG", "KeyE", "Digit4"]), [undefined, undefined, order]);
-  // R14: the digit reads the plan order of the body on that tile, so the
-  // fourth aimed attack of a quadruped names its torso.
-  assert.deepEqual(world.aimedAttacks(order.direction)[order.digit - 1], {
-    action: aimed("northeast", "torso"),
-    cost: 250,
-  });
-  assert.equal(world.aimedAttacks("north").length, 0, "no entity stands north");
-  // Any other key after the direction cancels the aim.
-  assert.deepEqual(press(["KeyG", "KeyE", "KeyP", "Digit1"]), [undefined, undefined, undefined, undefined]);
-  // A3: the attack key keeps the plain attack.
-  assert.deepEqual(press(["KeyF", "KeyE"]), [undefined, strike("northeast")]);
-});
-
 test("a key pressed with a modifier neither arms the attack nor completes a command", () => {
   // A3: Cmd+F and Ctrl+F are shortcuts of the browser, so the direction key
   // after them moves, and strikes nothing.
@@ -1863,30 +1841,14 @@ test("the status shows the armed attack until a key completes or cancels it", ()
   assert.match(statusAfter("KeyF"), /attack/i);
   assert.equal(statusAfter("KeyD"), "");
 
-  // B26: the aim asks for a direction, then for the digit of a part.
-  assert.match(statusAfter("KeyG"), /direction/i);
-  assert.match(statusAfter("KeyD"), /digit/i);
-  assert.equal(statusAfter("Digit1"), "");
-
   // The end of the world outranks the armed attack.
   const ended = replay(walk);
-  assert.equal(drawn(ended, "attack").status.textContent, drawn(ended).status.textContent);
+  assert.equal(drawn(ended, true).status.textContent, drawn(ended).status.textContent);
 });
 
 test("the key help names the attack key, and that key arms the attack", () => {
   const [letter] = keyHelp(/attack/i, "the attack");
   assert.deepEqual(press([`Key${letter}`, "KeyD"]), [undefined, strike("east")]);
-});
-
-test("the key help names the aim key, and that key opens an aimed attack", () => {
-  // B26: the help of the aim names its key and the digit that follows the
-  // direction.
-  const [letter] = keyHelp(/aims? at/i, "the aim");
-  assert.deepEqual(press([`Key${letter}`, "KeyD", "Digit1"]), [
-    undefined,
-    undefined,
-    { kind: "aimed", direction: "east", digit: 1 },
-  ]);
 });
 
 /** The letters the key help names in its paragraph about `about`. */

@@ -129,17 +129,6 @@ export class PerceivedWorld {
   }
 
   /**
-   * B26, B30: the aimed attacks offered toward `direction`, in the order the
-   * offers hold them: the plan order of the entity on that tile (R14). A
-   * digit of the keys names one by its place in this list.
-   */
-  aimedAttacks(direction: Direction): Offer[] {
-    return this.offers.filter(
-      ({ action }) => action.kind === "attack" && action.aim !== null && action.direction === direction,
-    );
-  }
-
-  /**
    * R14, B25: the plain attack offered on `entity`, toward the tile it
    * stands on; `undefined` when the offers hold none.
    */
