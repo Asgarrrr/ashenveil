@@ -308,13 +308,35 @@ test("Escape, another key, a digit outside the plan or a key with a modifier can
   }
 });
 
-test("Shift held cancels the prefix: F then Shift and a direction does not attack", async () => {
+test("F, Shift alone, then Shift and a digit orders the aimed attack on that part", async () => {
+  // A French AZERTY keyboard types a digit with Shift held.
   const page = await openPage(opening);
 
   page.press("KeyF");
-  page.press("KeyD", { shiftKey: true });
+  page.press("ShiftLeft", { shiftKey: true });
+  page.press("Digit3", { shiftKey: true });
+  assert.deepEqual(page.sent, [command(aimed("east", "jaws"))]);
+});
+
+test("a modifier key alone leaves the prefix armed; Escape then cancels it", async () => {
+  const page = await openPage(opening);
+
+  page.press("KeyF");
+  const armed = page.status;
+  assert.notEqual(armed, "");
+  for (const [code, modifier] of [
+    ["ShiftLeft", "shiftKey"],
+    ["ShiftRight", "shiftKey"],
+    ["ControlLeft", "ctrlKey"],
+    ["MetaRight", "metaKey"],
+    ["AltLeft", "altKey"],
+    ["CapsLock", "shiftKey"],
+  ]) {
+    page.press(code, { [modifier]: true });
+    assert.equal(page.status, armed, code);
+  }
+  page.press("Escape");
   assert.equal(page.status, "");
-  assert.deepEqual(page.sent, []);
   page.press("Enter");
   assert.deepEqual(page.sent, []);
 });

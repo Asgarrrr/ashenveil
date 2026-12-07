@@ -58,6 +58,19 @@ const COMMANDS = new Map<string, Action>([
   ["Space", wait],
 ]);
 
+/** D6: the keys that only hold a modifier, pressed before the key they change. */
+const MODIFIER_KEYS = new Set([
+  "ShiftLeft",
+  "ShiftRight",
+  "MetaLeft",
+  "MetaRight",
+  "ControlLeft",
+  "ControlRight",
+  "AltLeft",
+  "AltRight",
+  "CapsLock",
+]);
+
 /** D5, D6: the digit `key` names, from 1; `undefined` for any other key. */
 function digitOf(key: string): number | undefined {
   const digit = /^Digit([1-9])$/.exec(key)?.[1];
@@ -78,22 +91,22 @@ export class Keyboard {
    *
    * A key pressed with a modifier is a shortcut of the browser. It completes
    * no command and cancels the prefix: Cmd+F or Ctrl+F, then a direction,
-   * would strike with no purpose (A3). After `F`, a key with Shift held
-   * cancels too (D6).
+   * would strike with no purpose (A3). Shift is no such modifier: a French
+   * AZERTY keyboard holds it to type a digit (D6).
    *
    * A held `F` or digit does not repeat: its repeat does nothing, so a held
-   * `F` never completes its own prefix (D6).
+   * `F` never completes its own prefix (D6). The press of a modifier key
+   * alone does nothing either: it leaves the prefix armed.
    */
   press(
     key: Pick<KeyboardEvent, "code" | "shiftKey" | "metaKey" | "ctrlKey" | "altKey" | "repeat">,
   ): Action | Strike | "rest" | Cycle | undefined {
-    if (key.repeat && (key.code === STRIKE || digitOf(key.code) !== undefined)) {
+    if (MODIFIER_KEYS.has(key.code) || (key.repeat && (key.code === STRIKE || digitOf(key.code) !== undefined))) {
       return undefined;
     }
     const armed = this.armed;
     this.armed = false;
-    // D6: Shift held also cancels the prefix, but Shift+Tab, which walks.
-    if (key.metaKey || key.ctrlKey || key.altKey || (armed && key.shiftKey && key.code !== CYCLE)) {
+    if (key.metaKey || key.ctrlKey || key.altKey) {
       return undefined;
     }
     if (key.code === CYCLE) {

@@ -324,7 +324,7 @@ function status(
       // D6: the keys that complete the prefix. The selection panel shows the
       // digit of each part and its cost, so the player chooses on the cost.
       if (armed) {
-        return "Attack: F or Enter strikes the selection, the digit of a part aims at it, a direction attacks toward it. Escape cancels.";
+        return "Attack: F or Enter strikes, a digit aims, a direction attacks toward it. Escape cancels.";
       }
       if (resting) {
         return "Resting: any key stops.";

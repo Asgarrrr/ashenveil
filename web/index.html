@@ -21,7 +21,8 @@
       h2 { margin: 0 0 2px; font-size: 13px; color: #999; }
       ul, ol { margin: 0; padding-left: 0; list-style: none; }
       #map { grid-area: 1 / 1; }
-      #strip { grid-area: 2 / 1; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; min-height: 0; }
+      /* The map alone sizes column 1: a long status never squeezes the aside. */
+      #strip { grid-area: 2 / 1; width: 0; min-width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; min-height: 0; }
       #strip > section { display: flex; flex-direction: column; min-height: 0; }
       /* STRIP_LINES lines of 16px in `src/draw.ts`. */
       #turn { position: relative; max-height: 96px; overflow-y: auto; }
