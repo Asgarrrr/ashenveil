@@ -458,7 +458,7 @@ test("on the page, Tab keeps the focus and names the selection under Me; a click
   assert.deepEqual(page.sent, []);
 });
 
-test("on the page, Tab during a rest or after an aim keeps the focus; during a rest it only stops the rest", async () => {
+test("on the page, Tab during a rest or after F keeps the focus; during a rest it only stops the rest", async () => {
   // The recorded struck character, up to its second turn: its torso at 5 of
   // 8, and character 1, which strikes it, perceived with no disposition.
   const stranger = fixture("stranger.json");
@@ -475,9 +475,8 @@ test("on the page, Tab during a rest or after an aim keeps the focus; during a r
   assert.equal(panel.lines[0], "a: unhurt, not bleeding, can strike");
   assert.equal(page.sent.length, 1);
 
-  // B26: after the aim key and a direction, the page waits for a digit.
-  page.press("KeyG");
-  page.press("KeyE");
+  // D6: after F, the page waits for the key that completes the prefix.
+  page.press("KeyF");
   assert.equal(page.tab(), true);
   // Ctrl+Tab is the browser's.
   assert.equal(page.press("Tab", { ctrlKey: true }), false);

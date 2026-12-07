@@ -1107,25 +1107,6 @@ test("a hostile creature off the tile of an offered attack leaves the rest open"
   assert.deepEqual(page.actions, ["wait: 50", "attack east: 100", "rest: 600 to a whole body"]);
 });
 
-test("the aim key, a direction and a digit send the aimed attack of that digit", async () => {
-  // B26, B30: the digit names a part among the aimed attacks offered toward
-  // its tile, in their order. Creature 4 stands east of the character.
-  const offers = [WAIT, attack("east"), aimedAttack("east", "torso"), aimedAttack("east", "head")];
-  const page = await openPage(restGreeting([creature(4, 3, 2, "neutral")], offers));
-
-  assert.equal(page.press("KeyG"), false);
-  assert.equal(page.press("KeyD"), false);
-  assert.equal(page.press("Digit2"), true);
-
-  assert.deepEqual(page.socket.sent, [hello(0), hex(encodeCommand(RESTER, aimedAttack("east", "head").action))]);
-  // R14: a digit no aimed attack of that tile answers sends nothing.
-  const none = await openPage(restGreeting([creature(4, 3, 2, "neutral")], offers));
-  none.press("KeyG");
-  none.press("KeyD");
-  assert.equal(none.press("Digit3"), false);
-  assert.deepEqual(none.socket.sent, [hello(0)]);
-});
-
 test("the reach reads the tile each aimed attack points at, never the count of attacks", async () => {
   // B26, B30, H9: the offers hold one aimed attack per part of the entity
   // east, and the cost of each (B32). Creature 6, hostile, stands west with
@@ -1138,8 +1119,8 @@ test("the reach reads the tile each aimed attack points at, never the count of a
   assert.deepEqual(open.actions, [
     "wait: 50",
     "attack east: 100",
-    "attack east on the torso (1): 250",
-    "attack east on the head (2): 250",
+    "attack east on the torso: 250",
+    "attack east on the head: 250",
     "rest: 600 to a whole body",
   ]);
   open.press("KeyR");

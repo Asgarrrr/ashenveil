@@ -1,8 +1,10 @@
 // D5 (spec 0009): the selection panel. The signs of the selection's body
 // (B34, B35, B45), and the cost of each aimed attack on its parts, read from
-// the offers alone. It reads the model and never changes it.
+// the offers alone, and the aimed attack its rows and digits order (D6). It
+// reads the model and never changes it.
 
 import type { PerceivedWorld } from "./model.js";
+import type { Offer, Part } from "./protocol.js";
 import { letters } from "./selection.js";
 
 /**
@@ -51,6 +53,37 @@ export function selectionPanel(
         .trimEnd(),
     ),
   ];
+}
+
+/**
+ * D6: the aimed attack `F` and `digit` order on the entity `selected`: the
+ * offer on the part at that digit of its plan, found by its part, never by
+ * its place in the offers. `undefined` for a digit outside the plan.
+ */
+export function aimedStrike(world: PerceivedWorld, selected: number, digit: number): Offer | undefined {
+  const part = partsOf(world, selected)[digit - 1];
+  return part === undefined ? undefined : world.aimedAttackOn(selected, part);
+}
+
+/**
+ * D6: the aimed attack a click on each row orders, in plan order. Only on a
+ * selection perceived as hostile, and only when that attack is offered; a
+ * row with none shows greyed.
+ */
+export function rowStrikes(world: PerceivedWorld, selected: number | undefined): (Offer | undefined)[] {
+  if (selected === undefined) {
+    return [];
+  }
+  // A stray click on a neutral or a warning creature would leave a lasting
+  // harm (A4): aiming at one takes `F` and a digit.
+  const hostile = world.entities.get(selected)?.disposition === "hostile";
+  return partsOf(world, selected).map((part) => (hostile ? world.aimedAttackOn(selected, part) : undefined));
+}
+
+/** D5: the parts of the entity `selected` in plan order, its rows; none for a body in numbers. */
+function partsOf(world: PerceivedWorld, selected: number): Part[] {
+  const health = world.entities.get(selected)?.health;
+  return health?.kind === "sensed" ? health.parts.map(({ part }) => part) : [];
 }
 
 /**

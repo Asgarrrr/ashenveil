@@ -1,9 +1,8 @@
-// The keys of the commands: the eight moves, wait (R4), the attack key
-// followed by a direction (A3), the aim key followed by a direction and the
-// digit of a part (B26), the order of a rest (H8), and the walk of the
-// selection (spec 0009, D4). Keys are matched by physical position
-// (`KeyboardEvent.code`), so the letter block keeps its compass shape on
-// AZERTY as on QWERTY.
+// The keys of the commands: the eight moves, wait (R4), the strike prefix `F`
+// and the key that completes it (A3, spec 0009 D6), the order of a rest (H8),
+// and the walk of the selection (spec 0009, D4). Keys are matched by
+// physical position (`KeyboardEvent.code`), so the letter block keeps its
+// compass shape on AZERTY as on QWERTY.
 
 import type { Action, Direction } from "./protocol.js";
 import type { Cycle } from "./selection.js";
@@ -11,28 +10,21 @@ import type { Cycle } from "./selection.js";
 const move = (direction: Direction): Action => ({ kind: "move", direction });
 const wait: Action = { kind: "wait" };
 
-/** The key that turns the next direction key into an attack toward it. */
-const ATTACK = "KeyF";
+/** D6: the key that arms the strike prefix, and completes it with the plain attack. */
+const STRIKE = "KeyF";
 
-/** B26: the key that opens an aimed attack: a direction, then a digit. */
-const AIM = "KeyG";
-
-/**
- * A3, B26: what the next key completes. After `"attack"` or `"aim"`, a
- * direction key; after a direction of an aim, the digit of a part.
- */
-export type Armed = "attack" | "aim" | { aimed: Direction };
+/** D6: the other key that completes the prefix with the plain attack. */
+const ENTER = "Enter";
 
 /**
- * B26, B30: an aimed attack the player ordered by its digit, which names a
- * part among the aimed attacks offered toward `direction`, in their order.
- * The keys know no body plan: the model turns the digit into an action.
+ * D6: a strike on the selection, after `F`: the plain attack, or the aimed
+ * attack on the part at `digit` of the selection's plan. The keys know no
+ * body plan: the page finds the offer.
  */
-export interface Aimed {
-  kind: "aimed";
-  direction: Direction;
-  /** The digit pressed, from 1. */
-  digit: number;
+export interface Strike {
+  kind: "strike";
+  /** The digit pressed, from 1; `null` for the plain attack. */
+  digit: number | null;
 }
 
 /** The key that orders a rest (H8). A rest is no action: `press` names it. */
@@ -66,7 +58,20 @@ const COMMANDS = new Map<string, Action>([
   ["Space", wait],
 ]);
 
-/** B26: the digit `key` names, from 1; `undefined` for any other key. */
+/** D6: the keys that only hold a modifier, pressed before the key they change. */
+const MODIFIER_KEYS = new Set([
+  "ShiftLeft",
+  "ShiftRight",
+  "MetaLeft",
+  "MetaRight",
+  "ControlLeft",
+  "ControlRight",
+  "AltLeft",
+  "AltRight",
+  "CapsLock",
+]);
+
+/** D5, D6: the digit `key` names, from 1; `undefined` for any other key. */
 function digitOf(key: string): number | undefined {
   const digit = /^Digit([1-9])$/.exec(key)?.[1];
   return digit === undefined ? undefined : Number(digit);
@@ -74,50 +79,51 @@ function digitOf(key: string): number | undefined {
 
 /** Turns key presses into commands. */
 export class Keyboard {
-  /** What the next key completes, after the attack or the aim key. The page shows it. */
-  armed: Armed | undefined;
+  /** D6: `F` armed the prefix, and the next key completes or cancels it. The page shows it. */
+  armed = false;
 
   /**
-   * The command the press `key` completes, the aimed attack it orders, or
-   * the order of a rest, or the walk of the selection, if any. After the
-   * attack key, a direction key attacks toward its direction; after the aim
-   * key, a direction key opens the parts of that tile and the digit that
-   * follows names one (B26). Any other key cancels.
+   * The command the press `key` completes, the strike on the selection it
+   * orders, the order of a rest, or the walk of the selection, if any. After
+   * `F`, `F` or Enter orders the plain attack on the selection, a digit the
+   * aimed attack on that part of it, and a direction key the attack toward
+   * its tile (D6). Any other key cancels.
    *
    * A key pressed with a modifier is a shortcut of the browser. It completes
-   * no command and cancels the attack: Cmd+F or Ctrl+F, then a direction,
-   * would strike with no purpose (A3).
+   * no command and cancels the prefix: Cmd+F or Ctrl+F, then a direction,
+   * would strike with no purpose (A3). Shift is no such modifier: a French
+   * AZERTY keyboard holds it to type a digit (D6).
+   *
+   * A held `F` or digit does not repeat: its repeat does nothing, so a held
+   * `F` never completes its own prefix (D6). The press of a modifier key
+   * alone does nothing either: it leaves the prefix armed.
    */
   press(
-    key: Pick<KeyboardEvent, "code" | "shiftKey" | "metaKey" | "ctrlKey" | "altKey">,
-  ): Action | Aimed | "rest" | Cycle | undefined {
-    const armed = this.armed;
-    this.armed = undefined;
-    if (key.metaKey || key.ctrlKey || key.altKey) {
+    key: Pick<KeyboardEvent, "code" | "shiftKey" | "metaKey" | "ctrlKey" | "altKey" | "repeat">,
+  ): Action | Strike | "rest" | Cycle | undefined {
+    if (MODIFIER_KEYS.has(key.code) || (key.repeat && (key.code === STRIKE || digitOf(key.code) !== undefined))) {
       return undefined;
     }
-    if (armed !== undefined && typeof armed === "object") {
-      const digit = digitOf(key.code);
-      return digit === undefined ? undefined : { kind: "aimed", direction: armed.aimed, digit };
+    const armed = this.armed;
+    this.armed = false;
+    if (key.metaKey || key.ctrlKey || key.altKey) {
+      return undefined;
     }
     if (key.code === CYCLE) {
       return key.shiftKey ? "previous" : "next";
     }
-    if (key.code === ATTACK || key.code === AIM) {
-      this.armed = key.code === ATTACK ? "attack" : "aim";
-      return undefined;
-    }
     const command = COMMANDS.get(key.code);
-    if (armed === undefined) {
+    if (!armed) {
+      this.armed = key.code === STRIKE;
       return key.code === REST ? "rest" : command;
     }
-    if (command?.kind !== "move") {
-      return undefined;
+    if (key.code === STRIKE || key.code === ENTER) {
+      return { kind: "strike", digit: null };
     }
-    if (armed === "attack") {
-      return { kind: "attack", direction: command.direction, aim: null };
+    const digit = digitOf(key.code);
+    if (digit !== undefined) {
+      return { kind: "strike", digit };
     }
-    this.armed = { aimed: command.direction };
-    return undefined;
+    return command?.kind === "move" ? { kind: "attack", direction: command.direction, aim: null } : undefined;
   }
 }
