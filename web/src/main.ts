@@ -91,6 +91,10 @@ view.selection.onclick = (event) => {
   const offer = strikes[lines.indexOf(event.target as Element) - (lines.length - strikes.length)];
   if (offer !== undefined && world.controlled !== undefined) {
     answerTurn(world.controlled, offer.action);
+    // D6: a key typed for this turn never completes an attack in another.
+    // H9: as a key that answers, the click clears why the last rest stopped.
+    keyboard.armed = false;
+    stopped = undefined;
     redraw();
   }
 };

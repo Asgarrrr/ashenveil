@@ -78,7 +78,8 @@ export class Keyboard {
    *
    * A key pressed with a modifier is a shortcut of the browser. It completes
    * no command and cancels the prefix: Cmd+F or Ctrl+F, then a direction,
-   * would strike with no purpose (A3).
+   * would strike with no purpose (A3). After `F`, a key with Shift held
+   * cancels too (D6).
    *
    * A held `F` or digit does not repeat: its repeat does nothing, so a held
    * `F` never completes its own prefix (D6).
@@ -91,7 +92,8 @@ export class Keyboard {
     }
     const armed = this.armed;
     this.armed = false;
-    if (key.metaKey || key.ctrlKey || key.altKey) {
+    // D6: Shift held also cancels the prefix, but Shift+Tab, which walks.
+    if (key.metaKey || key.ctrlKey || key.altKey || (armed && key.shiftKey && key.code !== CYCLE)) {
       return undefined;
     }
     if (key.code === CYCLE) {

@@ -258,6 +258,17 @@ test("a click on a row orders its aimed attack on a hostile selection, once offe
   assert.equal(page.sent.length, 1);
 });
 
+test("a row click clears the prefix: at the next turn a direction moves", async () => {
+  const page = await openPage(opening);
+
+  page.press("KeyF");
+  page.clickRow(4);
+  assert.equal(page.status, "");
+  page.receive(between);
+  page.press("KeyA");
+  assert.deepEqual(page.sent, [command(aimed("east", "torso")), command(move("west"))]);
+});
+
 test("on a neutral selection the rows show greyed and a click sends nothing, though the aim is offered", async () => {
   const page = await openPage(opening);
   page.press("Tab");
@@ -295,6 +306,17 @@ test("Escape, another key, a digit outside the plan or a key with a modifier can
     page.press("Enter");
     assert.deepEqual(page.sent, [], code);
   }
+});
+
+test("Shift held cancels the prefix: F then Shift and a direction does not attack", async () => {
+  const page = await openPage(opening);
+
+  page.press("KeyF");
+  page.press("KeyD", { shiftKey: true });
+  assert.equal(page.status, "");
+  assert.deepEqual(page.sent, []);
+  page.press("Enter");
+  assert.deepEqual(page.sent, []);
 });
 
 test("G does nothing: G, a direction and a digit only move", async () => {
