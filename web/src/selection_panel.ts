@@ -33,16 +33,22 @@ export function selectionPanel(
     ...(disposition === null ? [] : [disposition]),
   ];
   // B30: an out-of-use part keeps its row, and its cost when it is offered.
+  // The cost comes before what the part carries, the longest cell and the
+  // least read, so the costs stay in view in a narrow column.
   const rows = health.parts.map(({ part, state, carries }, index) => ({
-    cells: [String(index + 1), words(part), words(state), carries.join(", ")],
-    cost: world.aimedAttackOn(entity, part)?.cost,
+    cells: [String(index + 1), words(part), words(state), String(world.aimedAttackOn(entity, part)?.cost ?? "")],
+    carries: carries.join(", "),
   }));
   const widths = [0, 1, 2, 3].map((column) => Math.max(...rows.map(({ cells }) => cells[column]?.length ?? 0)));
   return [
     `${name}: ${signs.join(", ")}`,
-    ...missing(world, entity, rows.some(({ cost }) => cost === undefined)),
-    ...rows.map(({ cells, cost }) =>
-      [...cells.map((cell, column) => cell.padEnd(widths[column] ?? 0)), cost ?? ""].join(" ").trimEnd(),
+    ...missing(world, entity, rows.some(({ cells }) => cells[3] === "")),
+    ...rows.map(({ cells, carries }) =>
+      [...cells.map((cell, column) => cell.padEnd(widths[column] ?? 0)), carries]
+        // A column with no cost at all takes no room.
+        .filter((cell) => cell !== "")
+        .join(" ")
+        .trimEnd(),
     ),
   ];
 }

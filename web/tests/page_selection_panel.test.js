@@ -103,9 +103,12 @@ test("each row shows its digit, its part, its state, what it carries and the cos
 
   assert.equal(lines[0], "a: wounded, bleeding, can strike, hostile");
   assert.equal(lines.length, 1 + PARTS.length, `a reason or an extra line: ${JSON.stringify(lines)}`);
-  assert.match(lines[1], /^1 head +unhurt +see, think +150$/);
-  assert.match(lines[2], /^2 jaws +hurt +strike +140$/);
-  assert.match(lines[3], /^3 torso +unhurt +live +120$/);
+  assert.match(lines[1], /^1 head +unhurt +150 +see, think$/);
+  assert.match(lines[2], /^2 jaws +hurt +140 +strike$/);
+  assert.match(lines[3], /^3 torso +unhurt +120 +live$/);
+  // The costs stand in one column, whatever the length of the part and its state.
+  const columns = lines.slice(1).map((row) => row.search(/\d{3}/));
+  assert.deepEqual(columns, [columns[0], columns[0], columns[0]]);
 });
 
 test("the head line gives whether it bleeds and whether it can strike, and names no disposition for a character", () => {
@@ -128,7 +131,7 @@ test("an out-of-use part keeps its row and its cost", () => {
     awaited(plain("east"), aimed("east", "head", 150), aimed("east", "front_right_leg", 130)),
   );
 
-  assert.match(selectionPanel(world, EAST)[2], /^2 front right leg +out of use +walk +130$/);
+  assert.match(selectionPanel(world, EAST)[2], /^2 front right leg +out of use +130 +walk$/);
 });
 
 test("an aimed attack is found by its part when the offers list the parts in another order", () => {
@@ -136,9 +139,13 @@ test("an aimed attack is found by its part when the offers list the parts in ano
     between(),
     awaited(plain("east"), aimed("east", "torso", 120), aimed("east", "jaws", 140), aimed("east", "head", 150)),
   );
-  const costs = rowsOf(selectionPanel(world, EAST)).map((row) => row.split(" ").at(-1));
+  const costs = rowsOf(selectionPanel(world, EAST)).map((row) => row.match(/^\d (\S+) +\S+ +(\d+) /)?.slice(1));
 
-  assert.deepEqual(costs, ["150", "140", "120"]);
+  assert.deepEqual(costs, [
+    ["head", "150"],
+    ["jaws", "140"],
+    ["torso", "120"],
+  ]);
 });
 
 test("a wall corner between two adjacent entities gives no attack offered, and no cost", () => {
