@@ -1,0 +1,75 @@
+// D5 (spec 0009): the selection panel. The signs of the selection's body
+// (B34, B35, B45), and the cost of each aimed attack on its parts, read from
+// the offers alone. It reads the model and never changes it.
+
+import type { PerceivedWorld } from "./model.js";
+import { letters } from "./selection.js";
+
+/**
+ * The lines of the panel for the entity `selected`; none without one. A head
+ * line with its signs and its disposition, then why a cost is missing, if
+ * one is, then one row per part in plan order. Another entity's body shows
+ * signs only, never a number (B34, B35): the only numbers are the digits
+ * and the costs of the offers.
+ */
+export function selectionPanel(
+  world: PerceivedWorld,
+  selected: number | undefined,
+  names: Map<number, string> = letters(world),
+): string[] {
+  const perceived = selected === undefined ? undefined : world.entities.get(selected);
+  if (perceived === undefined) {
+    return [];
+  }
+  const { entity, health, disposition } = perceived;
+  const name = names.get(entity) ?? `entity ${entity}`;
+  if (health.kind !== "sensed") {
+    return [disposition === null ? name : `${name}: ${disposition}`];
+  }
+  const signs = [
+    words(health.condition),
+    health.bleeds ? "bleeding" : "not bleeding",
+    health.can_strike ? "can strike" : "cannot strike",
+    ...(disposition === null ? [] : [disposition]),
+  ];
+  // B30: an out-of-use part keeps its row, and its cost when it is offered.
+  // The cost comes before what the part carries, the longest cell and the
+  // least read, so the costs stay in view in a narrow column.
+  const rows = health.parts.map(({ part, state, carries }, index) => ({
+    cells: [String(index + 1), words(part), words(state), String(world.aimedAttackOn(entity, part)?.cost ?? "")],
+    carries: carries.join(", "),
+  }));
+  const widths = [0, 1, 2, 3].map((column) => Math.max(...rows.map(({ cells }) => cells[column]?.length ?? 0)));
+  return [
+    `${name}: ${signs.join(", ")}`,
+    ...missing(world, entity, rows.some(({ cells }) => cells[3] === "")),
+    ...rows.map(({ cells, carries }) =>
+      [...cells.map((cell, column) => cell.padEnd(widths[column] ?? 0)), carries]
+        // A column with no cost at all takes no room.
+        .filter((cell) => cell !== "")
+        .join(" ")
+        .trimEnd(),
+    ),
+  ];
+}
+
+/**
+ * D5: why a cost is missing, from the offers alone, never from the
+ * positions. `aimMissing`: a row has no cost.
+ */
+function missing(world: PerceivedWorld, entity: number, aimMissing: boolean): string[] {
+  if (world.offers.length === 0) {
+    return ["waiting"];
+  }
+  if (world.plainAttackOn(entity) === undefined) {
+    // Out of reach, a wall corner, or a character with no strike (B15).
+    return ["no attack offered"];
+  }
+  // B31: a character with no see has the plain attack and no aimed one.
+  return aimMissing ? ["no aimed attack offered"] : [];
+}
+
+/** The codec names a condition, a part and a part state in snake case. */
+function words(name: string): string {
+  return name.replaceAll("_", " ");
+}
