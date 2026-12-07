@@ -3,6 +3,7 @@
 // the offers alone. It reads the model and never changes it.
 
 import type { PerceivedWorld } from "./model.js";
+import type { Offer } from "./protocol.js";
 import { letters } from "./selection.js";
 
 /**
@@ -51,6 +52,29 @@ export function selectionPanel(
         .trimEnd(),
     ),
   ];
+}
+
+/**
+ * D6: the aimed attack `F` and `digit` order on the entity `selected`: the
+ * offer on the part at that digit of its plan, found by its part, never by
+ * its place in the offers. `undefined` for a digit outside the plan.
+ */
+export function aimedStrike(world: PerceivedWorld, selected: number, digit: number): Offer | undefined {
+  void world;
+  void selected;
+  void digit;
+  return undefined;
+}
+
+/**
+ * D6: the aimed attack a click on each row orders, in plan order. Only on a
+ * selection perceived as hostile, and only when that attack is offered; a
+ * row with none shows greyed.
+ */
+export function rowStrikes(world: PerceivedWorld, selected: number | undefined): (Offer | undefined)[] {
+  void world;
+  void selected;
+  return [];
 }
 
 /**

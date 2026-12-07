@@ -35,6 +35,17 @@ export interface Aimed {
   digit: number;
 }
 
+/**
+ * D6: a strike on the selection, after `F`: the plain attack, or the aimed
+ * attack on the part at `digit` of the selection's plan. The keys know no
+ * body plan: the page finds the offer.
+ */
+export interface Strike {
+  kind: "strike";
+  /** The digit pressed, from 1; `null` for the plain attack. */
+  digit: number | null;
+}
+
 /** The key that orders a rest (H8). A rest is no action: `press` names it. */
 export const REST = "KeyR";
 
