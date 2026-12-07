@@ -16,6 +16,7 @@ import type {
 } from "./protocol.js";
 import { openness, type Stop } from "./rest.js";
 import { letters } from "./selection.js";
+import { selectionPanel } from "./selection_panel.js";
 import { strip } from "./turn.js";
 
 const TILE = 32;
@@ -30,7 +31,7 @@ export interface View {
   clock: HTMLElement;
   /** D2: the character's own body in numbers. */
   me: HTMLElement;
-  /** D4: the selection, under "Me". */
+  /** D4, D5: the selection panel, under "Me". */
   selection: HTMLElement;
   entities: HTMLElement;
   actions: HTMLElement;
@@ -64,7 +65,7 @@ export function draw(
   view.status.textContent = status(world, connected, armed, resting, stopped);
   view.clock.textContent = String(world.time);
   view.me.replaceChildren(...ownBody(world).map(item));
-  view.selection.replaceChildren(...selectionLine(world, names, selected).map(item));
+  view.selection.replaceChildren(...selectionPanel(world, selected, names).map(item));
   view.entities.replaceChildren(
     ...[...world.entities.values()].map((perceived) => item(entityLine(world, perceived, names))),
   );
@@ -143,19 +144,6 @@ function color(world: PerceivedWorld, entity: number): string {
     return "#fc3";
   }
   return DISPOSITION_COLORS[world.entities.get(entity)?.disposition ?? "neutral"];
-}
-
-/**
- * D4: the selection, by its letter and its disposition; nothing without one.
- * A character has no disposition.
- */
-function selectionLine(world: PerceivedWorld, names: Map<number, string>, selected: number | undefined): string[] {
-  const perceived = selected === undefined ? undefined : world.entities.get(selected);
-  if (perceived === undefined) {
-    return [];
-  }
-  const named = name(world, names, perceived.entity);
-  return [perceived.disposition === null ? named : `${named}: ${perceived.disposition}`];
 }
 
 /**

@@ -5,6 +5,7 @@ import type {
   Action,
   Direction,
   Offer,
+  Part,
   PerceivedChange,
   PerceivedCorpse,
   PerceivedEntity,
@@ -136,6 +137,43 @@ export class PerceivedWorld {
     return this.offers.filter(
       ({ action }) => action.kind === "attack" && action.aim !== null && action.direction === direction,
     );
+  }
+
+  /**
+   * R14, B25: the plain attack offered on `entity`, toward the tile it
+   * stands on; `undefined` when the offers hold none.
+   */
+  plainAttackOn(entity: number): Offer | undefined {
+    return this.attackOn(entity, null);
+  }
+
+  /**
+   * B26, B30: the aimed attack offered on `part` of `entity`, toward the tile
+   * it stands on. It matches the offer by its part, never by its place in
+   * the offers.
+   */
+  aimedAttackOn(entity: number, part: Part): Offer | undefined {
+    return this.attackOn(entity, part);
+  }
+
+  /**
+   * The attack offered toward the tile of `entity` with `aim`. Only the
+   * offers tell whether it reaches (attack, rule 3), never the positions: a
+   * wall corner between two touching tiles leaves the attack out.
+   */
+  private attackOn(entity: number, aim: Part | null): Offer | undefined {
+    const from = this.controlled === undefined ? undefined : this.entities.get(this.controlled)?.position;
+    const to = this.entities.get(entity)?.position;
+    if (from === undefined || to === undefined) {
+      return undefined;
+    }
+    return this.offers.find(({ action }) => {
+      if (action.kind !== "attack" || action.aim !== aim) {
+        return false;
+      }
+      const [east, south] = STEPS[action.direction];
+      return to.x === from.x + east && to.y === from.y + south && to.z === from.z;
+    });
   }
 
   /** False once the server ended the connection for good. */
